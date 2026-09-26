@@ -1,0 +1,69 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core'
+import { cleanSnapEnv } from '../../scripts/cleanSnapEnv.mjs'
+import { ensureFixtures } from '../engine/helpers'
+
+const ROOT = resolve(__dirname, '..', '..')
+
+export interface AppHandle {
+  app: ElectronApplication
+  page: Page
+  home: string
+  close: () => Promise<void>
+}
+
+/** Launches the built app with an isolated ~/.reel-studio and a clean desktop environment. */
+export async function launchApp(): Promise<AppHandle> {
+  ensureFixtures()
+  const home = mkdtempSync(join(tmpdir(), 'reel-e2e-'))
+  const app = await electron.launch({
+    args: [ROOT],
+    env: { ...cleanSnapEnv(process.env), REEL_HOME: home } as Record<string, string>,
+  })
+  const page = await app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  return {
+    app,
+    page,
+    home,
+    close: async () => {
+      await app.close()
+      rmSync(home, { recursive: true, force: true })
+    },
+  }
+}
+
+/** Makes the next native "open file" dialog return `path`. */
+export async function stubOpenDialog(app: ElectronApplication, path: string): Promise<void> {
+  await app.evaluate(({ dialog }, p) => {
+    dialog.showOpenDialog = (async () => ({
+      canceled: false,
+      filePaths: [p],
+    })) as unknown as typeof dialog.showOpenDialog
+  }, path)
+}
+
+export async function importVideo(handle: AppHandle, path: string, expectedFrames: string): Promise<void> {
+  await stubOpenDialog(handle.app, path)
+  await handle.page.getByRole('button', { name: /Import video|Replace video/ }).click()
+  await handle.page
+    .getByTestId('source-frames')
+    .filter({ hasText: expectedFrames })
+    .waitFor({ timeout: 15_000 })
+  await handle.page.waitForFunction(
+    () => document.querySelector<HTMLVideoElement>('[data-testid=preview-video]')!.readyState >= 2,
+  )
+}
+
+export async function stageScale(page: Page): Promise<number> {
+  return Number(await page.getByTestId('stage-canvas').getAttribute('data-scale'))
+}
+
+/** Moves focus off any input so global shortcuts apply. */
+export async function blurInputs(page: Page): Promise<void> {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+}
+
+export const screenshotDir = () => process.env['REEL_SCREENSHOT_DIR']

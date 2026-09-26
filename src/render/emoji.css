@@ -1,0 +1,7 @@
+@font-face {
+  font-family: 'Reel Emoji';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url('../assets/fonts/NotoColorEmoji.ttf') format('truetype');
+}

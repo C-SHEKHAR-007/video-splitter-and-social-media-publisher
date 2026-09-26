@@ -1,21 +1,25 @@
-import { useMemo, useRef } from 'react'
-import { computeLayout } from '@/layout/computeLayout'
+import { useRef } from 'react'
 import { DESIGN_HEIGHT, DESIGN_WIDTH } from '@/models/geometry'
+import { useRenderInput } from '@/hooks/useRenderInput'
 import { useStageScale } from '@/hooks/useStageScale'
-import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
+import { ZoneGuides } from './Guides'
+import { InteractionLayer } from './InteractionLayer'
+import { BackgroundCanvas, OverlayCanvas } from './RenderCanvases'
 import { SafeAreaOverlay } from './SafeAreaOverlay'
 import { VideoPreview } from './VideoPreview'
 
-/** The 9:16 preview. Internally always 1080×1920 design px, CSS-scaled to fit (PLAN §4). */
+/**
+ * The 9:16 preview, internally 1080×1920 design px and CSS-scaled to fit (PLAN §4).
+ * Stack: background canvas → video → overlay canvas → guides → interaction/handles.
+ */
 export function VideoStage() {
   const containerRef = useRef<HTMLDivElement>(null)
   const scale = useStageScale(containerRef, DESIGN_WIDTH, DESIGN_HEIGHT)
-  const project = useEditorStore((s) => s.project)
+  const input = useRenderInput()
   const showSafeArea = useUiStore((s) => s.showSafeArea)
-  const layout = useMemo(() => computeLayout(project, DESIGN_WIDTH, DESIGN_HEIGHT), [project])
-  const { background } = project.canvas
-  const bg = background.type === 'color' ? background.color : '#000'
+  const showZoneGuides = useUiStore((s) => s.showZoneGuides)
+  const { project, designLayout } = input
 
   return (
     <div
@@ -29,20 +33,20 @@ export function VideoStage() {
         >
           <div
             data-testid="stage-canvas"
+            data-scale={scale}
             className="absolute left-0 top-0 origin-top-left overflow-hidden"
-            style={{
-              width: DESIGN_WIDTH,
-              height: DESIGN_HEIGHT,
-              transform: `scale(${scale})`,
-              background: bg,
-            }}
+            style={{ width: DESIGN_WIDTH, height: DESIGN_HEIGHT, transform: `scale(${scale})` }}
           >
-            {project.source && layout ? (
-              <VideoPreview source={project.source} rect={layout.video} />
+            <BackgroundCanvas input={input} />
+            {project.source && designLayout ? (
+              <VideoPreview source={project.source} rect={designLayout.video} />
             ) : (
               <EmptyVideoPlaceholder />
             )}
+            <OverlayCanvas input={input} />
+            {showZoneGuides && <ZoneGuides layout={designLayout} scale={scale} />}
             {showSafeArea && <SafeAreaOverlay />}
+            <InteractionLayer layout={designLayout} scale={scale} />
           </div>
         </div>
       )}

@@ -23,6 +23,8 @@
     "src/utils/**/*.ts",
     "src/layout/**/*.ts",
     "src/store/**/*.ts",
-    "src/components/Dev/spikeRange.ts"
+    "src/components/Dev/spikeRange.ts",
+    "src/render/textLayout.ts",
+    "src/render/tokens.ts"
   ]
 }

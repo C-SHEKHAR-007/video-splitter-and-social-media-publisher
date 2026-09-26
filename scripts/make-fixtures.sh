@@ -35,4 +35,8 @@ ff -f lavfi -i "testsrc2=s=1920x1080:r=30:d=4" "${X264[@]}" "${BT709[@]}" -an "$
 ff -display_rotation 90 -i "$OUT/.rot_src.mp4" -c copy "$OUT/rotated_phone.mp4"
 rm -f "$OUT/.rot_src.mp4"
 
+# Logo: 512×512 RGBA PNG, a gold disc on transparency.
+ff -f lavfi -i "color=c=black@0:s=512x512,format=rgba" \
+  -vf "geq=r='255':g='196':b='0':a='if(lt(hypot(X-256\,Y-256)\,240)\,255\,0)'" -frames:v 1 "$OUT/logo.png"
+
 ls -la "$OUT"

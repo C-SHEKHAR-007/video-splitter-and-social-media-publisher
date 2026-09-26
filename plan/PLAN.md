@@ -550,6 +550,16 @@ Every phase ends with the app runnable, `npm test` green, and a "how to test" no
   - one drag equals one undo step;
   - the browser-mode renderer tests pass.
 
+**Phase 3 as built:**
+- **Emoji font:** `@fontsource/noto-color-emoji` draws **nothing** in Chromium's canvas (0 pixels, measured in Electron 44).
+  We bundle the official Noto Color Emoji TTF (CBDT, OFL) as the family `Reel Emoji` instead.
+- **Images:** assets are decoded through `<img>`, because the CSP blocks `fetch()` of `data:` URLs.
+- **Renderer tests (T1):** these run inside the real Electron app through Playwright (`tests/e2e/overlay.test.ts`),
+  not Vitest browser mode. That's the same Chromium the product uses, so it's the stronger check.
+- **Undo transactions:** these push the pre-edit snapshot into zundo's `pastStates` on commit. Pause/resume
+  alone would lose the step.
+- **"Shift up" preset:** implemented as "Safe centre", which centres the video between the top and bottom safe-area edges.
+
 ### Phase 4: Timeline and parts  *(~1 day)*
 - Ruler, playhead, seek, zoom, split markers (frame snapped, clamped), `computeParts`, part list with
   exclusion and renaming, export numbering (P2).

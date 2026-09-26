@@ -25,6 +25,7 @@ npm run typecheck && npm run lint
 ```
 
 ## Measured performance
+
 On this machine (8 cores, FFmpeg 8.0.1, libx264, Balanced preset), a 1080p 29.97 fps source exports
 to 1080×1920 at about **2.7× realtime**: a 10 s part takes about 3.7 s, and a 15-minute video takes about 5.5 minutes.
 

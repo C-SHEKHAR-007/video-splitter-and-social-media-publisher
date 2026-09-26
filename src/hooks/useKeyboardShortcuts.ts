@@ -1,38 +1,67 @@
 import { useEffect } from 'react'
 import { player } from '@/services/player'
+import { redo, undo, useEditorStore } from '@/store/editorStore'
+import { useUiStore } from '@/store/uiStore'
 
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
 }
 
-/** Global editor shortcuts (PLAN §8). Ignored while typing in a field. */
+function selectedLayerId(): string | null {
+  const sel = useUiStore.getState().selection
+  return sel.kind === 'layer' ? sel.id : null
+}
+
+/** Global editor shortcuts (PLAN §8). Ignored while typing in a field, where native editing applies. */
 export function useKeyboardShortcuts(): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
-      switch (e.key) {
-        case ' ':
-          player.togglePlay()
-          break
-        case 'ArrowLeft':
-          if (e.shiftKey) player.stepSeconds(-1)
-          else player.step(-1)
-          break
-        case 'ArrowRight':
-          if (e.shiftKey) player.stepSeconds(1)
-          else player.step(1)
-          break
-        case 'Home':
-          player.pause()
-          player.seekFrame(0)
-          break
-        case 'End':
-          player.pause()
-          player.seekFrame(player.lastFrame)
-          break
-        default:
-          return
+      if (isTyping(e.target)) return
+      const mod = e.ctrlKey || e.metaKey
+      const key = e.key.toLowerCase()
+      const editor = useEditorStore.getState()
+      const layerId = selectedLayerId()
+
+      if (mod && key === 'z') {
+        if (e.shiftKey) redo()
+        else undo()
+      } else if (mod && key === 'y') {
+        redo()
+      } else if (mod && key === 'd' && layerId) {
+        const id = editor.duplicateLayer(layerId)
+        if (id) useUiStore.getState().select({ kind: 'layer', id })
+      } else if (mod || e.altKey) {
+        return
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && layerId) {
+        editor.removeLayer(layerId)
+        useUiStore.getState().select({ kind: 'none' })
+      } else if (e.key === 'Escape') {
+        useUiStore.getState().select({ kind: 'none' })
+      } else if (e.key.startsWith('Arrow') && layerId) {
+        // With a layer selected, arrows nudge it (Shift = 10 px) instead of stepping frames.
+        const layer = editor.project.layers.find((l) => l.id === layerId)
+        if (!layer || layer.locked) return
+        const d = e.shiftKey ? 10 : 1
+        const dx = e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0
+        const dy = e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0
+        editor.updateLayer(layerId, { x: layer.x + dx, y: layer.y + dy })
+      } else if (e.key === ' ') {
+        player.togglePlay()
+      } else if (e.key === 'ArrowLeft') {
+        if (e.shiftKey) player.stepSeconds(-1)
+        else player.step(-1)
+      } else if (e.key === 'ArrowRight') {
+        if (e.shiftKey) player.stepSeconds(1)
+        else player.step(1)
+      } else if (e.key === 'Home') {
+        player.pause()
+        player.seekFrame(0)
+      } else if (e.key === 'End') {
+        player.pause()
+        player.seekFrame(player.lastFrame)
+      } else {
+        return
       }
       e.preventDefault()
     }

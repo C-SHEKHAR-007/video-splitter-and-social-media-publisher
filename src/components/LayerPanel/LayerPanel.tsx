@@ -1,20 +1,62 @@
 import { useState, type ReactNode } from 'react'
-import { Film, Image, Stamp, Type } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Eye,
+  EyeOff,
+  Film,
+  Image,
+  Lock,
+  LockOpen,
+  Stamp,
+  Trash2,
+  Type,
+} from 'lucide-react'
+import type { Layer } from '@/models/layer'
+import { createImageLayer, createTextLayer } from '@/models/layerFactory'
+import { fileToAsset, pickImageFile } from '@/services/importImage'
 import { importVideo } from '@/services/importVideo'
+import { useDesignLayout } from '@/hooks/useRenderInput'
 import { useEditorStore } from '@/store/editorStore'
+import { useRenderStore } from '@/store/renderStore'
+import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { PanelSection } from '../ui/Panel'
 
 export function LayerPanel() {
   const layers = useEditorStore((s) => s.project.layers)
   const hasSource = useEditorStore((s) => s.project.source !== null)
+  const addLayer = useEditorStore((s) => s.addLayer)
+  const select = useUiStore((s) => s.select)
+  const layout = useDesignLayout()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
 
   const onImport = async () => {
     setBusy(true)
-    setError(await importVideo())
+    setMessage(await importVideo())
     setBusy(false)
+  }
+
+  const addText = () => {
+    const layer = createTextLayer(layout)
+    addLayer(layer)
+    select({ kind: 'layer', id: layer.id })
+  }
+
+  const addImage = async (kind: 'image' | 'logo') => {
+    try {
+      const file = await pickImageFile()
+      if (!file) return
+      const { asset, warning } = await fileToAsset(file)
+      const layer = createImageLayer(asset, layout, { kind })
+      addLayer(layer, asset)
+      select({ kind: 'layer', id: layer.id })
+      setMessage(warning)
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : String(err))
+    }
   }
 
   return (
@@ -28,38 +70,203 @@ export function LayerPanel() {
         >
           {busy ? 'Opening…' : hasSource ? 'Replace video' : 'Import video'}
         </Button>
-        {error && (
-          <p role="alert" className="mt-2 break-words text-warn">
-            {error}
-          </p>
-        )}
       </PanelSection>
       <PanelSection title="Add">
         <div className="grid grid-cols-3 gap-1.5">
-          <AddButton icon={<Type size={16} />} label="Text" />
-          <AddButton icon={<Image size={16} />} label="Image" />
-          <AddButton icon={<Stamp size={16} />} label="Logo" />
+          <AddButton icon={<Type size={16} />} label="Text" onClick={addText} />
+          <AddButton icon={<Image size={16} />} label="Image" onClick={() => void addImage('image')} />
+          <AddButton icon={<Stamp size={16} />} label="Logo" onClick={() => void addImage('logo')} />
         </div>
+        {message && (
+          <p role="alert" className="mt-2 break-words text-warn">
+            {message}
+          </p>
+        )}
       </PanelSection>
-      <PanelSection title="Layers">
+      <PanelSection title={`Layers${layers.length ? ` · ${layers.length}` : ''}`}>
         {layers.length === 0 ? (
-          <p className="text-faint">No layers yet. Text and images you add appear here, top to bottom.</p>
-        ) : null}
+          <p className="text-faint">No layers yet. Text and images you add appear here, topmost first.</p>
+        ) : (
+          <LayerList layers={layers} />
+        )}
       </PanelSection>
     </aside>
   )
 }
 
-function AddButton({ icon, label }: { icon: ReactNode; label: string }) {
+function AddButton({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
   return (
     <button
       type="button"
-      disabled
-      title="Coming in Phase 3"
-      className="flex h-14 flex-col items-center justify-center gap-1 rounded-md border border-line bg-raised text-[12px] disabled:opacity-40"
+      onClick={onClick}
+      className="flex h-14 flex-col items-center justify-center gap-1 rounded-md border border-line bg-raised text-[12px] transition hover:border-faint"
     >
       {icon}
       {label}
+    </button>
+  )
+}
+
+/** Topmost layer first. Drag rows to reorder. */
+function LayerList({ layers }: { layers: Layer[] }) {
+  const moveLayer = useEditorStore((s) => s.moveLayer)
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [overIndex, setOverIndex] = useState<number | null>(null)
+  const rows = [...layers].reverse()
+
+  return (
+    <ul className="-mx-1 space-y-0.5" data-testid="layer-list">
+      {rows.map((layer, row) => (
+        <li
+          key={layer.id}
+          draggable
+          onDragStart={(e) => {
+            setDragId(layer.id)
+            e.dataTransfer.effectAllowed = 'move'
+          }}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setOverIndex(row)
+          }}
+          onDragEnd={() => {
+            setDragId(null)
+            setOverIndex(null)
+          }}
+          onDrop={(e) => {
+            e.preventDefault()
+            if (dragId) moveLayer(dragId, layers.length - 1 - row)
+            setDragId(null)
+            setOverIndex(null)
+          }}
+          className={
+            overIndex === row && dragId !== layer.id
+              ? 'border-t-2 border-accent'
+              : 'border-t-2 border-transparent'
+          }
+        >
+          <LayerRow layer={layer} zIndex={layers.length - 1 - row} count={layers.length} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function LayerRow({ layer, zIndex, count }: { layer: Layer; zIndex: number; count: number }) {
+  const { updateLayer, removeLayer, duplicateLayer, moveLayer } = useEditorStore.getState()
+  const selected = useUiStore((s) => s.selection.kind === 'layer' && s.selection.id === layer.id)
+  const select = useUiStore((s) => s.select)
+  const overflow = useRenderStore((s) => Boolean(s.overflow[layer.id]))
+  const [renaming, setRenaming] = useState(false)
+
+  const icon = layer.type === 'text' ? <Type size={14} /> : <Image size={14} />
+  return (
+    <div
+      data-testid="layer-row"
+      data-selected={selected}
+      className={`group flex h-8 items-center gap-1.5 rounded-md px-1.5 ${selected ? 'bg-accent-soft text-fg' : 'hover:bg-raised'}`}
+      onClick={() => select({ kind: 'layer', id: layer.id })}
+    >
+      <span className={overflow ? 'text-warn' : 'text-muted'}>{icon}</span>
+      {renaming ? (
+        <input
+          autoFocus
+          defaultValue={layer.name}
+          className="h-6 min-w-0 flex-1 rounded border border-faint bg-app px-1 text-[12px] focus:outline-none"
+          onBlur={(e) => {
+            updateLayer(layer.id, { name: e.target.value.trim() || layer.name })
+            setRenaming(false)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+            if (e.key === 'Escape') setRenaming(false)
+          }}
+        />
+      ) : (
+        <span
+          className={`min-w-0 flex-1 truncate ${layer.visible ? '' : 'text-faint line-through'}`}
+          onDoubleClick={() => setRenaming(true)}
+        >
+          {layer.type === 'text' ? layer.text.split('\n')[0] || layer.name : layer.name}
+        </span>
+      )}
+      <div className={`flex items-center ${selected ? '' : 'opacity-0 group-hover:opacity-100'}`}>
+        {selected && (
+          <>
+            <RowButton
+              label="Bring forward"
+              disabled={zIndex === count - 1}
+              onClick={() => moveLayer(layer.id, zIndex + 1)}
+            >
+              <ChevronUp size={14} />
+            </RowButton>
+            <RowButton
+              label="Send backward"
+              disabled={zIndex === 0}
+              onClick={() => moveLayer(layer.id, zIndex - 1)}
+            >
+              <ChevronDown size={14} />
+            </RowButton>
+            <RowButton
+              label="Duplicate (Ctrl+D)"
+              onClick={() => {
+                const id = duplicateLayer(layer.id)
+                if (id) select({ kind: 'layer', id })
+              }}
+            >
+              <Copy size={13} />
+            </RowButton>
+            <RowButton
+              label="Delete (Del)"
+              onClick={() => {
+                removeLayer(layer.id)
+                select({ kind: 'none' })
+              }}
+            >
+              <Trash2 size={13} />
+            </RowButton>
+          </>
+        )}
+        <RowButton
+          label={layer.locked ? 'Unlock' : 'Lock'}
+          onClick={() => updateLayer(layer.id, { locked: !layer.locked })}
+        >
+          {layer.locked ? <Lock size={13} /> : <LockOpen size={13} />}
+        </RowButton>
+        <RowButton
+          label={layer.visible ? 'Hide' : 'Show'}
+          onClick={() => updateLayer(layer.id, { visible: !layer.visible })}
+        >
+          {layer.visible ? <Eye size={13} /> : <EyeOff size={13} />}
+        </RowButton>
+      </div>
+    </div>
+  )
+}
+
+function RowButton({
+  label,
+  children,
+  onClick,
+  disabled,
+}: {
+  label: string
+  children: ReactNode
+  onClick: () => void
+  disabled?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-raised hover:text-fg disabled:opacity-30"
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
+      }}
+    >
+      {children}
     </button>
   )
 }

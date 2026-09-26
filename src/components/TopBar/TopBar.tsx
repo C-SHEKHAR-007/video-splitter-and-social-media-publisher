@@ -1,6 +1,7 @@
-import { Download, FilePlus2, FolderOpen, LayoutTemplate, Save } from 'lucide-react'
+import { Download, FilePlus2, FolderOpen, LayoutTemplate, Redo2, Save, Undo2 } from 'lucide-react'
 import { platform } from '@/platform'
-import { useEditorStore } from '@/store/editorStore'
+import { redo, undo, useEditorHistory, useEditorStore } from '@/store/editorStore'
+import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 
 export function TopBar() {
@@ -8,6 +9,9 @@ export function TopBar() {
   const setProjectName = useEditorStore((s) => s.setProjectName)
   const newProject = useEditorStore((s) => s.newProject)
   const { versions } = platform.appInfo
+  const canUndo = useEditorHistory((h) => h.pastStates.length > 0)
+  const canRedo = useEditorHistory((h) => h.futureStates.length > 0)
+  const select = useUiStore((s) => s.select)
 
   return (
     <header className="flex items-center gap-3 border-b border-line bg-panel px-3">
@@ -22,7 +26,14 @@ export function TopBar() {
         className="h-8 w-56 rounded-md border border-transparent bg-transparent px-2 hover:border-line focus:border-faint focus:bg-app focus:outline-none"
       />
       <div className="flex items-center gap-1">
-        <Button variant="ghost" icon={<FilePlus2 size={15} />} onClick={newProject}>
+        <Button
+          variant="ghost"
+          icon={<FilePlus2 size={15} />}
+          onClick={() => {
+            newProject()
+            select({ kind: 'none' })
+          }}
+        >
           New
         </Button>
         <Button variant="ghost" icon={<FolderOpen size={15} />} disabled title="Coming in Phase 7">
@@ -34,6 +45,23 @@ export function TopBar() {
         <Button variant="ghost" icon={<LayoutTemplate size={15} />} disabled title="Coming in Phase 7">
           Templates
         </Button>
+        <span className="mx-1 h-5 w-px bg-line" />
+        <Button
+          variant="ghost"
+          aria-label="Undo"
+          title="Undo (Ctrl+Z)"
+          icon={<Undo2 size={15} />}
+          disabled={!canUndo}
+          onClick={undo}
+        />
+        <Button
+          variant="ghost"
+          aria-label="Redo"
+          title="Redo (Ctrl+Shift+Z)"
+          icon={<Redo2 size={15} />}
+          disabled={!canRedo}
+          onClick={redo}
+        />
       </div>
       <div className="ml-auto flex items-center gap-3">
         <span className="font-mono text-[11px] text-faint" title="Electron / Chromium / Node">
