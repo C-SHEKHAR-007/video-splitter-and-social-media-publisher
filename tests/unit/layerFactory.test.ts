@@ -7,11 +7,18 @@ describe('layer factories', () => {
     expect(t).toMatchObject({
       type: 'text',
       anchor: 'top-zone',
-      x: 80,
-      width: 920,
+      x: 160,
+      width: 760,
       fontFamily: 'Poppins',
       autoFit: true,
     })
+  })
+
+  it('keeps a new centred title inside the default safe area', () => {
+    const t = createTextLayer(null)
+    expect(t.x).toBeGreaterThanOrEqual(40)
+    expect(t.x + t.width).toBeLessThanOrEqual(1080 - 160)
+    expect(t.x + t.width / 2).toBe(540)
   })
 
   it('fits an image to 480 px, keeping its aspect ratio', () => {

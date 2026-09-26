@@ -198,6 +198,32 @@ describe('export variants', () => {
   })
 })
 
+describe('hardware encoding', async () => {
+  const { availableEncoders } = await import('../../electron/engine/capabilities')
+  const hasNvenc = (await availableEncoders()).includes('h264_nvenc')
+
+  it.skipIf(!hasNvenc)('NVENC export is frame-exact and colour-correct', async () => {
+    const src = fixture('burned_1080p2997.mp4')
+    const { result, outputPath } = await exportPart(src, 300, 600, {
+      encoder: 'h264_nvenc',
+      quality: 'balanced',
+    })
+    expect(result.ok, result.stderrTail).toBe(true)
+    expect(streams(outputPath).find((s) => s.codec_type === 'video')!.nb_frames).toBe('300')
+    expect(bestMatch(outputPath, 0, src, [299, 300, 301])).toBe(300)
+    expect(bestMatch(outputPath, 299, src, [598, 599, 600])).toBe(599)
+    const [r, g, b] = pixel(outputPath, 0, 300, 200)
+    expect(
+      [Math.abs(r - 255), g, Math.abs(b - 80)].every((d) => d <= 4),
+      `${r},${g},${b}`,
+    ).toBe(true)
+  })
+
+  it('always offers libx264', async () => {
+    expect((await availableEncoders())[0]).toBe('libx264')
+  })
+})
+
 describe('probe against real files', () => {
   it('matches ffprobe for every fixture', async () => {
     const expected: Record<string, [number, number, number]> = {

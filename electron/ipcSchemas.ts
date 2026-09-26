@@ -16,18 +16,6 @@ export const openFileSchema = z.object({
 
 export const probeSchema = z.string().min(1).max(4096)
 
-export const spikeSchema = z
-  .object({
-    sourcePath: z.string().min(1).max(4096),
-    startFrame: z.number().int().nonnegative(),
-    endFrame: z.number().int().positive(),
-    videoRect: rect,
-    framePng: z.instanceof(Uint8Array).refine((b) => b.byteLength < 64 * 1024 * 1024, 'PNG too large'),
-  })
-  .refine((r) => r.endFrame > r.startFrame, 'endFrame must be after startFrame')
-
-export const showInFolderSchema = z.string().min(1).max(4096)
-
 export const thumbnailSchema = z.object({
   path: z.string().min(1).max(4096),
   timeSec: z.number().nonnegative().finite(),

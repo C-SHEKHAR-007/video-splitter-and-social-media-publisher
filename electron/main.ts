@@ -20,7 +20,7 @@ app.on('web-contents-created', (_event, contents) => {
 void app.whenReady().then(() => {
   handleMediaProtocol()
   void cleanStaleTemp()
-  registerIpc({ dev: !app.isPackaged })
+  registerIpc()
   createMainWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()

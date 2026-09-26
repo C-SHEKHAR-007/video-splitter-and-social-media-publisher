@@ -608,6 +608,19 @@ Every phase ends with the app runnable, `npm test` green, and a "how to test" no
   - cancelling leaves no partial file;
   - editing during an export doesn't change the queued parts.
 
+**Phase 6 as built:**
+- **Encoders:** NVENC is offered only after a real 1-second test encode passes. It's verified frame-exact
+  and colour-correct on this machine (GTX 1650). VAAPI isn't offered because the Intel driver fails
+  here (`vaInitialize failed`), so it couldn't be verified.
+- **Pre-flight** checks the folder (exists and writable), free disk space against a bitrate estimate,
+  text overflow for every part's resolved tokens, layers outside the safe area, max length, and VFR sources.
+  Errors block the export; warnings don't.
+- **Numbering:** deselecting a part in the drawer keeps the part numbers (part 3 still exports as 3). Only
+  *excluding* a part renumbers.
+- **Default title** is 760 px wide at x=160, so a new centred title stays inside the default safe area.
+- **Dev spike removed:** the Phase 2 pipeline spike was replaced by the real export and its IPC removed.
+  Unpackaged builds expose only `appInfo.dev` and the read-only E2E hooks.
+
 ### Phase 7: Projects and templates  *(~1 day)*
 - Save and load `.reelproj.json` (with `migrate`). Autosave every 30 s and before export.
   "Restore unsaved project?" on launch. A recent projects list.

@@ -18,7 +18,7 @@ export function createMainWindow(): BrowserWindow {
       sandbox: true,
       nodeIntegration: false,
       webSecurity: true,
-      // Dev-only APIs (the pipeline spike) are exposed only to unpackaged builds.
+      // Unpackaged builds get --reel-dev, which enables the E2E test hooks.
       additionalArguments: app.isPackaged ? [] : ['--reel-dev'],
     },
   })

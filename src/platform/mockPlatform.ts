@@ -7,7 +7,7 @@ function unavailable(): Promise<never> {
 /** Used in tests and when the renderer is opened in a plain browser. */
 export function createMockPlatform(overrides: Partial<Platform> = {}): Platform {
   return {
-    appInfo: { platform: 'browser', versions: { electron: '', chrome: '', node: '' } },
+    appInfo: { platform: 'browser', versions: { electron: '', chrome: '', node: '' }, dev: false },
     openFile: unavailable,
     saveFile: unavailable,
     pickFolder: unavailable,
@@ -17,6 +17,8 @@ export function createMockPlatform(overrides: Partial<Platform> = {}): Platform 
     readText: unavailable,
     writeText: unavailable,
     listDir: async () => [],
+    encoders: async () => ['libx264'],
+    outputInfo: async () => ({ exists: true, writable: true, freeBytes: null }),
     existingOutputs: async () => [],
     submitExport: unavailable,
     cancelExport: unavailable,

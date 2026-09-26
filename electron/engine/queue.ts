@@ -82,6 +82,7 @@ export class ExportQueue {
         quality: batch.quality,
         includeAudio: batch.includeAudio,
         audioFades: batch.audioFades,
+        encoder: batch.encoder,
       },
     ])
 

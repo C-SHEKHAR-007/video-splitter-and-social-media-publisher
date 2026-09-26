@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import { connectExportQueue } from './store/exportStore'
 import { ConfirmDialog } from './components/ui/ConfirmDialog'
+import { ExportDrawer } from './components/Export/ExportDrawer'
 import { LayerPanel } from './components/LayerPanel/LayerPanel'
 import { PartList } from './components/PartList/PartList'
 import { PropertiesPanel } from './components/PropertiesPanel/PropertiesPanel'
@@ -28,6 +29,7 @@ export function App() {
         <Timeline />
         <Transport />
       </footer>
+      <ExportDrawer />
       <Toast />
       <ConfirmDialog />
     </div>

@@ -1,6 +1,5 @@
 import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
-import { DevSpikePanel } from '../Dev/DevSpikePanel'
 import { PanelSection } from '../ui/Panel'
 import { LayerProps } from './LayerProps'
 import { BackgroundProps, SafeAreaProps, VideoFrameProps } from './ProjectProps'
@@ -25,7 +24,6 @@ export function PropertiesPanel() {
           <VideoFrameProps />
           <BackgroundProps />
           <SafeAreaProps />
-          <DevSpikePanel />
         </>
       )}
     </aside>

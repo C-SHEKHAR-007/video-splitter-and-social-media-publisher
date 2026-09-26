@@ -1,16 +1,12 @@
-import { writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
-import type { SpikeResult } from '@shared/dev'
 import { IPC } from '@shared/ipc'
-import { appDir } from './engine/appDirs'
-import { buildFfmpegArgs, jobDuration } from './engine/ffmpegArgs'
+import { availableEncoders, outputInfo } from './engine/capabilities'
 import { probe } from './engine/probe'
-import { runFfmpeg } from './engine/runner'
-import { thumbnail } from './engine/thumbnails'
 import { ExportQueue } from './engine/queue'
 import { renderTestFrame } from './engine/testFrame'
+import { thumbnail } from './engine/thumbnails'
 import {
   cancelSchema,
   existingSchema,
@@ -19,8 +15,6 @@ import {
   openFileSchema,
   pickFolderSchema,
   probeSchema,
-  showInFolderSchema,
-  spikeSchema,
   testFrameSchema,
   thumbnailSchema,
 } from './ipcSchemas'
@@ -43,7 +37,7 @@ function handle<T>(channel: string, fn: (event: IpcMainInvokeEvent, ...args: unk
 
 export const exportQueue = new ExportQueue()
 
-export function registerIpc(opts: { dev: boolean }): void {
+export function registerIpc(): void {
   // Broadcast queue changes to every window, so a reloaded window can pick up where it was (fix A2).
   exportQueue.onChange((state, done) => {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -92,6 +86,8 @@ export function registerIpc(opts: { dev: boolean }): void {
   handle(IPC.exportSubmit, async (_event, raw) => {
     const batch = exportBatchSchema.parse(raw)
     if (!isMediaPathAllowed(batch.sourcePath)) throw new Error('Source not opened through the file dialog')
+    if (!(await availableEncoders()).includes(batch.encoder))
+      throw new Error(`Encoder not available: ${batch.encoder}`)
     return { batchId: await exportQueue.submit(batch) }
   })
 
@@ -102,6 +98,10 @@ export function registerIpc(opts: { dev: boolean }): void {
 
   handle(IPC.exportState, async () => exportQueue.getState())
 
+  handle(IPC.encoders, async () => availableEncoders())
+
+  handle(IPC.outputInfo, async (_event, raw) => outputInfo(folderSchema.parse(raw)))
+
   handle(IPC.testFrame, async (_event, raw) => {
     const req = testFrameSchema.parse(raw)
     if (!isMediaPathAllowed(req.sourcePath)) throw new Error('Source not opened through the file dialog')
@@ -111,54 +111,5 @@ export function registerIpc(opts: { dev: boolean }): void {
   handle(IPC.openFolder, async (_event, raw) => {
     const error = await shell.openPath(folderSchema.parse(raw))
     if (error) throw new Error(error)
-  })
-
-  if (!opts.dev) return
-
-  handle(IPC.spikeExport, async (event, raw): Promise<SpikeResult> => {
-    const req = spikeSchema.parse(raw)
-    if (!isMediaPathAllowed(req.sourcePath)) throw new Error('Source not opened through the file dialog')
-    const info = await probe(req.sourcePath)
-    const dir = await appDir('spike')
-    const stem = basename(req.sourcePath).replace(/\.[^.]+$/, '')
-    const framePngPath = join(dir, 'frame.png')
-    const outputPath = join(dir, `${stem}_f${req.startFrame}-${req.endFrame - 1}.mp4`)
-    await writeFile(framePngPath, req.framePng)
-
-    const job = {
-      source: {
-        path: req.sourcePath,
-        fps: info.fps,
-        height: info.height,
-        colorSpace: info.colorSpace,
-        hasAudio: info.hasAudio,
-      },
-      startFrame: req.startFrame,
-      endFrame: Math.min(req.endFrame, info.frameCount),
-      output: { width: 1080, height: 1920, fps: null },
-      videoRect: req.videoRect,
-      framePngPath,
-      outputPath,
-      quality: 'balanced' as const,
-      includeAudio: true,
-      audioFades: true,
-    }
-    const durationSec = jobDuration(job)
-    const result = await runFfmpeg(buildFfmpegArgs(job), {
-      durationSec,
-      outputPath,
-      onProgress: (p) => event.sender.send(IPC.spikeProgress, { fraction: p.fraction, speed: p.speed }),
-    })
-    return {
-      ok: result.ok,
-      outputPath,
-      elapsedMs: result.elapsedMs,
-      durationSec,
-      ...(result.ok ? {} : { error: result.stderrTail }),
-    }
-  })
-
-  handle(IPC.showInFolder, async (_event, raw) => {
-    shell.showItemInFolder(showInFolderSchema.parse(raw))
   })
 }

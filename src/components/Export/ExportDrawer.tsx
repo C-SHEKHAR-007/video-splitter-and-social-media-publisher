@@ -1,0 +1,481 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { AlertCircle, CheckCircle2, FolderOpen, Loader2, TriangleAlert, X, XCircle } from 'lucide-react'
+import type { Encoder, JobState } from '@shared/export'
+import type { ExportSettings } from '@/models/export'
+import { platform } from '@/platform'
+import { runExport, ensureOutputDir } from '@/services/exportActions'
+import { planJobs } from '@/services/exportService'
+import { formatFilename } from '@/services/filename'
+import { computeParts, includedCount } from '@/services/parts'
+import { runPreflight, estimateBytes, formatBytes, type Check } from '@/services/preflight'
+import { useEditorStore } from '@/store/editorStore'
+import { useExportStore } from '@/store/exportStore'
+import { useUiStore } from '@/store/uiStore'
+import { formatClock, formatDuration, fpsValue } from '@/utils/time'
+import { Segmented, Select, Toggle } from '../ui/controls'
+
+const ENCODER_LABEL: Record<Encoder, string> = {
+  libx264: 'x264 (CPU)',
+  h264_nvenc: 'NVIDIA NVENC (GPU)',
+  h264_vaapi: 'VAAPI (GPU)',
+}
+
+export function ExportDrawer() {
+  const open = useUiStore((s) => s.exportOpen)
+  const setOpen = useUiStore((s) => s.setExportOpen)
+  const project = useEditorStore((s) => s.project)
+  const setExportSettings = useEditorStore((s) => s.setExportSettings)
+  const queue = useExportStore((s) => s.queue)
+  const preparing = useExportStore((s) => s.preparing)
+  const [encoders, setEncoders] = useState<Encoder[]>(['libx264'])
+  const [checks, setChecks] = useState<Check[] | null>(null)
+  const [deselected, setDeselected] = useState<Set<number>>(new Set())
+  const settings = project.export
+  const source = project.source
+
+  const parts = useMemo(
+    () => (source ? computeParts(project.splits, source.frameCount, source.fps, project.partMeta) : []),
+    [source, project.splits, project.partMeta],
+  )
+  const selected = parts.filter((p) => !p.excluded && !deselected.has(p.startFrame)).map((p) => p.index)
+  const selectedKey = selected.join(',')
+  const jobs = useMemo(
+    () => planJobs(project, selectedKey ? selectedKey.split(',').map(Number) : []),
+    [project, selectedKey],
+  )
+  const fileNames = new Map(planJobs(project).map((j) => [j.part.index, j.fileName]))
+
+  useEffect(() => {
+    if (open) void platform.encoders().then(setEncoders)
+  }, [open])
+
+  // Re-run pre-flight when anything relevant changes.
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    const timer = setTimeout(async () => {
+      const dir = settings.outputDir
+      const info = dir ? await platform.outputInfo(dir) : null
+      const result = await runPreflight(project, jobs, { dir, info })
+      if (live) setChecks(result)
+    }, 250)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [open, project, jobs, settings.outputDir])
+
+  if (!open) return null
+  const errors = (checks ?? []).filter((c) => c.level === 'error')
+  const set = (patch: Partial<ExportSettings>) => setExportSettings(patch)
+  const busy = queue.running || preparing !== null
+  const seconds = jobs.reduce((t, j) => t + j.part.duration, 0)
+  const exampleName =
+    jobs[0]?.fileName ??
+    formatFilename(settings.filenamePattern, { name: project.name, n: 1, total: 1, part: 'Part 1' })
+
+  return (
+    <div className="fixed inset-0 z-40" data-testid="export-drawer">
+      <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
+      <aside className="absolute bottom-0 right-0 top-0 flex w-[480px] flex-col border-l border-line bg-panel shadow-2xl">
+        <header className="flex h-12 items-center gap-2 border-b border-line px-4">
+          <h2 className="text-[15px] font-semibold">Export</h2>
+          <span className="text-faint">
+            {source ? `${includedCount(parts)} of ${parts.length} parts included` : ''}
+          </span>
+          <button
+            type="button"
+            aria-label="Close export"
+            className="ml-auto text-muted hover:text-fg"
+            onClick={() => setOpen(false)}
+          >
+            <X size={16} />
+          </button>
+        </header>
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {queue.jobs.length > 0 && <QueueView />}
+
+          <Section title="Parts">
+            {!source ? (
+              <p className="text-faint">Import a video first.</p>
+            ) : (
+              <>
+                <div className="mb-1.5 flex gap-3 text-[12px]">
+                  <button
+                    type="button"
+                    className="text-muted hover:text-fg"
+                    onClick={() => setDeselected(new Set())}
+                  >
+                    Select all
+                  </button>
+                  <button
+                    type="button"
+                    className="text-muted hover:text-fg"
+                    onClick={() => setDeselected(new Set(parts.map((p) => p.startFrame)))}
+                  >
+                    Select none
+                  </button>
+                </div>
+                <ul className="space-y-0.5" data-testid="export-part-list">
+                  {parts.map((p) => {
+                    const checked = !p.excluded && !deselected.has(p.startFrame)
+                    return (
+                      <li
+                        key={p.startFrame}
+                        className={`flex items-center gap-2 rounded px-1.5 py-1 ${p.excluded ? 'opacity-50' : 'hover:bg-raised'}`}
+                      >
+                        <input
+                          type="checkbox"
+                          data-testid="export-part-check"
+                          className="accent-accent"
+                          disabled={p.excluded}
+                          checked={checked}
+                          onChange={() =>
+                            setDeselected((d) => {
+                              const next = new Set(d)
+                              if (next.has(p.startFrame)) next.delete(p.startFrame)
+                              else next.add(p.startFrame)
+                              return next
+                            })
+                          }
+                        />
+                        <span className="w-20 truncate">{p.name}</span>
+                        <span className="w-24 font-mono text-[11px] text-muted">
+                          {formatClock(p.start)}–{formatClock(p.end)}
+                        </span>
+                        <span
+                          className="min-w-0 flex-1 truncate font-mono text-[11px] text-faint"
+                          data-testid="export-file-name"
+                        >
+                          {p.excluded ? 'excluded' : fileNames.get(p.index)}
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </>
+            )}
+          </Section>
+
+          <Section title="Settings">
+            <Field label="Resolution">
+              <Segmented
+                value={settings.resolution}
+                onChange={(resolution) => set({ resolution })}
+                options={[
+                  { value: '1080x1920', label: '1080 × 1920' },
+                  { value: '720x1280', label: '720 × 1280' },
+                ]}
+              />
+            </Field>
+            <Field label="Frame rate">
+              <Segmented
+                value={String(settings.fps) as 'source' | '30' | '60'}
+                onChange={(v) => set({ fps: v === 'source' ? 'source' : (Number(v) as 30 | 60) })}
+                options={[
+                  {
+                    value: 'source',
+                    label: source ? `Source (${Number(fpsValue(source.fps).toFixed(2))})` : 'Source',
+                  },
+                  { value: '30', label: '30' },
+                  { value: '60', label: '60' },
+                ]}
+              />
+            </Field>
+            <Field label="Quality">
+              <Segmented
+                value={settings.quality}
+                onChange={(quality) => set({ quality })}
+                options={[
+                  { value: 'fast', label: 'Fast' },
+                  { value: 'balanced', label: 'Balanced' },
+                  { value: 'high', label: 'High' },
+                ]}
+              />
+            </Field>
+            <Field label="Encoder">
+              <Select
+                label="Encoder"
+                testId="encoder-select"
+                value={encoders.includes(settings.encoder) ? settings.encoder : 'libx264'}
+                options={encoders.map((e) => ({ value: e, label: ENCODER_LABEL[e] }))}
+                onChange={(encoder) => set({ encoder })}
+              />
+            </Field>
+            <Field label="Audio">
+              <div className="flex gap-4">
+                <Toggle
+                  label="Include audio"
+                  testId="include-audio"
+                  checked={settings.includeAudio}
+                  onChange={(includeAudio) => set({ includeAudio })}
+                />
+                <Toggle
+                  label="10 ms fades"
+                  checked={settings.audioFades}
+                  onChange={(audioFades) => set({ audioFades })}
+                />
+              </div>
+            </Field>
+            <Field label="File names">
+              <div className="w-full">
+                <input
+                  data-testid="filename-pattern"
+                  value={settings.filenamePattern}
+                  onChange={(e) => set({ filenamePattern: e.target.value })}
+                  className="h-7 w-full rounded-md border border-line bg-app px-2 font-mono text-[12px] focus:border-faint focus:outline-none"
+                />
+                <p className="mt-1 truncate font-mono text-[11px] text-faint" data-testid="filename-preview">
+                  {exampleName}
+                </p>
+                <p className="text-[11px] text-faint">Tokens: {'{name} {n} {n:02} {total} {part}'}</p>
+              </div>
+            </Field>
+          </Section>
+
+          <Section title="Folder">
+            <div className="flex items-center gap-2">
+              <span
+                className="min-w-0 flex-1 truncate font-mono text-[12px]"
+                data-testid="output-dir"
+                title={settings.outputDir ?? ''}
+              >
+                {settings.outputDir ?? <span className="text-faint">Not chosen</span>}
+              </span>
+              <button
+                type="button"
+                className="h-7 rounded-md border border-line bg-raised px-2 text-[12px]"
+                onClick={() => void ensureOutputDir(true)}
+              >
+                Change…
+              </button>
+              {settings.outputDir && (
+                <button
+                  type="button"
+                  aria-label="Open folder"
+                  title="Open folder"
+                  className="h-7 rounded-md border border-line bg-raised px-2"
+                  onClick={() => void platform.openFolder(settings.outputDir!)}
+                >
+                  <FolderOpen size={14} />
+                </button>
+              )}
+            </div>
+          </Section>
+
+          <Section title="Checks">
+            {checks === null ? (
+              <p className="flex items-center gap-2 text-muted">
+                <Loader2 size={14} className="animate-spin" /> Checking…
+              </p>
+            ) : checks.length === 0 ? (
+              <p className="flex items-center gap-2 text-emerald-400" data-testid="checks-ok">
+                <CheckCircle2 size={14} /> Ready to export
+              </p>
+            ) : (
+              <ul className="space-y-1.5" data-testid="checks">
+                {checks.map((c) => (
+                  <li
+                    key={c.id}
+                    data-level={c.level}
+                    className={`flex gap-2 ${c.level === 'error' ? 'text-red-400' : 'text-warn'}`}
+                  >
+                    {c.level === 'error' ? (
+                      <AlertCircle size={14} className="mt-0.5 shrink-0" />
+                    ) : (
+                      <TriangleAlert size={14} className="mt-0.5 shrink-0" />
+                    )}
+                    <span>{c.message}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        </div>
+
+        <footer className="flex items-center gap-3 border-t border-line px-4 py-3">
+          <span className="text-[12px] text-faint" data-testid="export-estimate">
+            {jobs.length
+              ? `${formatDuration(seconds)} of video · ≈ ${formatBytes(estimateBytes(settings, seconds))}`
+              : ''}
+          </span>
+          <button
+            type="button"
+            data-testid="export-start"
+            disabled={busy || errors.length > 0 || checks === null || jobs.length === 0}
+            onClick={() => void runExport(jobs)}
+            className="ml-auto h-9 rounded-md bg-accent px-4 font-medium text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {preparing ??
+              (queue.running ? 'Exporting…' : `Export ${jobs.length} part${jobs.length === 1 ? '' : 's'}`)}
+          </button>
+        </footer>
+      </aside>
+    </div>
+  )
+}
+
+function QueueView() {
+  const queue = useExportStore((s) => s.queue)
+  const lastError = useExportStore((s) => s.lastError)
+  const total = queue.jobs.reduce((t, j) => t + j.durationSec, 0)
+  const done = queue.jobs.reduce((t, j) => t + j.durationSec * (j.status === 'done' ? 1 : j.progress), 0)
+  const overall = total ? done / total : 0
+  const rendering = queue.jobs.find((j) => j.status === 'rendering')
+  // Speed from the running job (seconds of video per second) → ETA for everything left.
+  const speed =
+    rendering && rendering.etaSeconds
+      ? ((1 - rendering.progress) * rendering.durationSec) / rendering.etaSeconds
+      : null
+  const remaining = queue.jobs.reduce(
+    (t, j) =>
+      t +
+      (j.status === 'waiting'
+        ? j.durationSec
+        : j.status === 'rendering'
+          ? (1 - j.progress) * j.durationSec
+          : 0),
+    0,
+  )
+  const eta = speed ? remaining / speed : null
+  const counts = {
+    done: queue.jobs.filter((j) => j.status === 'done').length,
+    failed: queue.jobs.filter((j) => j.status === 'error').length,
+  }
+
+  return (
+    <Section title={queue.running ? 'Exporting' : 'Last export'}>
+      <div className="mb-2" data-testid="queue-overall" data-progress={overall}>
+        <div className="mb-1 flex justify-between text-[12px]">
+          <span>
+            {queue.running
+              ? `${counts.done} of ${queue.jobs.length} done`
+              : `${counts.done} of ${queue.jobs.length} exported${counts.failed ? ` · ${counts.failed} failed` : ''}`}
+          </span>
+          <span className="text-faint">
+            {queue.running && eta !== null ? `about ${formatDuration(eta)} left` : ''}
+          </span>
+        </div>
+        <Bar value={overall} />
+      </div>
+      <ul className="space-y-1.5" data-testid="queue-jobs">
+        {queue.jobs.map((j) => (
+          <JobRow key={j.id} job={j} batchId={queue.batchId!} />
+        ))}
+      </ul>
+      <div className="mt-3 flex gap-2">
+        {queue.running ? (
+          <button
+            type="button"
+            data-testid="cancel-all"
+            className="h-7 rounded-md border border-line bg-raised px-2 text-[12px]"
+            onClick={() => void platform.cancelExport(queue.batchId!)}
+          >
+            Cancel all
+          </button>
+        ) : (
+          queue.outputDir && (
+            <button
+              type="button"
+              data-testid="open-output"
+              className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2 text-[12px]"
+              onClick={() => void platform.openFolder(queue.outputDir!)}
+            >
+              <FolderOpen size={13} /> Open folder
+            </button>
+          )
+        )}
+      </div>
+      {lastError && <p className="mt-2 text-red-400">{lastError}</p>}
+    </Section>
+  )
+}
+
+function JobRow({ job, batchId }: { job: JobState; batchId: string }) {
+  const [showError, setShowError] = useState(false)
+  const icon =
+    job.status === 'done' ? (
+      <CheckCircle2 size={13} className="text-emerald-400" />
+    ) : job.status === 'error' ? (
+      <XCircle size={13} className="text-red-400" />
+    ) : job.status === 'rendering' ? (
+      <Loader2 size={13} className="animate-spin text-accent" />
+    ) : (
+      <span className="h-[13px] w-[13px] rounded-full border border-faint" />
+    )
+  return (
+    <li data-testid="queue-job" data-status={job.status}>
+      <div className="flex items-center gap-2 text-[12px]">
+        {icon}
+        <span className="w-20 truncate">{job.label}</span>
+        <div className="flex-1">
+          <Bar
+            value={job.status === 'done' ? 1 : job.progress}
+            dim={job.status === 'cancelled' || job.status === 'error'}
+          />
+        </div>
+        <span className="w-16 text-right text-faint">
+          {job.status === 'rendering'
+            ? job.etaSeconds !== null
+              ? `${Math.round(job.progress * 100)}% · ${Math.ceil(job.etaSeconds)}s`
+              : `${Math.round(job.progress * 100)}%`
+            : job.status}
+        </span>
+        {(job.status === 'waiting' || job.status === 'rendering') && (
+          <button
+            type="button"
+            aria-label={`Cancel ${job.label}`}
+            className="text-muted hover:text-fg"
+            onClick={() => void platform.cancelExport(batchId, job.id)}
+          >
+            <X size={13} />
+          </button>
+        )}
+        {job.status === 'error' && (
+          <button
+            type="button"
+            className="text-[11px] text-red-400 underline"
+            onClick={() => setShowError((s) => !s)}
+          >
+            details
+          </button>
+        )}
+      </div>
+      {showError && job.error && (
+        <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-app p-2 text-[11px] text-red-300">
+          {job.error}
+        </pre>
+      )}
+    </li>
+  )
+}
+
+function Bar({ value, dim }: { value: number; dim?: boolean }) {
+  return (
+    <div className="h-1.5 overflow-hidden rounded bg-app">
+      <div
+        className={`h-full transition-[width] ${dim ? 'bg-faint' : 'bg-accent'}`}
+        style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }}
+      />
+    </div>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="border-b border-line px-4 py-3">
+      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="mb-2.5 grid grid-cols-[88px_1fr] items-start gap-2">
+      <span className="pt-1 text-muted">{label}</span>
+      <div className="flex min-w-0">{children}</div>
+    </div>
+  )
+}

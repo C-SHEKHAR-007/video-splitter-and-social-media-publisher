@@ -114,6 +114,22 @@ describe('buildFfmpegArgs', () => {
     ).toThrow()
   })
 
+  it('uses NVENC constant-quality settings when asked', () => {
+    const args = buildFfmpegArgs({ ...base, encoder: 'h264_nvenc' })
+    expect(args.join(' ')).toContain(
+      '-c:v h264_nvenc -preset p5 -tune hq -rc vbr -cq 22 -b:v 0 -profile:v high -pix_fmt yuv420p',
+    )
+    expect(args).not.toContain('libx264')
+    // Same frame bounds and colour tagging as x264.
+    expect(arg(args, '-frames:v')).toBe('300')
+    expect(arg(args, '-colorspace')).toBe('bt709')
+    expect(arg(buildFfmpegArgs({ ...base, encoder: 'h264_nvenc', quality: 'high' }), '-cq')).toBe('19')
+  })
+
+  it('refuses encoders it has no settings for', () => {
+    expect(() => buildFfmpegArgs({ ...base, encoder: 'h264_vaapi' })).toThrow(/not supported/)
+  })
+
   it('rejects an empty part', () => {
     expect(() => buildFfmpegArgs({ ...base, endFrame: 300 })).toThrow()
   })

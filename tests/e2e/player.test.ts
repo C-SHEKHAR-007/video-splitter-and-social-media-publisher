@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cleanSnapEnv } from '../../scripts/cleanSnapEnv.mjs'
-import { ensureFixtures, fixture, frameRaw, mse, pixel, streams } from '../engine/helpers'
+import { ensureFixtures, fixture, frameRaw, mse } from '../engine/helpers'
 
 const ROOT = resolve(__dirname, '..', '..')
 const SOURCE = fixture('burned_1080p2997.mp4')
@@ -70,16 +70,29 @@ async function goToFrame(frame: number): Promise<void> {
 }
 
 describe('Phase 2 in the real Electron app', () => {
-  it('exposes the dev API only through the preload bridge', async () => {
+  it('exposes only the preload bridge to the page (no Node)', async () => {
     const shape = await page.evaluate(() => {
-      const w = window as unknown as { reel?: { dev?: { spikeExport?: unknown } }; require?: unknown }
+      const w = window as unknown as {
+        reel?: { appInfo?: { dev?: boolean } }
+        __reel?: unknown
+        require?: unknown
+        process?: unknown
+      }
       return {
         hasReel: typeof w.reel === 'object',
-        hasDev: typeof w.reel?.dev?.spikeExport === 'function',
-        hasRequire: typeof w.require,
+        dev: w.reel?.appInfo?.dev,
+        hooks: typeof w.__reel,
+        require: typeof w.require,
+        process: typeof w.process,
       }
     })
-    expect(shape).toEqual({ hasReel: true, hasDev: true, hasRequire: 'undefined' })
+    expect(shape).toEqual({
+      hasReel: true,
+      dev: true,
+      hooks: 'object',
+      require: 'undefined',
+      process: 'undefined',
+    })
   })
 
   it('imports a video and shows its probe values', async () => {
@@ -122,40 +135,5 @@ describe('Phase 2 in the real Electron app', () => {
     const frame = Number(await page.getByTestId('frame-field').inputValue())
     expect(frame).toBeGreaterThan(305)
     expect(await page.getByTestId('preview-video').evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true)
-  })
-
-  it('runs the pipeline spike end to end: canvas PNG → IPC → ffmpeg → frame-exact MP4', async () => {
-    const shotDir = process.env['REEL_SCREENSHOT_DIR']
-    if (shotDir) await page.screenshot({ path: join(shotDir, 'phase2-app.png') })
-
-    await page.getByTestId('spike-run').click()
-    const result = page.getByTestId('spike-result')
-    await result.waitFor({ timeout: 120_000 })
-    expect(await result.getAttribute('data-ok'), (await result.textContent()) ?? '').toBe('true')
-    const out = (await result.getAttribute('data-output'))!
-    if (shotDir) await page.screenshot({ path: join(shotDir, 'phase2-spike.png') })
-
-    const video = streams(out).find((s) => s.codec_type === 'video')!
-    expect([video.width, video.height, video.nb_frames]).toEqual([1080, 1920, '300'])
-    expect(streams(out).some((s) => s.codec_type === 'audio')).toBe(true)
-
-    const area = (file: string, n: number, crop?: boolean) =>
-      frameRaw(file, n, crop ? { crop: [1080, 608, 0, 656], gray: true } : { scale: [1080, 608], gray: true })
-    const match = (outIndex: number, candidates: number[]) =>
-      candidates
-        .map((c) => ({ c, err: mse(area(out, outIndex, true), area(SOURCE, c)) }))
-        .sort((a, b) => a.err - b.err)[0]!.c
-    expect(match(0, [299, 300, 301])).toBe(300)
-    expect(match(299, [598, 599, 600])).toBe(599)
-
-    // Inside the #FF0050 box, clear of the "SPIKE" text; and the background.
-    const [r, g, b] = pixel(out, 0, 120, 280)
-    expect(
-      [Math.abs(r - 255), Math.abs(g), Math.abs(b - 80)].every((d) => d <= 3),
-      `box ${r},${g},${b}`,
-    ).toBe(true)
-    for (const c of pixel(out, 0, 540, 1800)) expect(Math.abs(c - 16)).toBeLessThanOrEqual(3)
-    // The white "logo" square drawn over the video's bottom edge.
-    for (const c of pixel(out, 0, 880, 1250)) expect(c).toBeGreaterThanOrEqual(250)
   })
 })

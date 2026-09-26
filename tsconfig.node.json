@@ -23,11 +23,11 @@
     "src/utils/**/*.ts",
     "src/layout/**/*.ts",
     "src/store/**/*.ts",
-    "src/components/Dev/spikeRange.ts",
     "src/render/textLayout.ts",
     "src/render/tokens.ts",
     "src/services/parts.ts",
-    "src/services/filename.ts"
+    "src/services/filename.ts",
+    "src/services/preflightChecks.ts"
   ],
   "exclude": ["src/store/exportStore.ts"]
 }

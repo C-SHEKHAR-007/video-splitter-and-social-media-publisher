@@ -10,8 +10,7 @@ export const IPC = {
   exportState: 'export:state',
   exportEvent: 'export:event',
   testFrame: 'export:test-frame',
+  encoders: 'export:encoders',
+  outputInfo: 'export:output-info',
   openFolder: 'shell:open-folder',
-  spikeExport: 'dev:spike-export',
-  spikeProgress: 'dev:spike-progress',
-  showInFolder: 'dev:show-in-folder',
 } as const

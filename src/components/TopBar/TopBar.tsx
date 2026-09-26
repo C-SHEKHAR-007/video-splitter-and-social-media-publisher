@@ -13,6 +13,8 @@ export function TopBar() {
   const canUndo = useEditorHistory((h) => h.pastStates.length > 0)
   const canRedo = useEditorHistory((h) => h.futureStates.length > 0)
   const select = useUiStore((s) => s.select)
+  const setExportOpen = useUiStore((s) => s.setExportOpen)
+  const hasSource = useEditorStore((s) => s.project.source !== null)
 
   return (
     <header className="flex items-center gap-3 border-b border-line bg-panel px-3">
@@ -71,7 +73,14 @@ export function TopBar() {
             ? `e${versions.electron} · c${versions.chrome.split('.')[0]} · n${versions.node}`
             : 'browser preview'}
         </span>
-        <Button variant="primary" icon={<Download size={15} />} disabled title="Coming in Phase 6">
+        <Button
+          variant="primary"
+          data-testid="open-export"
+          icon={<Download size={15} />}
+          disabled={!hasSource}
+          title="Export parts (Ctrl+E)"
+          onClick={() => setExportOpen(true)}
+        >
           Export
         </Button>
       </div>

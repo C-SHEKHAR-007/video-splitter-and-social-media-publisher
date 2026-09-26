@@ -19,7 +19,7 @@ The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working 
 - `src/`: renderer (React). It must not import from `electron/`.
 - `shared/`: types shared by main and renderer.
 - `tests/`: `unit/` (Node), `engine/` (real ffmpeg), `e2e/` (Playwright + Electron), later `browser/`.
-- Dev-only APIs (`platform.dev`) and the E2E test hook (`window.__reel`, `src/dev/testHooks.ts`) exist only when main passes `--reel-dev` (unpackaged builds).
+- The E2E test hook (`window.__reel`, `src/dev/testHooks.ts`) exists only when main passes `--reel-dev` (unpackaged builds; `appInfo.dev`).
 - Fonts: only bundled families (`src/render/fontCatalog.ts`); emoji is `Reel Emoji` (see `src/assets/fonts/README.md`). Never rely on system fonts.
 
 ## Rules
@@ -42,6 +42,6 @@ The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working 
 - [x] Phase 3: Overlay system
 - [x] Phase 4: Timeline and parts
 - [x] Phase 5: Real export of one part + WYSIWYG tool
-- [ ] Phase 6: Export manager
+- [x] Phase 6: Export manager
 - [ ] Phase 7: Projects and templates
 - [ ] Phase 8: Packaging

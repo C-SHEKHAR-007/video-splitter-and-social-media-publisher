@@ -15,6 +15,8 @@ interface UiState {
   /** Timeline zoom as a multiple of "whole video fits" (1 = fit). */
   timelineZoom: number
   setTimelineZoom: (zoom: number) => void
+  exportOpen: boolean
+  setExportOpen: (open: boolean) => void
   notice: { id: number; text: string; tone: 'info' | 'warn' } | null
   notify: (text: string, tone?: 'info' | 'warn') => void
 }
@@ -30,6 +32,8 @@ export const useUiStore = create<UiState>()((set) => ({
   requestTextFocus: () => set((s) => ({ textFocusRequest: s.textFocusRequest + 1 })),
   timelineZoom: 1,
   setTimelineZoom: (zoom) => set({ timelineZoom: Math.min(2000, Math.max(1, zoom)) }),
+  exportOpen: false,
+  setExportOpen: (exportOpen) => set({ exportOpen }),
   notice: null,
   notify: (text, tone = 'info') => set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, text, tone } })),
 }))

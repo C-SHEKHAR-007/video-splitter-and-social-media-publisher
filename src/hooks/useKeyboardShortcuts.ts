@@ -27,6 +27,8 @@ export function useKeyboardShortcuts(): void {
       if (mod && key === 'z') {
         if (e.shiftKey) redo()
         else undo()
+      } else if (mod && key === 'e') {
+        if (editor.project.source) useUiStore.getState().setExportOpen(true)
       } else if (mod && key === 'y') {
         redo()
       } else if (mod && key === 'd' && layerId) {

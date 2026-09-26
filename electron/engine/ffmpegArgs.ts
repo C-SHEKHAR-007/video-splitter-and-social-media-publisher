@@ -1,4 +1,4 @@
-import type { Quality } from '@shared/export'
+import type { Encoder, Quality } from '@shared/export'
 import type { ColorSpace, FpsFraction } from '@shared/media'
 
 export type { Quality }
@@ -17,12 +17,45 @@ export interface RenderJobInput {
   quality: Quality
   includeAudio: boolean
   audioFades: boolean
+  /** Defaults to libx264. */
+  encoder?: Encoder
 }
 
-const PRESETS: Record<Quality, { preset: string; crf: number }> = {
+const X264: Record<Quality, { preset: string; crf: number }> = {
   fast: { preset: 'veryfast', crf: 23 },
   balanced: { preset: 'medium', crf: 20 },
   high: { preset: 'slow', crf: 18 },
+}
+
+const NVENC: Record<Quality, { preset: string; cq: number }> = {
+  fast: { preset: 'p3', cq: 25 },
+  balanced: { preset: 'p5', cq: 22 },
+  high: { preset: 'p7', cq: 19 },
+}
+
+function videoCodecArgs(encoder: Encoder, quality: Quality): string[] {
+  if (encoder === 'h264_nvenc') {
+    const { preset, cq } = NVENC[quality]
+    return [
+      '-c:v',
+      'h264_nvenc',
+      '-preset',
+      preset,
+      '-tune',
+      'hq',
+      '-rc',
+      'vbr',
+      '-cq',
+      String(cq),
+      '-b:v',
+      '0',
+      '-profile:v',
+      'high',
+    ]
+  }
+  if (encoder !== 'libx264') throw new Error(`Encoder not supported: ${encoder}`)
+  const { preset, crf } = X264[quality]
+  return ['-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-profile:v', 'high']
 }
 
 const FADE = 0.01
@@ -98,7 +131,6 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
   const head = ['-hide_banner', '-loglevel', 'warning', '-y', '-nostats', '-progress', 'pipe:1']
   const graph = ['-filter_complex', filters.join(';')]
 
-  const { preset, crf } = PRESETS[job.quality]
   return [
     ...head,
     ...inputs,
@@ -106,14 +138,7 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
     ...maps,
     '-frames:v',
     String(outFrames),
-    '-c:v',
-    'libx264',
-    '-preset',
-    preset,
-    '-crf',
-    String(crf),
-    '-profile:v',
-    'high',
+    ...videoCodecArgs(job.encoder ?? 'libx264', job.quality),
     '-pix_fmt',
     'yuv420p',
     '-g',

@@ -11,10 +11,13 @@ function zoneHeight(anchor: Anchor, layout: Layout | null): number {
   return 1920
 }
 
-/** A centred title in the top zone (or wherever `anchor` says). */
+/**
+ * A centred title in the top zone (or wherever `anchor` says). 760 px wide so a centred title stays inside
+ * the default safe area (left 40, right 160).
+ */
 export function createTextLayer(layout: Layout | null, patch: Partial<TextLayer> = {}): TextLayer {
   const anchor = patch.anchor ?? 'top-zone'
-  const width = 920
+  const width = 760
   const height = 200
   const zh = zoneHeight(anchor, layout)
   return {

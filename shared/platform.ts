@@ -1,5 +1,4 @@
-import type { SpikeProgress, SpikeRequest, SpikeResult } from './dev'
-import type { ExportBatch, QueueEvent, QueueState, TestFrameRequest } from './export'
+import type { Encoder, ExportBatch, QueueEvent, QueueState, TestFrameRequest } from './export'
 import type { MediaInfo } from './media'
 
 export interface FileFilter {
@@ -16,6 +15,8 @@ export interface DirEntry {
 export interface AppInfo {
   platform: string
   versions: { electron: string; chrome: string; node: string }
+  /** Unpackaged build: E2E test hooks are installed. */
+  dev: boolean
 }
 
 /**
@@ -33,6 +34,9 @@ export interface Platform {
   readText(path: string): Promise<string>
   writeText(path: string, data: string): Promise<void>
   listDir(kind: 'templates' | 'autosave'): Promise<DirEntry[]>
+  /** Encoders that passed a real test encode on this machine (libx264 first). */
+  encoders(): Promise<Encoder[]>
+  outputInfo(dir: string): Promise<{ exists: boolean; writable: boolean; freeBytes: number | null }>
   /** File names in `outputDir` that already exist. */
   existingOutputs(outputDir: string, fileNames: string[]): Promise<string[]>
   submitExport(batch: ExportBatch): Promise<{ batchId: string }>
@@ -42,11 +46,6 @@ export interface Platform {
   openFolder(path: string): Promise<void>
   /** One frame through the real export pipeline, as a PNG data URL (PLAN §7.5). */
   renderTestFrame(req: TestFrameRequest): Promise<string>
-  /** Dev builds only. */
-  dev?: {
-    spikeExport(req: SpikeRequest, onProgress: (p: SpikeProgress) => void): Promise<SpikeResult>
-    showInFolder(path: string): Promise<void>
-  }
 }
 
 export const MEDIA_SCHEME = 'reel-media'
