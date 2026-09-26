@@ -111,7 +111,7 @@ export const writeTextSchema = z.object({
     .string()
     .min(1)
     .max(4096)
-    .regex(/\.json$/, 'Only .json files can be written'),
+    .regex(/\.(json|reelproj)$/i, 'Only project and data files can be written'),
   data: z.string().max(200 * 1024 * 1024),
 })
 

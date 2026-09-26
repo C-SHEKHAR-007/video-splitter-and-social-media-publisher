@@ -1,11 +1,14 @@
 import { join } from 'node:path'
 import { app, BrowserWindow } from 'electron'
 import { logWindowLifecycle } from './lifecycleLog'
+import { loadWindowState, trackWindowState } from './windowState'
 
 export function createMainWindow(): BrowserWindow {
+  const saved = loadWindowState()
   const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: saved?.bounds.width ?? 1440,
+    height: saved?.bounds.height ?? 900,
+    ...(saved ? { x: saved.bounds.x, y: saved.bounds.y } : {}),
     minWidth: 1280,
     minHeight: 800,
     show: false,
@@ -24,7 +27,11 @@ export function createMainWindow(): BrowserWindow {
   })
 
   logWindowLifecycle(win)
-  win.once('ready-to-show', () => win.show())
+  trackWindowState(win)
+  win.once('ready-to-show', () => {
+    if (saved?.maximized) win.maximize()
+    win.show()
+  })
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) void win.loadURL(devUrl)

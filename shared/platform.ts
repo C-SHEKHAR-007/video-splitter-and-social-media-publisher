@@ -1,4 +1,5 @@
 import type { Encoder, ExportBatch, QueueEvent, QueueState, TestFrameRequest } from './export'
+import type { EngineStatus } from './engine'
 import type { MediaInfo } from './media'
 
 export interface FileFilter {
@@ -37,6 +38,12 @@ export interface Platform {
   /** A file in the app's templates/autosave folder, by name; returns its path. */
   appFilePath(kind: 'templates' | 'autosave', name: string): Promise<string>
   deleteAppFile(kind: 'templates' | 'autosave', name: string): Promise<void>
+  /** Whether ffmpeg/ffprobe can run, and which binaries are used. */
+  engineStatus(): Promise<EngineStatus>
+  /** Lets the user pick an ffmpeg/ffprobe binary; validated by running it. Returns the new status. */
+  pickEngineBinary(kind: 'ffmpeg' | 'ffprobe'): Promise<EngineStatus>
+  /** Project files the app was asked to open (command line, file manager), now and later. */
+  onOpenFiles(cb: (paths: string[]) => void): () => void
   recentProjects(): Promise<string[]>
   addRecentProject(path: string): Promise<void>
   /** Encoders that passed a real test encode on this machine (libx264 first). */

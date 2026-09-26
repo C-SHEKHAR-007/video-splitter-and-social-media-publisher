@@ -74,6 +74,6 @@ describe('project files', () => {
   })
 
   it('suggests a safe file name', () => {
-    expect(defaultProjectName(fullProject())).toBe('Drama_ Ep 1.reelproj.json')
+    expect(defaultProjectName(fullProject())).toBe('Drama_ Ep 1.reelproj')
   })
 })

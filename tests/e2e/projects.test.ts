@@ -31,7 +31,7 @@ let home: string
 let dir: string
 let h: AppHandle
 let page: Page
-const savedPath = () => join(dir, 'drama.reelproj.json')
+const savedPath = () => join(dir, 'drama.reelproj')
 const project = () => page.evaluate(() => (window as unknown as { __reel: Hooks }).__reel.project())
 
 async function goToFrame(f: number): Promise<void> {
@@ -125,12 +125,12 @@ describe('Phase 7: projects and templates', () => {
     await expect.poll(() => project().then((p) => p.source?.path)).toBe(moved)
     await goToFrame(450)
     await page.keyboard.press('s')
-    await stubSaveDialog(h.app, join(dir, 'moved.reelproj.json'))
+    await stubSaveDialog(h.app, join(dir, 'moved.reelproj'))
     await page.getByTestId('save-button').click({ modifiers: ['Shift'] })
-    await expect.poll(() => existsSync(join(dir, 'moved.reelproj.json'))).toBe(true)
+    await expect.poll(() => existsSync(join(dir, 'moved.reelproj'))).toBe(true)
     unlinkSync(moved)
 
-    await stubOpenDialog(h.app, join(dir, 'moved.reelproj.json'))
+    await stubOpenDialog(h.app, join(dir, 'moved.reelproj'))
     await page.getByTestId('open-button').click()
     await page.getByTestId('confirm-dialog').filter({ hasText: 'Video not found' }).waitFor()
     await stubOpenDialog(h.app, fixture('burned_1080p2997.mp4'))

@@ -1,8 +1,9 @@
 import { migrateProject, ProjectFormatError } from '@/models/migrate'
 import type { Project } from '@/models/project'
 
-export const PROJECT_EXTENSION = 'reelproj.json'
-export const PROJECT_FILTERS = [{ name: 'Reel Studio project', extensions: ['json'] }]
+/** Project files are JSON with their own extension, so the file manager can associate them. */
+export const PROJECT_EXTENSION = 'reelproj'
+export const PROJECT_FILTERS = [{ name: 'Reel Studio project', extensions: ['reelproj', 'json'] }]
 
 interface ProjectFile {
   format: 'reel-studio-project'

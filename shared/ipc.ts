@@ -21,4 +21,8 @@ export const IPC = {
   appFilePath: 'fs:app-file-path',
   recentList: 'recent:list',
   recentAdd: 'recent:add',
+  engineStatus: 'engine:status',
+  enginePick: 'engine:pick',
+  pendingFiles: 'app:pending-files',
+  openFiles: 'app:open-files',
 } as const

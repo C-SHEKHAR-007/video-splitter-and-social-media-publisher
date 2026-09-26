@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Encoder, QueueEvent, QueueState } from '@shared/export'
 import { IPC } from '@shared/ipc'
+import type { EngineStatus } from '@shared/engine'
 import type { MediaInfo } from '@shared/media'
 import { mediaUrlFor, type DirEntry, type Platform } from '@shared/platform'
 
@@ -28,6 +29,16 @@ const api: Platform = {
   listDir: (kind) => ipcRenderer.invoke(IPC.listDir, kind) as Promise<DirEntry[]>,
   appFilePath: (kind, name) => ipcRenderer.invoke(IPC.appFilePath, { kind, name }) as Promise<string>,
   deleteAppFile: (kind, name) => ipcRenderer.invoke(IPC.deleteAppFile, { kind, name }) as Promise<void>,
+  engineStatus: () => ipcRenderer.invoke(IPC.engineStatus) as Promise<EngineStatus>,
+  pickEngineBinary: (kind) => ipcRenderer.invoke(IPC.enginePick, kind) as Promise<EngineStatus>,
+  onOpenFiles: (cb) => {
+    const listener = (_e: unknown, paths: string[]) => cb(paths)
+    ipcRenderer.on(IPC.openFiles, listener)
+    void (ipcRenderer.invoke(IPC.pendingFiles) as Promise<string[]>).then(
+      (paths) => paths.length && cb(paths),
+    )
+    return () => ipcRenderer.removeListener(IPC.openFiles, listener)
+  },
   recentProjects: () => ipcRenderer.invoke(IPC.recentList) as Promise<string[]>,
   addRecentProject: (path) => ipcRenderer.invoke(IPC.recentAdd, path) as Promise<void>,
   encoders: () => ipcRenderer.invoke(IPC.encoders) as Promise<Encoder[]>,

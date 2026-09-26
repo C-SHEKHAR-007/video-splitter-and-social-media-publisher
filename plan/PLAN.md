@@ -657,6 +657,25 @@ Every phase ends with the app runnable, `npm test` green, and a "how to test" no
 - App icon, window-state persistence, file association for `.reelproj.json`.
 - **Done when:** the AppImage passes the v1 definition of done on the Ubuntu machine.
 
+**Phase 8 as built:**
+- **Packages:** electron-builder produces `.deb` (118 MB) and AppImage (145 MB). The `.deb` depends on `ffmpeg`,
+  and its install script (electron-builder's) installs an AppArmor profile on Ubuntu 24.04+, so the
+  sandbox works. The AppImage can't do that, so Ubuntu 24.04+ users should install the `.deb`.
+- **Project files** use the `.reelproj` extension (JSON inside), because electron-builder can't associate a
+  double extension. Old `*.reelproj.json` files still open.
+- **Single instance:** a second launch (for example double-clicking a project) hands its files to the running window.
+- **ffmpeg lookup:** `REEL_FFMPEG` / `REEL_FFPROBE`, then a path chosen in the app (`~/.reel-studio/config.json`),
+  then `PATH`. If one is missing, a setup screen blocks the editor.
+- **Window state** (size, position, maximised) is saved in `~/.reel-studio/window.json`.
+- **Verified by `test:packaged`:**
+  - the asar contents: no `src/` or `tests/`, fonts and emoji included, and `zod` is the only runtime dependency;
+  - a full import and export from the packaged code;
+  - the missing-ffmpeg screen;
+  - window-state restore.
+
+  The packaged binary itself couldn't be launched here without `sudo`, because the dev AppArmor profile
+  only covers `node_modules/electron`. So the smoke test runs `app.asar` with the dev Electron binary.
+
 **Total: about 8.5 working days.**
 
 ---

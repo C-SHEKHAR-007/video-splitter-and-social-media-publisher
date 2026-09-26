@@ -13,6 +13,7 @@ The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working 
 - `npm run typecheck`: tsc for renderer, electron/node, and e2e
 - `npm run lint`: ESLint
 - `npm run build`: production build into `out/`
+- `npm run dist`: `.deb` + AppImage into `dist/` · `npm run test:packaged`: smoke-test the packaged `app.asar`
 
 ## Layout
 - `electron/`: main process (Node) and preload. `electron/engine/` is framework-free Node (probe, ffmpeg args, runner, queue).
@@ -45,4 +46,4 @@ The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working 
 - [x] Phase 5: Real export of one part + WYSIWYG tool
 - [x] Phase 6: Export manager
 - [x] Phase 7: Projects and templates
-- [ ] Phase 8: Packaging
+- [x] Phase 8: Packaging

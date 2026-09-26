@@ -5,3 +5,4 @@ dist/
 .DS_Store
 tests/fixtures/*.mp4
 tests/fixtures/*.png
+dist/

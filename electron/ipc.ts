@@ -8,7 +8,10 @@ import { availableEncoders, outputInfo } from './engine/capabilities'
 import { probe } from './engine/probe'
 import { ExportQueue } from './engine/queue'
 import { renderTestFrame } from './engine/testFrame'
+import { updateConfig } from './engine/config'
+import { checkEngine, toolVersion } from './engine/engineCheck'
 import { addRecent, listRecent } from './engine/recent'
+import { takePendingFiles } from './openFiles'
 import { thumbnail } from './engine/thumbnails'
 import { allowFilePath, isFilePathAllowed } from './fileAccess'
 import {
@@ -65,7 +68,7 @@ export function registerIpc(): void {
     const path = result.canceled ? null : (result.filePaths[0] ?? null)
     if (path) {
       // The same dialog opens videos and project files.
-      if (path.toLowerCase().endsWith('.json')) allowFilePath(path)
+      if (/\.(reelproj|json)$/i.test(path)) allowFilePath(path)
       else allowMediaPath(path)
     }
     return path
@@ -123,6 +126,23 @@ export function registerIpc(): void {
     const { kind, name } = appFileSchema.parse(raw)
     await rm(join(await appDir(kind), name), { force: true })
   })
+
+  handle(IPC.engineStatus, async () => checkEngine())
+
+  handle(IPC.enginePick, async (event, raw) => {
+    const kind = raw === 'ffprobe' ? 'ffprobe' : 'ffmpeg'
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const options = { title: `Choose the ${kind} program`, properties: ['openFile' as const] }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    const path = result.canceled ? null : result.filePaths[0]
+    if (path) {
+      if (!(await toolVersion(path))) throw new Error(`That file is not a working ${kind}`)
+      await updateConfig(kind === 'ffmpeg' ? { ffmpegPath: path } : { ffprobePath: path })
+    }
+    return checkEngine()
+  })
+
+  handle(IPC.pendingFiles, async () => takePendingFiles())
 
   handle(IPC.recentList, async () => {
     const list = await listRecent()

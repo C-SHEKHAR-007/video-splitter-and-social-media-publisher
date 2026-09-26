@@ -53,7 +53,7 @@ export async function saveProject(opts: { saveAs?: boolean } = {}): Promise<bool
         filters: PROJECT_FILTERS,
       })
       if (!path) return false
-      if (!path.endsWith('.json')) path = `${path}.json`
+      if (!/\.(reelproj|json)$/i.test(path)) path = `${path}.reelproj`
     }
     await writeProject(path, project)
     useUiStore.getState().notify(`Saved ${path.split('/').pop()}`)

@@ -19,6 +19,12 @@ export function createMockPlatform(overrides: Partial<Platform> = {}): Platform 
     listDir: async () => [],
     appFilePath: unavailable,
     deleteAppFile: unavailable,
+    engineStatus: async () => ({
+      ffmpeg: { path: 'ffmpeg', ok: true, version: 'mock' },
+      ffprobe: { path: 'ffprobe', ok: true, version: 'mock' },
+    }),
+    pickEngineBinary: unavailable,
+    onOpenFiles: () => () => {},
     recentProjects: async () => [],
     addRecentProject: async () => {},
     encoders: async () => ['libx264'],
