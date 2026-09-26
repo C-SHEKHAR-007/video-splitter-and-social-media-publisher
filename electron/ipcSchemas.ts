@@ -27,3 +27,9 @@ export const spikeSchema = z
   .refine((r) => r.endFrame > r.startFrame, 'endFrame must be after startFrame')
 
 export const showInFolderSchema = z.string().min(1).max(4096)
+
+export const thumbnailSchema = z.object({
+  path: z.string().min(1).max(4096),
+  timeSec: z.number().nonnegative().finite(),
+  width: z.number().int().min(16).max(640),
+})

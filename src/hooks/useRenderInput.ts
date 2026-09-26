@@ -5,7 +5,9 @@ import { requestFonts } from '@/render/fonts'
 import { loadAssets } from '@/render/images'
 import type { RenderInput } from '@/render/overlayRenderer'
 import type { TokenContext } from '@/render/tokens'
+import { computeParts, includedCount, partIndexAt } from '@/services/parts'
 import { useEditorStore } from '@/store/editorStore'
+import { usePlaybackStore } from '@/store/playbackStore'
 
 /** The 1080×1920 layout that anchors, handles and the preview all share. */
 export function useDesignLayout(): Layout | null {
@@ -18,11 +20,26 @@ export function useDesignLayout(): Layout | null {
   )
 }
 
-/** Phase 4 replaces this with the part under the playhead. */
+/** Tokens for the part under the playhead; re-renders only when the playhead crosses a split. */
 export function usePreviewTokens(): TokenContext {
   const name = useEditorStore((s) => s.project.name)
-  const duration = useEditorStore((s) => s.project.source?.duration ?? 0)
-  return useMemo(() => ({ part: 1, total: 1, name, start: 0, end: duration }), [name, duration])
+  const source = useEditorStore((s) => s.project.source)
+  const splits = useEditorStore((s) => s.project.splits)
+  const partMeta = useEditorStore((s) => s.project.partMeta)
+  const index = usePlaybackStore((s) => partIndexAt(splits, s.currentFrame))
+  return useMemo(() => {
+    if (!source) return { part: 1, total: 1, name, start: 0, end: 0 }
+    const parts = computeParts(splits, source.frameCount, source.fps, partMeta)
+    const part = parts[Math.min(index, parts.length - 1)]!
+    // An excluded part isn't exported; preview it as "0".
+    return {
+      part: part.exportNumber ?? 0,
+      total: includedCount(parts),
+      name,
+      start: part.start,
+      end: part.end,
+    }
+  }, [name, source, splits, partMeta, index])
 }
 
 function useImages(project: Project): Map<string, ImageBitmap> {
@@ -57,5 +74,8 @@ export function useRenderInput(): RenderInput & { fontsVersion: number } {
 
   useEffect(() => requestFonts(project, [tokens]), [project, tokens])
 
-  return { project, designLayout, images, tokens, scale: 1, fontsVersion }
+  return useMemo(
+    () => ({ project, designLayout, images, tokens, scale: 1, fontsVersion }),
+    [project, designLayout, images, tokens, fontsVersion],
+  )
 }

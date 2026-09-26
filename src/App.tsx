@@ -6,23 +6,25 @@ import { VideoStage } from './components/Stage/VideoStage'
 import { Timeline } from './components/Timeline/Timeline'
 import { Transport } from './components/Timeline/Transport'
 import { TopBar } from './components/TopBar/TopBar'
+import { Toast } from './components/ui/Toast'
 
 export function App() {
   useKeyboardShortcuts()
 
   return (
-    <div className="grid h-full grid-rows-[48px_minmax(0,1fr)_auto]">
+    <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[48px_minmax(0,1fr)_auto]">
       <TopBar />
       <main className="grid min-h-0 grid-cols-[240px_minmax(0,1fr)_300px]">
         <LayerPanel />
         <VideoStage />
         <PropertiesPanel />
       </main>
-      <footer className="border-t border-line bg-panel">
+      <footer className="min-w-0 border-t border-line bg-panel">
         <PartList />
         <Timeline />
         <Transport />
       </footer>
+      <Toast />
     </div>
   )
 }

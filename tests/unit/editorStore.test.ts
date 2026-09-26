@@ -89,3 +89,65 @@ describe('editorStore', () => {
     expect(history().pastStates.length).toBe(steps)
   })
 })
+
+describe('editorStore splits', () => {
+  const source = {
+    path: '/v.mp4',
+    width: 1920,
+    height: 1080,
+    duration: 10,
+    fps: { num: 30, den: 1 },
+    frameCount: 300,
+    isVfr: false,
+    hasAudio: true,
+    videoCodec: 'h264',
+    colorSpace: 'bt709' as const,
+    colorRange: 'tv' as const,
+    sizeBytes: 1,
+  }
+
+  beforeEach(() => {
+    state().newProject()
+    state().setSource(source)
+    history().clear()
+  })
+
+  it('adds splits in order and rejects invalid ones', () => {
+    expect(state().addSplit(200).ok).toBe(true)
+    expect(state().addSplit(100).ok).toBe(true)
+    expect(state().addSplit(110).ok).toBe(false)
+    expect(state().addSplit(290).ok).toBe(false)
+    expect(state().project.splits).toEqual([100, 200])
+  })
+
+  it('moves a split within its neighbours and carries its part name', () => {
+    state().setSplits([100, 200])
+    state().setPartMeta(200, { name: 'Finale' })
+    expect(state().moveSplit(200, 250)).toBe(250)
+    expect(state().project.partMeta).toEqual({ '250': { name: 'Finale' } })
+    expect(state().moveSplit(250, 105)).toBe(130) // clamped: part 2 must stay ≥ 30 frames
+    expect(state().project.splits).toEqual([100, 130])
+  })
+
+  it('removing a split drops the merged part’s metadata', () => {
+    state().setSplits([100, 200])
+    state().setPartMeta(100, { excluded: true })
+    state().removeSplit(100)
+    expect(state().project.splits).toEqual([200])
+    expect(state().project.partMeta).toEqual({})
+  })
+
+  it('replacing the source clears splits and part metadata', () => {
+    state().setSplits([100])
+    state().setPartMeta(100, { name: 'x' })
+    state().setSource({ ...source, path: '/other.mp4' })
+    expect(state().project.splits).toEqual([])
+    expect(state().project.partMeta).toEqual({})
+  })
+
+  it('split edits are undoable', () => {
+    state().addSplit(150)
+    undo()
+    expect(state().project.splits).toEqual([])
+  })
+})

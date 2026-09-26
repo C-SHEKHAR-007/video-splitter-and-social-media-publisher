@@ -569,6 +569,13 @@ Every phase ends with the app runnable, `npm test` green, and a "how to test" no
   - excluding part 2 renumbers the rest as 1/3, 2/3, 3/3;
   - `parts.test.ts` covers the edge cases.
 
+**Phase 4 as built:**
+- Part metadata is keyed by start frame and moves with a dragged split (`remapMeta`).
+- Auto-split merges a final remainder shorter than 1 s into the previous part.
+- The app grid needs an explicit `minmax(0,1fr)` column. Without it, a zoomed timeline widens the grid
+  column and the track grows without limit (measured: it hit Chromium's 33,554,432 px maximum).
+- Excluded parts preview their `{part}` token as 0.
+
 ### Phase 5: Real export of one part + WYSIWYG tool  *(~1 day)*
 - Full `buildFfmpegArgs` (§7.2, all variants, snapshot tested) fed by the real rasterizer.
 - "Export current part" and the "Render test frame" tool with a difference view.

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { player } from '@/services/player'
 import { redo, undo, useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
+import { jumpToSplit, splitAtPlayhead } from '@/components/Timeline/timelineActions'
 
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -33,6 +34,19 @@ export function useKeyboardShortcuts(): void {
         if (id) useUiStore.getState().select({ kind: 'layer', id })
       } else if (mod || e.altKey) {
         return
+      } else if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        useUiStore.getState().selection.kind === 'split'
+      ) {
+        const sel = useUiStore.getState().selection
+        if (sel.kind === 'split') editor.removeSplit(sel.frame)
+        useUiStore.getState().select({ kind: 'none' })
+      } else if (key === 's') {
+        splitAtPlayhead()
+      } else if (e.key === '[') {
+        jumpToSplit(-1)
+      } else if (e.key === ']') {
+        jumpToSplit(1)
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && layerId) {
         editor.removeLayer(layerId)
         useUiStore.getState().select({ kind: 'none' })

@@ -12,6 +12,11 @@ interface UiState {
   /** Increments to ask the text property field to take focus (double-click on a text layer). */
   textFocusRequest: number
   requestTextFocus: () => void
+  /** Timeline zoom as a multiple of "whole video fits" (1 = fit). */
+  timelineZoom: number
+  setTimelineZoom: (zoom: number) => void
+  notice: { id: number; text: string; tone: 'info' | 'warn' } | null
+  notify: (text: string, tone?: 'info' | 'warn') => void
 }
 
 export const useUiStore = create<UiState>()((set) => ({
@@ -23,4 +28,8 @@ export const useUiStore = create<UiState>()((set) => ({
   toggleZoneGuides: () => set((s) => ({ showZoneGuides: !s.showZoneGuides })),
   textFocusRequest: 0,
   requestTextFocus: () => set((s) => ({ textFocusRequest: s.textFocusRequest + 1 })),
+  timelineZoom: 1,
+  setTimelineZoom: (zoom) => set({ timelineZoom: Math.min(2000, Math.max(1, zoom)) }),
+  notice: null,
+  notify: (text, tone = 'info') => set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, text, tone } })),
 }))

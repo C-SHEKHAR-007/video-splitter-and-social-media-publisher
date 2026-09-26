@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import { Pause, Play, StepBack, StepForward, Volume2, VolumeX } from 'lucide-react'
+import { Pause, Play, SkipBack, SkipForward, StepBack, StepForward, Volume2, VolumeX } from 'lucide-react'
 import { player } from '@/services/player'
 import { useEditorStore } from '@/store/editorStore'
 import { usePlaybackStore } from '@/store/playbackStore'
 import { formatTimecode, frameToSeconds } from '@/utils/time'
+import { jumpToSplit } from './timelineActions'
 
 export function Transport() {
   const source = useEditorStore((s) => s.project.source)
@@ -13,6 +14,9 @@ export function Transport() {
 
   return (
     <div className="flex h-11 items-center gap-1 px-3">
+      <IconButton label="Previous split ([)" disabled={disabled} onClick={() => jumpToSplit(-1)}>
+        <SkipBack size={16} />
+      </IconButton>
       <IconButton label="Previous frame (←)" disabled={disabled} onClick={() => player.step(-1)}>
         <StepBack size={16} />
       </IconButton>
@@ -26,6 +30,9 @@ export function Transport() {
       </IconButton>
       <IconButton label="Next frame (→)" disabled={disabled} onClick={() => player.step(1)}>
         <StepForward size={16} />
+      </IconButton>
+      <IconButton label="Next split (])" disabled={disabled} onClick={() => jumpToSplit(1)}>
+        <SkipForward size={16} />
       </IconButton>
       <div className="mx-auto flex items-center font-mono text-[12px] tabular-nums">
         <span data-testid="timecode">{formatTimecode(current)}</span>

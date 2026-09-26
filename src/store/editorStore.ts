@@ -2,6 +2,7 @@ import { create, useStore } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { temporal, type TemporalState } from 'zundo'
 import type { Insets } from '@/models/geometry'
+import type { ExportSettings } from '@/models/export'
 import type { ImageAsset, Layer } from '@/models/layer'
 import {
   createEmptyProject,
@@ -11,6 +12,8 @@ import {
   type SourceVideo,
   type VideoFrame,
 } from '@/models/project'
+import type { PartMeta } from '@/models/timeline'
+import { checkSplit, minPartFrames, remapMeta, splitDragRange, type SplitCheck } from '@/services/parts'
 import { createId } from '@/utils/ids'
 
 type LayerPatch = Partial<Omit<Layer, 'id' | 'type'>> & Record<string, unknown>
@@ -32,6 +35,15 @@ interface EditorState {
   setVideoFrame: (frame: Partial<VideoFrame>) => void
   setSafeArea: (insets: Partial<Insets>) => void
   resetSafeArea: () => void
+  /** Adds a split at a frame if every resulting part stays ≥ 1 s. */
+  addSplit: (frame: number) => SplitCheck
+  removeSplit: (frame: number) => void
+  /** Moves a split, clamped between its neighbours; part metadata moves with it. Returns the final frame. */
+  moveSplit: (from: number, to: number) => number
+  /** Replaces all splits (auto-split). */
+  setSplits: (frames: number[]) => void
+  setPartMeta: (startFrame: number, patch: PartMeta) => void
+  setExportSettings: (patch: Partial<ExportSettings>) => void
 }
 
 /** Drops assets no layer or background references. */
@@ -121,6 +133,48 @@ export const useEditorStore = create<EditorState>()(
       resetSafeArea: () =>
         set((s) => {
           s.project.canvas.safeArea = { ...DEFAULT_SAFE_AREA }
+        }),
+      addSplit: (frame) => {
+        const { source, splits } = get().project
+        if (!source) return { ok: false, reason: 'Import a video first' }
+        const check = checkSplit(splits, frame, source.frameCount, minPartFrames(source.fps))
+        if (check.ok)
+          set((s) => {
+            s.project.splits = [...splits, frame].sort((a, b) => a - b)
+          })
+        return check
+      },
+      removeSplit: (frame) =>
+        set((s) => {
+          s.project.splits = s.project.splits.filter((f) => f !== frame)
+          s.project.partMeta = remapMeta(s.project.partMeta, s.project.splits)
+        }),
+      moveSplit: (from, to) => {
+        const { source, splits } = get().project
+        if (!source || !splits.includes(from)) return from
+        const [lo, hi] = splitDragRange(splits, from, source.frameCount, minPartFrames(source.fps))
+        const target = Math.round(Math.min(hi, Math.max(lo, to)))
+        if (target === from || lo > hi) return from
+        set((s) => {
+          s.project.splits = s.project.splits.map((f) => (f === from ? target : f)).sort((a, b) => a - b)
+          s.project.partMeta = remapMeta(s.project.partMeta, s.project.splits, { from, to: target })
+        })
+        return target
+      },
+      setSplits: (frames) =>
+        set((s) => {
+          s.project.splits = [...new Set(frames)].sort((a, b) => a - b)
+          s.project.partMeta = remapMeta(s.project.partMeta, s.project.splits)
+        }),
+      setPartMeta: (startFrame, patch) =>
+        set((s) => {
+          const key = String(startFrame)
+          s.project.partMeta[key] = { ...s.project.partMeta[key], ...patch }
+          s.project.partMeta = remapMeta(s.project.partMeta, s.project.splits)
+        }),
+      setExportSettings: (patch) =>
+        set((s) => {
+          Object.assign(s.project.export, patch)
         }),
     })),
     {

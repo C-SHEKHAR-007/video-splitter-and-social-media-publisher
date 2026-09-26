@@ -25,6 +25,7 @@
     "src/store/**/*.ts",
     "src/components/Dev/spikeRange.ts",
     "src/render/textLayout.ts",
-    "src/render/tokens.ts"
+    "src/render/tokens.ts",
+    "src/services/parts.ts"
   ]
 }

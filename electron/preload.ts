@@ -25,7 +25,8 @@ const api: Platform = {
   pickFolder: notYet(6, 'pickFolder'),
   mediaUrl: mediaUrlFor,
   probe: (path) => ipcRenderer.invoke(IPC.probe, path) as Promise<MediaInfo>,
-  thumbnail: notYet(4, 'thumbnail'),
+  thumbnail: (path, timeSec, width) =>
+    ipcRenderer.invoke(IPC.thumbnail, { path, timeSec, width }) as Promise<string>,
   readText: notYet(7, 'readText'),
   writeText: notYet(7, 'writeText'),
   listDir: notYet(7, 'listDir'),

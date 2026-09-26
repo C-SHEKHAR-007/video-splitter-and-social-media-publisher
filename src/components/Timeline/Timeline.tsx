@@ -1,66 +1,344 @@
-import { useRef } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
+import { Maximize2, Minus, Plus, Scissors } from 'lucide-react'
+import { computeParts } from '@/services/parts'
 import { player } from '@/services/player'
 import { useEditorStore } from '@/store/editorStore'
 import { usePlaybackStore } from '@/store/playbackStore'
-import { formatClock } from '@/utils/time'
+import { beginTransaction, commitTransaction } from '@/store/transactions'
+import { useUiStore } from '@/store/uiStore'
+import { frameToSeconds, secondsToFrame } from '@/utils/time'
+import { AutoSplitButton } from './AutoSplit'
+import { tickLabel, tickStep } from './ticks'
+import { splitAtPlayhead } from './timelineActions'
 
-/** Phase 2: a plain scrubber. Phase 4 replaces it with the ruler, zoom, and split markers. */
+const PAD = 12 // px each side of the track
+const PART_COLORS = ['#ff2d6f', '#7c5cff', '#18b3a4', '#f59e0b', '#3b82f6', '#e11d48']
+
 export function Timeline() {
   const source = useEditorStore((s) => s.project.source)
-  const currentFrame = usePlaybackStore((s) => s.currentFrame)
-  const barRef = useRef<HTMLDivElement>(null)
-
   if (!source) {
     return (
       <div
-        className="flex h-24 items-center justify-center border-b border-line bg-app text-faint"
+        className="flex h-[104px] items-center justify-center border-b border-line bg-app text-faint"
         data-testid="timeline"
       >
         No video loaded
       </div>
     )
   }
+  return <Track />
+}
 
-  const last = Math.max(1, source.frameCount - 1)
-  const seekTo = (clientX: number) => {
-    const bar = barRef.current
-    if (!bar) return
-    const { left, width } = bar.getBoundingClientRect()
-    player.seekFrame(((clientX - left) / width) * last)
+function Track() {
+  const source = useEditorStore((s) => s.project.source)!
+  const splits = useEditorStore((s) => s.project.splits)
+  const partMeta = useEditorStore((s) => s.project.partMeta)
+  const maxPart = useEditorStore((s) => s.project.export.maxPartSeconds)
+  const currentFrame = usePlaybackStore((s) => s.currentFrame)
+  const playing = usePlaybackStore((s) => s.playing)
+  const zoom = useUiStore((s) => s.timelineZoom)
+  const setZoom = useUiStore((s) => s.setTimelineZoom)
+  const selection = useUiStore((s) => s.selection)
+  const select = useUiStore((s) => s.select)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  const pendingScroll = useRef<number | null>(null)
+  const [scrollLeft, setScrollLeft] = useState(0)
+
+  const { fps, duration, frameCount } = source
+  const parts = useMemo(
+    () => computeParts(splits, frameCount, fps, partMeta),
+    [splits, frameCount, fps, partMeta],
+  )
+  const fitPps = Math.max(1e-6, (width - PAD * 2) / duration)
+  const pps = fitPps * zoom
+  const contentWidth = duration * pps + PAD * 2
+  const xOf = (seconds: number) => PAD + seconds * pps
+  const frameX = (frame: number) => xOf(frameToSeconds(frame, fps))
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    ro.observe(el)
+    setWidth(el.clientWidth)
+    return () => ro.disconnect()
+  }, [])
+
+  // Apply scroll after a zoom re-render so the time under the cursor stays put.
+  useLayoutEffect(() => {
+    if (pendingScroll.current !== null && scrollRef.current) {
+      scrollRef.current.scrollLeft = pendingScroll.current
+      pendingScroll.current = null
+    }
+  })
+
+  // Keep the playhead in view while playing.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || !playing) return
+    const x = frameX(currentFrame)
+    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - 40) el.scrollLeft = x - 40
+  })
+
+  // Ctrl/Cmd + wheel zooms around the cursor; a plain wheel scrolls horizontally.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault()
+        const cursor = e.clientX - el.getBoundingClientRect().left
+        const t = (el.scrollLeft + cursor - PAD) / pps
+        const next = Math.min(2000, Math.max(1, zoom * Math.exp(-e.deltaY * 0.0025)))
+        pendingScroll.current = PAD + t * fitPps * next - cursor
+        setZoom(next)
+      } else if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault()
+        el.scrollLeft += e.deltaY
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [zoom, pps, fitPps, setZoom])
+
+  const zoomBy = (factor: number) => {
+    const el = scrollRef.current
+    if (!el) return
+    const t = frameToSeconds(currentFrame, fps)
+    const next = Math.min(2000, Math.max(1, zoom * factor))
+    pendingScroll.current = PAD + t * fitPps * next - el.clientWidth / 2
+    setZoom(next)
   }
 
+  const timeAt = (clientX: number) => {
+    const el = scrollRef.current!
+    return (clientX - el.getBoundingClientRect().left + el.scrollLeft - PAD) / pps
+  }
+
+  const startSeek = (e: ReactPointerEvent) => {
+    if (e.button !== 0) return
+    player.pause()
+    select({ kind: 'none' })
+    const seek = (clientX: number) => player.seekFrame(secondsToFrame(Math.max(0, timeAt(clientX)), fps))
+    seek(e.clientX)
+    const move = (ev: PointerEvent) => seek(ev.clientX)
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  const startMarkerDrag = (e: ReactPointerEvent, frame: number) => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    select({ kind: 'split', frame })
+    let current = frame
+    let moved = false
+    const startX = e.clientX
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - startX) < 3) return
+      if (!moved) beginTransaction()
+      moved = true
+      let target = secondsToFrame(Math.max(0, timeAt(ev.clientX)), fps)
+      // Snap to the playhead within 6 px.
+      const playhead = usePlaybackStore.getState().currentFrame
+      if (Math.abs(frameX(target) - frameX(playhead)) <= 6) target = playhead
+      current = useEditorStore.getState().moveSplit(current, target)
+      select({ kind: 'split', frame: current })
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      if (moved) commitTransaction()
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  // Ticks for the visible range only.
+  const step = tickStep(pps)
+  const viewStart = Math.max(0, (scrollLeft - PAD) / pps)
+  const viewEnd = Math.min(duration, viewStart + (width + PAD) / pps)
+  const ticks: number[] = []
+  for (let t = Math.floor(viewStart / step) * step; t <= viewEnd + step; t += step)
+    if (t <= duration + 1e-9) ticks.push(Number(t.toFixed(3)))
+
   return (
-    <div className="h-24 border-b border-line bg-app px-3 py-3" data-testid="timeline">
-      <div className="mb-1 flex justify-between font-mono text-[11px] text-faint">
-        <span>0:00</span>
-        <span>{formatClock(source.duration)}</span>
+    <div className="border-b border-line bg-app" data-testid="timeline">
+      <div className="flex h-8 items-center gap-1 border-b border-line px-2">
+        <ToolButton label="Split at playhead (S)" testId="split-button" onClick={splitAtPlayhead}>
+          <Scissors size={14} /> Split
+        </ToolButton>
+        <AutoSplitButton />
+        <MaxLengthField value={maxPart} />
+        <span className="ml-2 text-faint" data-testid="part-count">
+          {parts.length} {parts.length === 1 ? 'part' : 'parts'}
+        </span>
+        <div className="ml-auto flex items-center gap-1">
+          <ToolButton label="Zoom out" onClick={() => zoomBy(1 / 1.6)}>
+            <Minus size={14} />
+          </ToolButton>
+          <ToolButton label="Fit whole video" onClick={() => setZoom(1)}>
+            <Maximize2 size={13} />
+          </ToolButton>
+          <ToolButton label="Zoom in (Ctrl+wheel)" onClick={() => zoomBy(1.6)}>
+            <Plus size={14} />
+          </ToolButton>
+        </div>
       </div>
       <div
-        ref={barRef}
-        role="slider"
-        aria-label="Seek"
-        aria-valuemin={0}
-        aria-valuemax={last}
-        aria-valuenow={currentFrame}
-        className="relative h-10 cursor-pointer rounded bg-panel"
-        onPointerDown={(e) => {
-          player.pause()
-          e.currentTarget.setPointerCapture(e.pointerId)
-          seekTo(e.clientX)
-        }}
-        onPointerMove={(e) => {
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) seekTo(e.clientX)
-        }}
+        ref={scrollRef}
+        className="relative h-[72px] overflow-x-auto overflow-y-hidden"
+        data-testid="timeline-track"
+        onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
       >
         <div
-          className="absolute inset-y-0 left-0 rounded-l bg-accent-soft"
-          style={{ width: `${(currentFrame / last) * 100}%` }}
-        />
-        <div
-          className="absolute inset-y-[-4px] w-0.5 bg-accent"
-          style={{ left: `${(currentFrame / last) * 100}%` }}
-        />
+          className="relative h-full overflow-hidden"
+          style={{ width: Math.max(contentWidth, width) }}
+          onPointerDown={startSeek}
+        >
+          {/* Ruler */}
+          <div className="absolute inset-x-0 top-0 h-6 cursor-pointer border-b border-line">
+            {ticks.map((t) => (
+              <div key={t} className="absolute bottom-0 h-2 w-px bg-faint" style={{ left: xOf(t) }}>
+                <span className="absolute -top-3.5 left-1 whitespace-nowrap font-mono text-[10px] text-faint">
+                  {tickLabel(t, step)}
+                </span>
+              </div>
+            ))}
+          </div>
+          {/* Parts */}
+          <div className="absolute inset-x-0 top-7 h-9">
+            {parts.map((p) => {
+              const over = maxPart !== null && p.duration > maxPart + 1e-6
+              const left = frameX(p.startFrame)
+              const w = Math.max(1, frameX(p.endFrame) - left - 1)
+              const color = PART_COLORS[p.index % PART_COLORS.length]!
+              return (
+                <div
+                  key={p.startFrame}
+                  data-testid="part-block"
+                  data-over={over}
+                  data-excluded={p.excluded}
+                  className="absolute top-0 flex h-full cursor-pointer items-center overflow-hidden rounded-sm px-1.5 text-[11px] font-medium"
+                  style={{
+                    left,
+                    width: w,
+                    background: p.excluded
+                      ? 'repeating-linear-gradient(45deg,#2a2e37 0 6px,#1d2027 6px 12px)'
+                      : `color-mix(in srgb, ${color} 28%, transparent)`,
+                    boxShadow: over
+                      ? 'inset 0 0 0 2px var(--color-warn)'
+                      : `inset 3px 0 0 ${p.excluded ? '#5c6170' : color}`,
+                    color: p.excluded ? 'var(--color-faint)' : 'var(--color-fg)',
+                  }}
+                  title={`${p.name}${p.excluded ? ' (excluded)' : ''}`}
+                >
+                  <span className="truncate">{p.excluded ? `${p.name} · excluded` : p.name}</span>
+                </div>
+              )
+            })}
+          </div>
+          {/* Split markers */}
+          {splits.map((f) => {
+            const selected = selection.kind === 'split' && selection.frame === f
+            return (
+              <div
+                key={f}
+                data-testid="split-marker"
+                data-frame={f}
+                className="group absolute top-0 h-full w-3 -translate-x-1/2 cursor-ew-resize"
+                style={{ left: frameX(f) }}
+                onPointerDown={(e) => startMarkerDrag(e, f)}
+                onDoubleClick={(e) => {
+                  e.stopPropagation()
+                  useEditorStore.getState().removeSplit(f)
+                  select({ kind: 'none' })
+                }}
+                title="Drag to move · double-click to remove"
+              >
+                <div
+                  className={`absolute left-1/2 top-0 h-full w-0.5 -translate-x-1/2 ${selected ? 'bg-white' : 'bg-fg/70 group-hover:bg-white'}`}
+                />
+                <div
+                  className={`absolute left-1/2 top-0 h-2.5 w-2.5 -translate-x-1/2 rotate-45 ${selected ? 'bg-white' : 'bg-fg/80'}`}
+                />
+              </div>
+            )
+          })}
+          {/* Playhead */}
+          <div
+            className="pointer-events-none absolute top-0 h-full w-0.5 -translate-x-1/2 bg-accent"
+            style={{ left: frameX(currentFrame) }}
+            data-testid="playhead"
+          >
+            <div className="absolute -left-1 top-0 h-0 w-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-accent" />
+          </div>
+        </div>
       </div>
     </div>
+  )
+}
+
+function ToolButton({
+  label,
+  children,
+  onClick,
+  testId,
+}: {
+  label: string
+  children: ReactNode
+  onClick: () => void
+  testId?: string
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      data-testid={testId}
+      onClick={onClick}
+      className="flex h-6 items-center gap-1 rounded px-1.5 text-[12px] text-muted hover:bg-raised hover:text-fg"
+    >
+      {children}
+    </button>
+  )
+}
+
+function MaxLengthField({ value }: { value: number | null }) {
+  const setExportSettings = useEditorStore((s) => s.setExportSettings)
+  return (
+    <label
+      className="ml-2 flex items-center gap-1 text-[12px] text-faint"
+      title="Parts longer than this are flagged"
+    >
+      Max
+      <input
+        type="number"
+        min={1}
+        data-testid="max-part-seconds"
+        placeholder="off"
+        value={value ?? ''}
+        onChange={(e) =>
+          setExportSettings({
+            maxPartSeconds: e.target.value === '' ? null : Math.max(1, Number(e.target.value)),
+          })
+        }
+        className="h-6 w-14 rounded border border-line bg-panel px-1 font-mono text-fg focus:border-faint focus:outline-none"
+      />
+      s
+    </label>
   )
 }

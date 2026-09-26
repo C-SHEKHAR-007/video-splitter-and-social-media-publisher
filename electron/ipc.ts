@@ -7,7 +7,8 @@ import { appDir } from './engine/appDirs'
 import { buildFfmpegArgs, jobDuration } from './engine/ffmpegArgs'
 import { probe } from './engine/probe'
 import { runFfmpeg } from './engine/runner'
-import { openFileSchema, probeSchema, showInFolderSchema, spikeSchema } from './ipcSchemas'
+import { thumbnail } from './engine/thumbnails'
+import { openFileSchema, probeSchema, showInFolderSchema, spikeSchema, thumbnailSchema } from './ipcSchemas'
 import { allowMediaPath, isMediaPathAllowed } from './mediaAccess'
 
 /** Only our own page may call into main. */
@@ -40,6 +41,12 @@ export function registerIpc(opts: { dev: boolean }): void {
     const path = probeSchema.parse(raw)
     if (!isMediaPathAllowed(path)) throw new Error('This file was not opened through the file dialog')
     return probe(path)
+  })
+
+  handle(IPC.thumbnail, async (_event, raw) => {
+    const { path, timeSec, width } = thumbnailSchema.parse(raw)
+    if (!isMediaPathAllowed(path)) throw new Error('This file was not opened through the file dialog')
+    return thumbnail(path, timeSec, width)
   })
 
   if (!opts.dev) return
