@@ -676,6 +676,13 @@ Every phase ends with the app runnable, `npm test` green, and a "how to test" no
   The packaged binary itself couldn't be launched here without `sudo`, because the dev AppArmor profile
   only covers `node_modules/electron`. So the smoke test runs `app.asar` with the dev Electron binary.
 
+**Definition of done, verified** (`tests/e2e/definitionOfDone.test.ts`, opt-in with `REEL_DOD=1`):
+- a 15-minute 1920×1080 29.97 fps video with the Drama template;
+- auto-split every 90 s, and two splits dragged by hand;
+- all 10 parts exported in 331 s (2.72× realtime);
+- every part's frame count is exact and they sum to 26,973;
+- the moved boundaries are frame-exact on both sides.
+
 **Total: about 8.5 working days.**
 
 ---

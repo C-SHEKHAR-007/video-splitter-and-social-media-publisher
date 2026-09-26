@@ -73,6 +73,8 @@ npm run fixtures       # generate test videos into tests/fixtures/
 npm run test:engine    # real ffmpeg: frame accuracy, colour, queue, NVENC (skipped without a GPU)
 npm run test:e2e       # builds, then drives the real app with Playwright
 npm run test:packaged  # packages, then smoke-tests the packaged app.asar
+REEL_DOD=1 npx vitest run --config vitest.e2e.config.ts tests/e2e/definitionOfDone.test.ts
+                       # full definition of done: 15-min video, 10 parts (~10 min)
 npm run typecheck && npm run lint
 ```
 
