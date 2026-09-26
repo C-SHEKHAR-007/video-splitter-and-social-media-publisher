@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"],
+      "@shared/*": ["shared/*"]
+    },
+    "outDir": "node_modules/.cache/tsc/e2e"
+  },
+  "include": ["tests/e2e/**/*.ts", "tests/engine/helpers.ts", "scripts/**/*.d.mts", "vitest.e2e.config.ts"]
+}

@@ -1,0 +1,100 @@
+import type { FpsFraction } from '@shared/media'
+import { usePlaybackStore } from '@/store/playbackStore'
+import { clamp } from '@/utils/math'
+import { frameSeekTime, secondsToFrame } from '@/utils/time'
+
+/**
+ * Owns the preview <video>. Seeks to frame midpoints and reports the frame actually presented via
+ * requestVideoFrameCallback (PLAN §8, fix F5). Components talk to this, not to the element.
+ */
+class Player {
+  private el: HTMLVideoElement | null = null
+  private fps: FpsFraction = { num: 30, den: 1 }
+  private frameCount = 0
+  private callbackId: number | null = null
+
+  attach(el: HTMLVideoElement, fps: FpsFraction, frameCount: number): () => void {
+    this.detach()
+    this.el = el
+    this.fps = fps
+    this.frameCount = frameCount
+    const store = usePlaybackStore.getState()
+    store.setCurrentFrame(0)
+    store.setPlaying(false)
+
+    const onPlay = () => usePlaybackStore.getState().setPlaying(true)
+    const onPause = () => usePlaybackStore.getState().setPlaying(false)
+    el.addEventListener('play', onPlay)
+    el.addEventListener('pause', onPause)
+    el.addEventListener('ended', onPause)
+    this.watchFrames()
+
+    return () => {
+      el.removeEventListener('play', onPlay)
+      el.removeEventListener('pause', onPause)
+      el.removeEventListener('ended', onPause)
+      if (this.el === el) this.detach()
+    }
+  }
+
+  private detach(): void {
+    if (this.el && this.callbackId !== null) this.el.cancelVideoFrameCallback(this.callbackId)
+    this.callbackId = null
+    this.el = null
+  }
+
+  private watchFrames(): void {
+    const el = this.el
+    if (!el) return
+    const onFrame: VideoFrameRequestCallback = (_now, metadata) => {
+      if (this.el !== el) return
+      const frame = clamp(secondsToFrame(metadata.mediaTime, this.fps), 0, Math.max(0, this.frameCount - 1))
+      usePlaybackStore.getState().setCurrentFrame(frame)
+      this.callbackId = el.requestVideoFrameCallback(onFrame)
+    }
+    this.callbackId = el.requestVideoFrameCallback(onFrame)
+  }
+
+  get lastFrame(): number {
+    return Math.max(0, this.frameCount - 1)
+  }
+
+  togglePlay(): void {
+    const el = this.el
+    if (!el) return
+    if (el.paused) {
+      if (usePlaybackStore.getState().currentFrame >= this.lastFrame) this.seekFrame(0)
+      void el.play()
+    } else el.pause()
+  }
+
+  pause(): void {
+    this.el?.pause()
+  }
+
+  seekFrame(frame: number): void {
+    const el = this.el
+    if (!el) return
+    const target = clamp(Math.round(frame), 0, this.lastFrame)
+    // Update immediately so rapid steps accumulate; the frame callback confirms what is shown.
+    usePlaybackStore.getState().setCurrentFrame(target)
+    el.currentTime = frameSeekTime(target, this.fps)
+  }
+
+  step(frames: number): void {
+    this.pause()
+    this.seekFrame(usePlaybackStore.getState().currentFrame + frames)
+  }
+
+  stepSeconds(seconds: number): void {
+    this.step(Math.round((seconds * this.fps.num) / this.fps.den))
+  }
+
+  setVolume(volume: number, muted: boolean): void {
+    if (!this.el) return
+    this.el.volume = volume
+    this.el.muted = muted
+  }
+}
+
+export const player = new Player()

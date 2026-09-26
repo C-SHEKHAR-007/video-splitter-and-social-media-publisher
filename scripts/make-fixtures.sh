@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Generates the test videos in tests/fixtures/ (PLAN §13). Nothing binary is committed; re-run any time.
+set -euo pipefail
+OUT="$(cd "$(dirname "$0")/.." && pwd)/tests/fixtures"
+mkdir -p "$OUT"
+ff() { ffmpeg -hide_banner -loglevel error -y "$@"; }
+BT709=(-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv)
+X264=(-c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p)
+
+# 1080p 29.97 fps, 30 s, frame number burned in, 1 kHz tone. The main accuracy fixture.
+ff -f lavfi -i "testsrc2=s=1920x1080:r=30000/1001:d=30" -f lavfi -i "sine=f=1000:r=48000:d=30" \
+  -vf "drawtext=text='%{frame_num}':fontsize=220:fontcolor=white:box=1:boxcolor=black:boxborderw=20:x=60:y=60" \
+  "${X264[@]}" "${BT709[@]}" -c:a aac -b:a 128k -shortest "$OUT/burned_1080p2997.mp4"
+
+# 720p 25 fps, 10 s, with audio.
+ff -f lavfi -i "testsrc2=s=1280x720:r=25:d=10" -f lavfi -i "sine=f=440:r=48000:d=10" \
+  "${X264[@]}" "${BT709[@]}" -c:a aac -shortest "$OUT/p720_25.mp4"
+
+# SMPTE HD colour bars, 1080p 30 fps, 5 s, BT.709 tagged. For colour checks.
+ff -f lavfi -i "smptehdbars=s=1920x1080:r=30:d=5" "${X264[@]}" "${BT709[@]}" -an "$OUT/bars_1080p30.mp4"
+
+# No audio, 1080p 30 fps, 5 s.
+ff -f lavfi -i "testsrc2=s=1920x1080:r=30:d=5" "${X264[@]}" "${BT709[@]}" -an "$OUT/noaudio_1080p30.mp4"
+
+# Variable frame rate: 30 fps for 3 s, then every third frame dropped.
+ff -f lavfi -i "testsrc2=s=1280x720:r=30:d=6" -vf "select='lt(n\,90)+not(mod(n\,3))'" -fps_mode vfr \
+  "${X264[@]}" "${BT709[@]}" -an "$OUT/vfr_720p.mp4"
+
+# 4:3 SD, untagged colour (exercises the bt601 default), with audio.
+ff -f lavfi -i "testsrc2=s=640x480:r=30:d=5" -f lavfi -i "sine=f=660:r=48000:d=5" \
+  "${X264[@]}" -c:a aac -shortest "$OUT/sd_4x3.mp4"
+
+# Phone clip: 1920x1080 coded, rotated 90° by metadata, so it displays as 1080x1920.
+ff -f lavfi -i "testsrc2=s=1920x1080:r=30:d=4" "${X264[@]}" "${BT709[@]}" -an "$OUT/.rot_src.mp4"
+ff -display_rotation 90 -i "$OUT/.rot_src.mp4" -c copy "$OUT/rotated_phone.mp4"
+rm -f "$OUT/.rot_src.mp4"
+
+ls -la "$OUT"

@@ -1,0 +1,37 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-app: #0f1014;
+  --color-panel: #16181d;
+  --color-raised: #1d2027;
+  --color-line: #2a2e37;
+  --color-fg: #e6e8ee;
+  --color-muted: #8b90a0;
+  --color-faint: #5c6170;
+  --color-accent: #ff2d6f;
+  --color-accent-soft: #ff2d6f26;
+  --color-warn: #f5a524;
+  --font-sans: system-ui, 'Segoe UI', Ubuntu, 'Noto Sans', sans-serif;
+  --font-mono: ui-monospace, 'JetBrains Mono', 'Ubuntu Mono', monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-app);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  user-select: none;
+  overflow: hidden;
+}
+
+input,
+textarea {
+  user-select: text;
+}

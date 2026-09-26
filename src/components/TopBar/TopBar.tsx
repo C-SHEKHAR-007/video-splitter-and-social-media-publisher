@@ -1,0 +1,50 @@
+import { Download, FilePlus2, FolderOpen, LayoutTemplate, Save } from 'lucide-react'
+import { platform } from '@/platform'
+import { useEditorStore } from '@/store/editorStore'
+import { Button } from '../ui/Button'
+
+export function TopBar() {
+  const name = useEditorStore((s) => s.project.name)
+  const setProjectName = useEditorStore((s) => s.setProjectName)
+  const newProject = useEditorStore((s) => s.newProject)
+  const { versions } = platform.appInfo
+
+  return (
+    <header className="flex items-center gap-3 border-b border-line bg-panel px-3">
+      <div className="flex items-center gap-2 pr-2">
+        <div className="h-5 w-3 rounded-sm bg-accent" aria-hidden />
+        <span className="font-semibold tracking-tight">Reel Studio</span>
+      </div>
+      <input
+        aria-label="Project name"
+        value={name}
+        onChange={(e) => setProjectName(e.target.value)}
+        className="h-8 w-56 rounded-md border border-transparent bg-transparent px-2 hover:border-line focus:border-faint focus:bg-app focus:outline-none"
+      />
+      <div className="flex items-center gap-1">
+        <Button variant="ghost" icon={<FilePlus2 size={15} />} onClick={newProject}>
+          New
+        </Button>
+        <Button variant="ghost" icon={<FolderOpen size={15} />} disabled title="Coming in Phase 7">
+          Open
+        </Button>
+        <Button variant="ghost" icon={<Save size={15} />} disabled title="Coming in Phase 7">
+          Save
+        </Button>
+        <Button variant="ghost" icon={<LayoutTemplate size={15} />} disabled title="Coming in Phase 7">
+          Templates
+        </Button>
+      </div>
+      <div className="ml-auto flex items-center gap-3">
+        <span className="font-mono text-[11px] text-faint" title="Electron / Chromium / Node">
+          {versions.electron
+            ? `e${versions.electron} · c${versions.chrome.split('.')[0]} · n${versions.node}`
+            : 'browser preview'}
+        </span>
+        <Button variant="primary" icon={<Download size={15} />} disabled title="Coming in Phase 6">
+          Export
+        </Button>
+      </div>
+    </header>
+  )
+}

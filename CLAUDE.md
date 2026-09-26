@@ -1,0 +1,46 @@
+# Reel Studio
+
+Local-only Electron app: landscape video → 9:16 Reel canvas with top/bottom overlays → split → export each part as MP4 via system ffmpeg.
+
+The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working on a phase. `plan/base.md` is the original brief.
+
+## Commands
+- `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
+- `npm test`: Vitest unit tests (Node, fast)
+- `npm run fixtures`: generate test videos into `tests/fixtures/` (gitignored)
+- `npm run test:engine`: real ffmpeg against the fixtures (frame accuracy, colour, variants)
+- `npm run test:e2e`: builds, then drives the real Electron app with Playwright
+- `npm run typecheck`: tsc for renderer, electron/node, and e2e
+- `npm run lint`: ESLint
+- `npm run build`: production build into `out/`
+
+## Layout
+- `electron/`: main process (Node) and preload. `electron/engine/` is framework-free Node (probe, ffmpeg args, runner, queue).
+- `src/`: renderer (React). It must not import from `electron/`.
+- `shared/`: types shared by main and renderer.
+- `tests/`: `unit/` (Node), `engine/` (real ffmpeg), `e2e/` (Playwright + Electron), later `browser/`.
+- Dev-only APIs (`platform.dev`) exist only when main passes `--reel-dev` (unpackaged builds).
+
+## Rules
+- Implement only the phase requested; do not start future phases.
+- UI code touches files, dialogs, and ffmpeg ONLY through the `Platform` interface (`src/platform/`).
+- All geometry is in 1080×1920 design pixels. `computeLayout()` is the only place output-size rects are computed.
+- `overlayRenderer` is the only code that draws layers; preview and export both use it.
+- Splits are integer frame numbers. Never store split times as float seconds.
+- `buildFfmpegArgs()` builds args as an array, is pure, and is snapshot tested. Never use shell strings.
+- Export color path: every RGB input is converted with bt709/tv explicitly; the output is tagged bt709.
+- The video is always overlay's main input (see PLAN §7.2, fix F9).
+- `playbackStore` is never undoable; `editorStore` always is; drags use transactions.
+- The renderer process never gets Node access (contextIsolation + sandbox). IPC payloads are zod-validated in main.
+- Don't rewrite working code unnecessarily. After each phase: list the changes and how to test them.
+
+## Phase status
+- [x] Plan v2
+- [x] Phase 1: Electron + React shell
+- [x] Phase 2: Import, player, and pipeline spike
+- [ ] Phase 3: Overlay system
+- [ ] Phase 4: Timeline and parts
+- [ ] Phase 5: Real export of one part + WYSIWYG tool
+- [ ] Phase 6: Export manager
+- [ ] Phase 7: Projects and templates
+- [ ] Phase 8: Packaging

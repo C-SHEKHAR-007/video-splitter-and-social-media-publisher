@@ -1,0 +1,698 @@
+# Reel Studio — Implementation Plan (v2)
+
+> The master spec for building Reel Studio, derived from `plan/base.md`. v2 fixes the issues found in
+> the v1 review (§0). Build one phase at a time, and don't start a phase until the plan for it is settled.
+
+---
+
+## 0. Review log: issues found and how v2 fixes them
+
+### Decision taken
+- **Desktop shell: Electron** (was Tauri). Electron has Node built in, so the export engine is written
+  once in TypeScript. Video plays in Chromium, so dev and production behave the same, and there is no
+  Rust or WebKitGTK codec risk on Linux. The cost is a bigger app (about 100 MB), which doesn't matter
+  for a local tool.
+- **Consequence: no browser-only phase and no HTTP bridge.** base.md built in the browser first to avoid
+  debugging Tauri + Rust + OS permissions at once. Electron doesn't have that problem, and a browser
+  build would need a second transport layer (HTTP bridge + token security) that gets thrown away later.
+  We develop in Electron from Phase 1 with hot reload.
+
+### Architecture issues
+| # | Issue in v1 | Fix in v2 | § |
+|---|---|---|---|
+| A1 | Engine logic was tied to a Vite plugin, and a Tauri port would have rewritten it in Rust | The engine is a framework-free Node module (`electron/engine/`), called only through a typed `Platform` interface | 3 |
+| A2 | The export queue lived in the renderer page, so a reload or crash lost it | The queue lives in the **main process**. The renderer rasterizes all overlay PNGs up front, submits one batch, and only observes. A reload reconnects to the running queue. | 7.4 |
+| A3 | Edits made during an export could leak into later parts | Each export job takes an **immutable snapshot** of the project at submit time | 7.4 |
+| A4 | Preview and export could compute the video rect differently (720p rounding) | One function, `computeLayout(project, outW, outH)`, is used by the preview (at 1080×1920) and by every export size | 4 |
+| A5 | The bridge's `Origin` check would have blocked `<video>` requests (media GETs send no Origin header) | Gone with the bridge. Media is served through a custom `reel-media://` protocol with explicit Range handling. `contextIsolation` is on and there's no `nodeIntegration`. | 9 |
+
+### FFmpeg / video correctness issues
+| # | Issue in v1 | Fix in v2 | § |
+|---|---|---|---|
+| F1 | **Color shift.** An RGB PNG converted to yuv420p uses BT.601 by default, but players decode HD as BT.709, so text and brand colors shift | Convert explicitly with `out_color_matrix=bt709:out_range=tv`, tag the output as BT.709, and set the source's input matrix from ffprobe (untagged HD is assumed to be BT.709) | 7.2 |
+| F2 | `-loop 1` on PNG inputs decodes the 1080×1920 PNG again for every frame, which is slow, and the final overlay had no end bound | Feed each PNG as a single frame. The `overlay` filter's default `eof_action=repeat` holds it on screen. | 7.2 |
+| F3 | `-level 4.1` is invalid for 1080×1920 at 60 fps, so the file would be non-conformant | Drop `-level` and let libx264 choose it | 7.2 |
+| F4 | Splits stored as float seconds could duplicate or drop a frame at part boundaries | Splits are stored as **integer frame numbers** on the project's fps grid. Export uses `-frames:v N`. | 5, 8 |
+| F5 | `video.currentTime = t` can show the neighbouring frame | Seek to the middle of the frame, `(f + 0.5) / fps`, and read the shown frame back with `requestVideoFrameCallback` | 8 |
+| F6 | Variable-frame-rate (VFR) sources weren't handled | Detect VFR (`r_frame_rate ≠ avg_frame_rate`) and warn. The export forces CFR with the `fps` filter, so the frame grid stays valid. Offer an "Normalize to CFR proxy" button. | 8, 16 |
+| F7 | A hard audio cut at a split can click | Optional 10 ms `afade` in and out at the part edges (default on) | 7.2 |
+| F8 | Frame accuracy and colors would only be tested in Phase 5, after the renderer was already built | A **pipeline spike at the end of Phase 2** proves frame accuracy, colors, A/V sync and speed with a test PNG before any editor work | 12 |
+| F9 | *(found by running the v2 draft)* With a single-frame background PNG as `overlay`'s main input, the output ran at 25 fps: 300 frames lasted 12.0 s instead of 10.01 s | The **video is always the main input**. It's placed on the canvas with `pad`. Background and layers are **one PNG per part** with a transparent hole over the video rect, overlaid on top. | 6, 7.2 |
+
+**Verified on this machine (FFmpeg 8.0.1):** the §7.2 command, run on a 29.97 fps fixture with burned frame
+numbers, frames 300–599:
+- the output's first frame is **300** and its last is **599**;
+- video and audio both last exactly 10.010 s;
+- `#FF0050` comes out as (255,0,79), the background and a logo overlapping the video are exact;
+- it's tagged BT.709;
+- it encodes at about 2.6× realtime on the Balanced preset, so a 15-minute source takes about 6 minutes in total.
+
+### Product and UX issues
+| # | Issue in v1 | Fix in v2 | § |
+|---|---|---|---|
+| P1 | **The Reels UI covers the bottom.** The caption, username and buttons cover the lower part of a Reel, which is exactly the bottom zone where "Follow / Part 1/10" goes | A safe-area overlay that is **on by default** with configurable insets, a warning when a layer crosses into it, and a video vertical offset so you can move the video up and grow the usable bottom area | 4, 10 |
+| P2 | No rule for numbering when parts are excluded | Numbering and `{total}` count only included parts. The part list shows both the index and the export number. | 8 |
+| P3 | `{part}` text could fit for "1/9" but overflow for "10/10" | Overflow check across every part's resolved text. Any overflowing part is flagged before export. | 6 |
+| P4 | Every pointermove during a drag would create an undo entry | History is paused during a drag or slider scrub and commits one entry on release | 11 |
+| P5 | `HH:MM:SS.ff` is confusing at 29.97 fps | Show `HH:MM:SS.mmm` plus the frame number | 8 |
+
+### Test plan issues
+| # | Issue in v1 | Fix in v2 | § |
+|---|---|---|---|
+| T1 | Renderer tests planned for Vitest/jsdom, but jsdom has no real canvas or fonts | Renderer and WYSIWYG tests run in a real Chromium (Vitest browser mode via Playwright). Pure logic stays in Node Vitest. | 13 |
+| T2 | No way to check frame accuracy automatically | A generated fixture has the **frame number burned into every frame**. Tests check that the first and last frame of each exported part match its split frames. | 13 |
+
+---
+
+## 1. Goal
+
+Import one landscape video, then:
+
+1. Place it contained (not cropped) on a 9:16 canvas.
+2. Decorate the top and bottom areas with text, images and a logo on a background.
+3. Mark split points.
+4. Export every part as its own MP4 with the same design.
+
+Everything stays local.
+
+**Definition of done for v1:** open a 15-minute 1920×1080 video, apply a template, auto-split it every
+90 s and adjust two splits by hand, then export all parts. Each exported frame matches the preview to
+within 1–2 px, colors look the same, the fonts, emoji and Hindi text render identically, part boundaries
+are frame-exact, and there are no audio clicks.
+
+**Local environment (checked):** Node 20.20, npm 10.8, FFmpeg 8.0.1 with `libx264`, `aac`, `h264_vaapi`
+and `h264_nvenc`, `ffprobe`, 8 cores, 22 GB RAM, Ubuntu 26.04.
+
+---
+
+## 2. Stack
+
+```
+Shell      Electron (latest stable) via electron-vite (main / preload / renderer, HMR)
+UI         React 19 + TypeScript 5.9 + Tailwind CSS 4 (Vite 7: electron-vite 5 doesn't support Vite 8 yet)
+State      Zustand + immer + zundo (undo/redo)
+Preview    <video> + two <canvas> layers drawn by the shared renderer + DOM selection handles
+Fonts      @fontsource (Inter, Poppins, Anton, Noto Sans, Noto Sans Devanagari) + Noto Color Emoji — bundled, offline
+Engine     System ffmpeg / ffprobe, spawned from the Electron main process
+Tests      Vitest (Node, pure logic) · Vitest browser mode on Chromium (renderer) · ffmpeg integration tests
+Package    electron-builder → AppImage + .deb
+```
+
+---
+
+## 3. Architecture
+
+```
+┌──────────────── Renderer process (React, sandboxed) ─────────────────┐
+│ components/ ──► store/ (editorStore undoable · playbackStore · ui)    │
+│      │                         │                                      │
+│      ▼                         ▼                                      │
+│ render/overlayRenderer ◄── layout/computeLayout (pure)                │
+│ (Canvas2D — used by preview AND export rasterization)                 │
+│      │                                                                │
+│ services/export → ExportBatch { snapshot, parts[], overlayPNGs }      │
+│      │                                                                │
+│ platform/Platform  (window.reel, exposed by preload)                  │
+└──────┼────────────────────────────────────────────────────────────────┘
+       │ IPC (typed channels; contextIsolation on)
+┌──────▼──────────── Main process (Node) ──────────────────────────────┐
+│ electron/ipc.ts  → thin handlers                                      │
+│ electron/engine/ (framework-free, unit-testable)                      │
+│   ├── probe.ts        ffprobe → MediaInfo                             │
+│   ├── ffmpegArgs.ts   pure: job → string[]                            │
+│   ├── runner.ts       spawn, parse -progress, cancel                  │
+│   ├── queue.ts        sequential jobs, state, survives renderer reload│
+│   ├── thumbnails.ts   cached JPEG thumbs                              │
+│   └── appDirs.ts      ~/.reel-studio/{autosave,templates,tmp}         │
+│ electron/mediaProtocol.ts  reel-media:// with Range → 206             │
+│ Native dialogs (electron.dialog), shell.openPath                      │
+└───────────────────────────────────────────────────────────────────────┘
+```
+
+### Platform interface (renderer side)
+
+```ts
+// src/platform/Platform.ts — implemented by preload (window.reel); a mock implements it for tests
+export interface Platform {
+  openFile(opts: { title: string; filters: FileFilter[] }): Promise<string | null>;
+  saveFile(opts: { title: string; defaultName: string; filters: FileFilter[] }): Promise<string | null>;
+  pickFolder(opts: { title: string }): Promise<string | null>;
+  mediaUrl(path: string): string;                 // reel-media://file?p=<encoded abs path>
+  probe(path: string): Promise<MediaInfo>;
+  thumbnail(path: string, timeSec: number, width: number): Promise<string>; // object URL
+  readText(path: string): Promise<string>;
+  writeText(path: string, data: string): Promise<void>;
+  listDir(kind: 'templates' | 'autosave'): Promise<DirEntry[]>;
+  submitExport(batch: ExportBatch): Promise<{ batchId: string }>;
+  cancelExport(batchId: string, jobId?: string): Promise<void>;
+  getQueueState(): Promise<QueueState>;           // used to reconnect after a reload
+  onQueueEvent(cb: (e: QueueEvent) => void): () => void;
+  openFolder(path: string): Promise<void>;
+}
+```
+
+**Rules:**
+- The source video is always referenced by **absolute path**. The preview streams it through
+  `mediaUrl(path)`, and FFmpeg reads the same path. The app never copies it.
+- The renderer never gets Node access. The preload exposes only the `Platform` methods above.
+
+---
+
+## 4. Coordinate system and layout (core requirement)
+
+- **Design space** is always **1080 × 1920**. All layer geometry (`x, y, width, height, fontSize,
+  stroke width, radius…`) is stored in design pixels.
+- **A single layout function** is shared by the preview and every export size:
+
+```ts
+// src/layout/computeLayout.ts
+export function computeLayout(p: Project, outW: number, outH: number): Layout {
+  const s = outW / 1080;                                     // design → output scale
+  const base = containRect(p.source.width, p.source.height, { x: 0, y: 0, width: outW, height: outH });
+  const vf = p.videoFrame;                                   // user zoom + offsets, in design px
+  const w = even(base.width * vf.scale), h = even(base.height * vf.scale);
+  const x = even((outW - w) / 2 + vf.offsetX * s), y = even((outH - h) / 2 + vf.offsetY * s);
+  return {
+    scale: s,
+    video: { x, y, width: w, height: h },
+    zones: { top: { x: 0, y: 0, width: outW, height: y },
+             bottom: { x: 0, y: y + h, width: outW, height: outH - (y + h) } },
+    safe: scaleInsets(p.canvas.safeArea, s),
+  };
+}
+```
+
+- **Preview:** the stage is 1080×1920 internally and scaled with CSS `transform: scale(k)`. Pointer
+  coordinates are divided by `k`.
+- Use the **display** dimensions from ffprobe (after rotation and SAR), not the coded dimensions.
+- Example: 1920×1080 → video 1080×608 at y=656. Top zone 0…656, bottom zone 1264…1920.
+
+### Anchors
+Each layer has `anchor: 'canvas' | 'top-zone' | 'bottom-zone' | 'video'`, and `x/y` are stored
+relative to the top-left of the anchor rect. When a template is applied to a 4:3 or 21:9 video, zone
+layers move with their zone.
+
+### Safe area (fixes P1)
+`canvas.safeArea = { top, bottom, left, right }` in design pixels. The defaults are approximate:
+`top 160, bottom 420, left 40, right 160`. These are not official Meta numbers, so the user can edit
+them and the value is saved in the project and templates.
+- The overlay is **on by default**: a shaded band plus dashed lines.
+- A layer that crosses into the safe area gets an amber outline and a line in the pre-export check.
+- The **Video position** preset "Shift up" sets `offsetY` so the bottom zone gains usable space above the Reels UI.
+
+---
+
+## 5. Data model
+
+```ts
+// src/models/project.ts
+export interface Project {
+  schemaVersion: 1;
+  id: string;
+  name: string;                        // {name} token + filenames
+  source: SourceVideo | null;
+  canvas: { width: 1080; height: 1920; background: Background; safeArea: Insets };
+  videoFrame: { scale: number; offsetX: number; offsetY: number };  // scale 1 = contain
+  layers: Layer[];                     // array order = z-order; all above the video
+  assets: Record<string, ImageAsset>;
+  splits: number[];                    // INTEGER frame numbers, sorted, unique, 0 < f < frameCount
+  partMeta: Record<string, PartMeta>;  // keyed by the part's start frame (stable when splits are added)
+  export: ExportSettings;
+}
+
+export interface SourceVideo {
+  path: string;
+  width: number; height: number;       // display dims
+  duration: number;                    // seconds
+  fps: { num: number; den: number };   // avg_frame_rate, e.g. 30000/1001
+  frameCount: number;                  // floor(duration * fps)
+  isVfr: boolean;
+  hasAudio: boolean;
+  videoCodec: string;
+  colorSpace: 'bt709' | 'bt601' | 'bt2020' | 'unknown';
+  colorRange: 'tv' | 'pc' | 'unknown';
+  sizeBytes: number;
+}
+
+export type Background =
+  | { type: 'color'; color: string }
+  | { type: 'gradient'; from: string; to: string; angle: number }
+  | { type: 'image'; assetId: string; fit: 'cover' | 'contain' };
+
+export interface PartMeta { name?: string; excluded?: boolean }
+
+export interface ExportSettings {
+  resolution: '1080x1920' | '720x1280';
+  fps: 'source' | 30 | 60;
+  quality: 'fast' | 'balanced' | 'high';
+  encoder: 'libx264' | 'h264_vaapi' | 'h264_nvenc';
+  includeAudio: boolean;
+  audioFades: boolean;                 // 10 ms fade at part edges (default true)
+  filenamePattern: string;             // default "{name}_part_{n:02}"
+  outputDir: string | null;
+  maxPartSeconds: number | null;       // amber warning above this
+}
+```
+
+```ts
+// src/models/layer.ts
+interface LayerBase {
+  id: string; name: string; anchor: Anchor;
+  x: number; y: number; width: number; height: number;
+  rotation: number; opacity: number; visible: boolean; locked: boolean;
+}
+export interface TextLayer extends LayerBase {
+  type: 'text';
+  text: string;                        // tokens: {part} {total} {name} {start} {end}
+  fontFamily: string; fontSize: number; fontWeight: 400 | 500 | 600 | 700 | 800 | 900; italic: boolean;
+  color: string; align: 'left' | 'center' | 'right'; verticalAlign: 'top' | 'middle' | 'bottom';
+  lineHeight: number; letterSpacing: number; autoFit: boolean;
+  stroke?: { color: string; width: number };
+  shadow?: { color: string; blur: number; offsetX: number; offsetY: number };
+  box?: { color: string; padding: number; radius: number };
+}
+export interface ImageLayer extends LayerBase {
+  type: 'image'; assetId: string; fit: 'contain' | 'cover' | 'stretch'; radius: number;
+}
+export type Layer = TextLayer | ImageLayer;
+export interface ImageAsset { id: string; name: string; mime: string; dataUrl: string; width: number; height: number }
+```
+
+**Decisions:**
+- **Splits are frame numbers** (fixes F4). Seconds are only derived for display and for FFmpeg `-ss`:
+  `t(f) = f * den / num`.
+- Images are embedded as data URLs, so projects and templates are self-contained (warn above 5 MB).
+  The video is referenced by path.
+- Parts are derived, never stored: `computeParts(splits, frameCount, partMeta)`.
+- `partMeta` is keyed by start frame, so adding a split before part 3 doesn't move part 3's name to
+  another part. Entries whose start frame no longer exists are dropped.
+- Every load goes through `schemaVersion` + `migrate()`.
+
+---
+
+## 6. Rendering: one renderer, two uses
+
+```ts
+// src/render/overlayRenderer.ts
+export function drawBackground(ctx, project, layout, images): void
+export function drawLayers(ctx, project, layout, images, tokens: TokenContext): void
+```
+
+- `textLayout.ts` handles word wrap via `measureText`, line height, letter spacing, auto-fit, alignment,
+  stroke, shadow and box. It's deterministic because the same Chromium does the measuring for preview and export.
+- **Fonts:** `ensureFonts(project)` awaits `document.fonts.load()` for every font and weight used.
+  Export refuses to start until it resolves. Rasterization runs on the **main renderer thread**
+  (`OffscreenCanvas` there shares the document's fonts; a Worker would not).
+- **Tokens:** `resolveTokens(text, { part, total, name, start, end })` runs before layout. The preview
+  resolves tokens for the part under the playhead.
+- **Overflow check (P3):** before export, lay out every text layer for **every** included part and flag
+  any part where the text overflows its box (or shrinks below 60% when auto-fit is on).
+
+**Preview:** the background canvas, then `<video>` at `layout.video` (CSS-scaled), then the overlay
+canvas, then the DOM handles. The canvases repaint only when the project, the current part or the fonts
+change, never per video frame.
+
+**Export rasterization (one PNG per part):** for each included part, into an `OffscreenCanvas(outW, outH)`:
+1. `drawBackground`.
+2. `ctx.clearRect(layout.video)` cuts a transparent hole where the video goes. The rect uses even
+   integers, so the edges are crisp.
+3. `drawLayers` for that part's tokens. Layers may overlap the video, for example a logo.
+
+This gives `frame_NN.png`. Solid colors also go through this PNG, so there is **one color-conversion
+path** (F1) and a single overlay input (F9).
+
+---
+
+## 7. Export pipeline
+
+### 7.1 Timing
+`start = t(startFrame)`, `frames = endFrame − startFrame` (in source fps). When the export fps differs
+from the source, the output frame count is `round(frames × outFps / srcFps)`.
+
+### 7.2 FFmpeg command
+Built by the pure function `buildFfmpegArgs(job): string[]`, with snapshot tests. Always `spawn` with
+an args array, never a shell string.
+
+```bash
+ffmpeg -hide_banner -y -nostats -progress pipe:1 \
+  -ss {start} -i "{source}" \
+  -i frame_01.png \
+  -filter_complex "
+    [0:v]fps={fpsOut},
+         scale={vw}:{vh}:flags=lanczos:in_color_matrix={srcMatrix}:out_color_matrix=bt709:out_range=tv,
+         setsar=1,format=yuv420p,pad={W}:{H}:{vx}:{vy}:black[vid];
+    [1:v]format=rgba,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[ov];
+    [vid][ov]overlay=0:0:eof_action=repeat:format=yuv420,format=yuv420p[vout];
+    [0:a]atrim=duration={dur},afade=t=in:d=0.01,afade=t=out:st={dur-0.01}:d=0.01,asetpts=N/SR/TB[aout]" \
+  -map "[vout]" -map "[aout]" \
+  -frames:v {frameCountOut} \
+  -c:v libx264 -preset {preset} -crf {crf} -profile:v high -pix_fmt yuv420p -g {round(fpsOut*2)} \
+  -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
+  -c:a aac -b:a 128k -ar 48000 -ac 2 \
+  -movflags +faststart \
+  "{outDir}/{filename}.mp4"
+```
+
+**Notes:**
+- Seeking with `-ss` before `-i` is fast. It's frame-accurate because we re-encode, so splits don't need
+  to be on keyframes.
+- The video is bounded by `-frames:v`. The video is the main input of `overlay`, so it sets the timing (F9).
+  The single-frame PNG is held on screen by `eof_action=repeat` (F2).
+- Pad color doesn't matter because the PNG covers everything outside the hole. `{vx},{vy},{vw},{vh}` come
+  from `computeLayout`, and if the user zooms the video past the canvas edge, crop before the pad.
+- `srcMatrix` comes from the probe: `bt709` / `bt601` / `bt2020` (bt2020 is flagged as an HDR warning).
+  If the source is untagged, use `bt709` when height ≥ 720, otherwise `bt601`.
+- **Variants:** `includeAudio=false` gives `-an` and no audio branch. No-audio source with
+  `includeAudio=true` adds `-f lavfi -i anullsrc=r=48000:cl=stereo` trimmed to `{dur}`. With
+  `audioFades=false`, drop the `afade` filters.
+- There's no `-level`; libx264 picks it (F3).
+
+| Quality | preset | crf |
+|---|---|---|
+| Fast | veryfast | 23 |
+| Balanced (default) | medium | 20 |
+| High | slow | 18 |
+
+VAAPI/NVENC get their own arg builders (Phase 6, optional), shown only if a 1-second test encode succeeds at startup.
+
+### 7.3 Progress and cancel
+- Progress = `out_time_us / (dur × 1e6)`, parsed from `-progress pipe:1`. ETA uses a moving average of speed.
+- Cancel sends SIGTERM, then SIGKILL after 3 s, and deletes the partial file.
+- Errors keep the last 40 stderr lines and show them in the UI.
+
+### 7.4 Batch lifecycle (A2, A3)
+1. **Pre-flight in the renderer:** fonts ready; overflow check (P3); safe-area check (P1); output folder
+   writable; filename collisions (prompt to overwrite, skip or rename); rough disk-space check
+   (bitrate estimate × duration).
+2. The renderer rasterizes all `frame_NN.png`, then calls
+   `submitExport({ snapshot: structuredClone(project), jobs, pngs })`.
+3. The main process writes the PNGs to `~/.reel-studio/tmp/<batchId>/`, queues the jobs, and runs them
+   **one at a time** (libx264 already uses all 8 cores).
+4. The main process sends `QueueEvent`s. After a reload, the renderer calls `getQueueState()` and resubscribes.
+5. When the batch finishes, the temp folder is deleted and an "Open folder" button appears. Temp folders
+   left by a crash are cleaned up at startup.
+
+### 7.5 WYSIWYG test frame (keep forever)
+"Render test frame" renders `-frames:v 1` at the playhead through the **same** `buildFfmpegArgs` (with a
+`stillFrame` flag) and shows it next to the preview frame with a difference overlay.
+
+---
+
+## 8. Timeline and parts
+
+- **Source of truth:** `splits: number[]` of frame numbers. `computeParts()` derives the parts:
+
+```ts
+interface Part { index: number; exportNumber: number | null; startFrame: number; endFrame: number;
+                 start: number; end: number; duration: number; name: string; excluded: boolean }
+```
+
+- **Numbering (P2):** `exportNumber` and `{total}` count **only included** parts. The part card shows
+  "Part 4 · exports as 3/9".
+- **Constraints:** minimum part length 1 s (configurable). Splits must be ≥ 1 frame from 0, from the end,
+  and from each other. A drag clamps between its neighbours.
+- **Seeking (F5):** `video.currentTime = (f + 0.5) / fps`. The displayed frame is confirmed with
+  `requestVideoFrameCallback` (`metadata.mediaTime`). Playhead frame = `floor(mediaTime × fps)`.
+- **Time display (P5):** `HH:MM:SS.mmm · f 12345`.
+- **Ruler:** click or drag to seek, Ctrl+wheel to zoom (from the whole video down to about 10 s visible),
+  horizontal scroll, part blocks color-coded under the ruler.
+- **Split markers:** add at the playhead (S), drag with snap-to-playhead, double-click or Delete to remove.
+- **Auto-split:** "Split every N seconds" (60 / 90 / 180 / custom). This replaces the existing splits,
+  after a confirmation, and is undoable.
+- **Max-length warning:** parts longer than `maxPartSeconds` are shown in amber.
+- **Part list:** name, range, duration, exclude toggle, click to jump, lazy thumbnails.
+- **VFR (F6):** a banner saying "Variable frame rate detected — splits snap to a 29.97 fps grid; export
+  is CFR", with a "Create CFR proxy" button.
+
+**Keyboard shortcuts:**
+
+| Key | Action |
+|---|---|
+| Space | Play / pause |
+| S | Split at playhead |
+| ← / → | Step one frame |
+| Shift + ← / → | Step 1 s |
+| [ / ] | Previous / next split |
+| Delete | Remove selected split or layer |
+| Ctrl + Z / Ctrl + Shift + Z | Undo / redo |
+| Ctrl + S | Save project |
+| Ctrl + D | Duplicate layer |
+| Arrow keys (layer selected) | Nudge 1 px (Shift: 10 px) |
+
+Shortcuts are ignored while a text input has focus.
+
+---
+
+## 9. Main-process details
+
+- **`reel-media://` protocol:** registered as privileged (`standard`, `stream`, `supportFetchAPI`). The
+  handler parses the `Range` header and answers `206` with an `fs.createReadStream({ start, end })` body
+  plus `Content-Range`, `Accept-Ranges` and `Content-Type`. It's written by hand rather than delegating
+  to `net.fetch(file://)`, so seeking is guaranteed. It only serves paths the user opened this session
+  (an allow-list set when `openFile` returns).
+- **Security:** `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, a strict CSP, and
+  typed IPC channels validated with zod in the main process.
+- **Dialogs:** `electron.dialog`. Opening folders uses `shell.openPath`.
+- **App dirs:** `~/.reel-studio/{autosave,templates,tmp,thumbs}`.
+- **Preview proxy:** for sources Chromium can't play (HEVC without hardware decode, ProRes, some MKV),
+  detected by a probe codec check plus a `canplay` timeout, offer "Create preview proxy"
+  (`libx264 ultrafast crf 28, 540p`). The preview uses the proxy and the **export still reads the original**.
+
+---
+
+## 10. UI layout
+
+- **Top bar:** project name (editable) · New · Open · Save · Templates · Export (primary button).
+- **Left:** buttons for + Text, + Image, + Logo. A layer list with drag reorder, eye and lock toggles,
+  rename, and duplicate.
+- **Center:** the 9:16 stage fit to height. Toggles for zone guides, the **safe-area overlay (default
+  on)**, and snapping guides (canvas center, zone centers, other layers' edges, safe-area edges). Move,
+  resize and rotate handles.
+- **Right, properties:** text, image, video position (contain / zoom / offset / "Shift up" preset),
+  background, and project settings (name, safe-area insets, max part length).
+- **Bottom:** part list strip, timeline, transport (play, frame step, time and frame number, volume/mute).
+- **Export drawer:** settings, part checklist showing export numbers, output folder, live filename
+  preview, pre-flight warnings, and a queue with a progress bar and ETA per part plus an overall one.
+- Dark theme, minimum window 1280×800.
+
+---
+
+## 11. State
+
+| Store | Contains | Undo |
+|---|---|---|
+| `editorStore` | `Project` | Yes (zundo, limit 200) |
+| `playbackStore` | current frame, playing, volume | No (high-frequency) |
+| `uiStore` | selection, timeline zoom, panel state, guide toggles | No |
+| `exportStore` | mirror of the main-process queue state | No |
+
+**Drag and scrub transactions (P4):** `beginTransaction()` pauses zundo history. Live updates go
+straight to the store. `commitTransaction()` resumes history and records one entry. This is used by the
+move, resize and rotate handles, split dragging, and slider or color-picker scrubbing.
+
+---
+
+## 12. Phases
+
+Every phase ends with the app runnable, `npm test` green, and a "how to test" note.
+
+### Phase 1: Electron + React shell  *(~0.5 day)*
+- electron-vite scaffold (main / preload / renderer), React + TS + Tailwind + Zustand + zundo +
+  Vitest + ESLint/Prettier.
+- A secure BrowserWindow config (§9). The `Platform` interface with a stub preload. A mock Platform for tests.
+- Static layout (§10) with a 9:16 stage that scales to fit. Model types, `createEmptyProject()`, `utils/time.ts` + tests.
+- **Done when:** `npm run dev` opens the Electron window with the full layout and HMR works, the stage
+  keeps 9:16 on resize, and the tests pass.
+
+### Phase 2: Import, player, and the pipeline spike  *(~1.5 days)*
+- `engine/probe.ts` (display dims, fps fraction, frame count, VFR, color tags, audio). `reel-media://`
+  with Range. `openFile` dialog.
+- `computeLayout` + tests. `<video>` placed at the video rect. Solid background.
+- Transport: play/pause, frame step (F5 seeking), seek, time and frame display. `playbackStore` driven by `requestVideoFrameCallback`.
+- `scripts/make-fixtures.sh` generates:
+  - a 1080p 29.97 fps clip with the frame number burned in + a 1 kHz tone;
+  - a 720p 25 fps clip;
+  - an SMPTE color-bars clip;
+  - a VFR clip;
+  - a no-audio clip.
+- **Pipeline spike:** `buildFfmpegArgs` v0 (the §7.2 command) + `runner.ts`. A dev-only button exports
+  frames 300–599 with a test `frame.png` made by a Canvas2D stub: background + video hole + #FF0050 box +
+  a logo overlapping the video. The command itself is already verified from the CLI (§0), so the spike
+  proves the Electron spawn, progress and Canvas-PNG path.
+- **Done when:**
+  - the fixtures play and seek correctly, and the probe values match ffprobe;
+  - the spike output's first frame shows burned number **300** and its last frame shows **599**;
+  - a color picker on the output's #FF0050 box reads within ±3 per channel;
+  - audio stays in sync;
+  - render speed is noted in the README.
+
+**Phase 2 as built:**
+- The burned-frame fixture is 30 s (899 frames) so the spike range 300–599 fits.
+- `-loglevel warning` is added so a failed job's stderr tail shows only the problem.
+- `buildFfmpegArgs` crops a zoomed video before `pad`.
+- Dev APIs are gated at runtime by `--reel-dev` rather than at build time, so the E2E test can drive a production build.
+- Verified by `test:engine`:
+  - the first output frame is 300 and the last is 599;
+  - the #FF0050 box and SMPTE bars are within ±3;
+  - no-audio sources get a silent track, cancelling deletes the partial file, and a missing ffmpeg gives a clear error.
+- Verified by `test:e2e`:
+  - seeking lands exactly on frames 0/1/300/301/599/898, checked against the source frames;
+  - the arrow keys step one frame;
+  - the spike through the UI is frame-exact and runs at 2.7× realtime.
+
+### Phase 3: Overlay system  *(~2 days)*
+- `overlayRenderer` + `textLayout` + `ensureFonts` (bundled fonts incl. Devanagari and emoji). Tokens.
+- Text and image layers: add, select, move, resize, rotate, snap, nudge. Transactions for undo (P4).
+- Properties panels for text, image, video position, background (color, gradient, image), and safe area.
+- Layer list: reorder, visibility, lock, rename, duplicate, delete. Anchors plus zone and safe-area guides.
+- **Done when:**
+  - you can build the base.md §6 design ("🔥 NEW EPISODE / Drama Name / Follow ❤️ / Part {part}/{total} / logo");
+  - one drag equals one undo step;
+  - the browser-mode renderer tests pass.
+
+### Phase 4: Timeline and parts  *(~1 day)*
+- Ruler, playhead, seek, zoom, split markers (frame snapped, clamped), `computeParts`, part list with
+  exclusion and renaming, export numbering (P2).
+- Auto-split, max-length warning, VFR banner. Tokens resolve per part in the preview.
+- **Done when:**
+  - splits at 02:30, 05:15 and 08:42 give the 4 parts from base.md §9;
+  - excluding part 2 renumbers the rest as 1/3, 2/3, 3/3;
+  - `parts.test.ts` covers the edge cases.
+
+### Phase 5: Real export of one part + WYSIWYG tool  *(~1 day)*
+- Full `buildFfmpegArgs` (§7.2, all variants, snapshot tested) fed by the real rasterizer.
+- "Export current part" and the "Render test frame" tool with a difference view.
+- **Done when:**
+  - the test frame differs from the preview by ≤ 2 px on text edges;
+  - the colors of a brand-color swatch match (±3);
+  - there's no click at the part edges;
+  - the output plays in VLC and Chrome.
+
+### Phase 6: Export manager  *(~1 day)*
+- The main-process `queue.ts`, with snapshot batches, reconnect after a reload, cancel one or all, and temp cleanup.
+- Export drawer: settings, checklist, pre-flight (§7.4), filename pattern with live preview, progress
+  and ETA, error view, "Open folder".
+- Optional: VAAPI/NVENC after a startup capability test.
+- **Done when:**
+  - all parts of a 15-minute video export unattended;
+  - reloading the window mid-export shows live progress again;
+  - cancelling leaves no partial file;
+  - editing during an export doesn't change the queued parts.
+
+### Phase 7: Projects and templates  *(~1 day)*
+- Save and load `.reelproj.json` (with `migrate`). Autosave every 30 s and before export.
+  "Restore unsaved project?" on launch. A recent projects list.
+- Relink: if the source is missing, prompt to locate it. If the duration or fps differs, warn and drop
+  splits beyond the end.
+- Templates = canvas (background + safe area) + videoFrame + layers + assets. Save, apply (anchors adapt
+  to a new aspect ratio), and 3 built-ins (Drama, Comedy, Minimal).
+- **Done when:**
+  - quitting and relaunching restores everything;
+  - the Drama template applied to the 4:3 fixture still keeps its layers in their zones and inside the safe area.
+
+### Phase 8: Packaging  *(~0.5 day)*
+- **Ubuntu 24.04+ sandbox:** AppArmor restricts unprivileged user namespaces, and Chromium's sandbox needs them.
+  An AppImage won't start with the sandbox on. The .deb should install an AppArmor profile for the app binary,
+  the way VS Code, Slack and Chrome do. Found in Phase 1: the dev Electron binary has the same issue.
+- electron-builder → AppImage + .deb. The app uses the system `ffmpeg` if it's on PATH, otherwise a
+  configured path, otherwise shows a clear "install ffmpeg" screen. Optional: bundle a static ffmpeg later.
+- App icon, window-state persistence, file association for `.reelproj.json`.
+- **Done when:** the AppImage passes the v1 definition of done on the Ubuntu machine.
+
+**Total: about 8.5 working days.**
+
+---
+
+## 13. Testing strategy
+
+| Level | What | How |
+|---|---|---|
+| Pure logic (Node) | `computeLayout`, anchors, `computeParts`, numbering, snapping, tokens, time format, filename pattern, `migrate`, IPC schemas | Vitest |
+| FFmpeg args | Every variant: color/gradient/image background, 720p, fps change, no-audio source, audio off, fades off, still frame | Vitest snapshots |
+| Renderer (Chromium) | Text wrap, auto-fit, overflow check, token resolution, Devanagari and emoji render (reference PNG + tolerance) | Vitest browser mode (Playwright provider) |
+| Engine integration | Export 2 parts from the burned-frame fixture, then ffprobe the dims, frame count and audio stream; OCR-free frame check by comparing the first and last frames to the fixture frames at the split numbers (PSNR > 40 dB) | Vitest + real ffmpeg (`npm run test:engine`) |
+| Color | Export the color-bars fixture, sample the patches, compare to the source values ±3 | Part of test:engine |
+| E2E smoke | Launch → import → add text → split → export → the file exists | Playwright `_electron` |
+
+Fixtures are generated by `scripts/make-fixtures.sh` (lavfi `testsrc2` + `drawtext` frame counter +
+`sine`, `smptehdbars`). No binary videos are committed.
+
+---
+
+## 14. Folder structure
+
+```
+reel-studio/
+├── electron/
+│   ├── main.ts   preload.ts   ipc.ts   ipcSchemas.ts   mediaProtocol.ts   window.ts
+│   └── engine/   probe.ts  ffmpegArgs.ts  runner.ts  queue.ts  thumbnails.ts  appDirs.ts  capabilities.ts
+├── src/
+│   ├── App.tsx   main.tsx   index.css
+│   ├── components/
+│   │   ├── TopBar/  LayerPanel/  Stage/{VideoStage,SelectionHandles,Guides,SafeArea}.tsx
+│   │   ├── PropertiesPanel/{TextProps,ImageProps,VideoFrameProps,BackgroundProps,ProjectProps}.tsx
+│   │   ├── Timeline/{Ruler,Playhead,SplitMarker,PartBlocks,Transport}.tsx
+│   │   ├── PartList/  ExportDrawer/  TemplatePicker/  TestFrameDialog/
+│   ├── store/         editorStore.ts  playbackStore.ts  uiStore.ts  exportStore.ts  transactions.ts
+│   ├── models/        project.ts  layer.ts  timeline.ts  export.ts  migrate.ts
+│   ├── layout/        computeLayout.ts  anchors.ts  snapping.ts
+│   ├── render/        overlayRenderer.ts  textLayout.ts  tokens.ts  fonts.ts  images.ts  rasterize.ts
+│   ├── services/      parts.ts  preflight.ts  project/{save,load,relink,autosave}.ts  templates/
+│   ├── platform/      Platform.ts  index.ts  mockPlatform.ts
+│   ├── hooks/         useVideoFrame.ts  useKeyboardShortcuts.ts  useStageScale.ts
+│   └── utils/         time.ts  ids.ts  math.ts
+├── shared/            types shared by main + renderer (MediaInfo, ExportBatch, QueueEvent)
+├── tests/             unit/  browser/  engine/  e2e/
+├── scripts/           make-fixtures.sh
+├── plan/              base.md  PLAN.md
+├── CLAUDE.md
+└── README.md
+```
+
+The project root is this folder (`Video Reel Generator/`). The app isn't nested in a subfolder.
+
+---
+
+## 15. Rules for Claude (`CLAUDE.md`)
+
+```
+- Implement only the phase requested; do not start future phases.
+- UI code touches files, dialogs, and ffmpeg ONLY through the Platform interface.
+- All geometry is in 1080×1920 design pixels. computeLayout() is the only place output-size rects are computed.
+- overlayRenderer is the only code that draws layers; preview and export both use it.
+- Splits are integer frame numbers. Never store split times as float seconds.
+- buildFfmpegArgs() builds args as an array, is pure, and is snapshot tested. Never use shell strings.
+- Export color path: all RGB inputs are converted with bt709/tv explicitly; output is tagged bt709.
+- playbackStore is never undoable; editorStore always is; drags use transactions.
+- Renderer process never gets Node access; IPC payloads are zod-validated in main.
+- Don't rewrite working code unnecessarily. After each phase: list changes + how to test.
+```
+
+---
+
+## 16. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Preview ≠ export (geometry) | High | One `computeLayout`, one renderer, the test-frame tool, and browser-mode tests |
+| Color shift | High | Explicit BT.709 conversion and tagging, color-bars test, spike in Phase 2 |
+| Off-by-one frame at boundaries | High | Frame-number splits, `-frames:v`, burned-frame fixture test, spike in Phase 2 |
+| Bottom text hidden by the Reels UI | High | Safe area on by default, warnings, "Shift up" video preset |
+| Fonts not ready at rasterization | Medium | `ensureFonts` gate, bundled fonts only, rasterization on the main thread |
+| Source can't play in Chromium (HEVC, ProRes) | Medium | Preview proxy; the export reads the original |
+| VFR sources | Medium | Detect, warn, CFR export, proxy option |
+| HDR (bt2020) sources look washed out | Low | Warn in v1. Tone mapping is v2. |
+| Long exports | Low | Main-process queue, ETA, optional hardware encoders |
+| Reels UI safe-area values change | Low | The insets are editable data, not constants |
+
+---
+
+## 17. Out of scope for v1
+
+From base.md: AI captions, auto-subtitles, transitions, filters, audio editing, multiple video tracks,
+keyframes, cloud, Facebook API, auth, database. Also out: per-part different designs (tokens cover the
+common case), HDR tone mapping, and batch processing of multiple source videos.
+
+**Good v2 candidates:** blurred-video background, burned-in .srt subtitles, a waveform on the timeline,
+scene-change split suggestions (`select='gt(scene,0.4)'`), multi-project batch export, and hardware
+encode as the default.

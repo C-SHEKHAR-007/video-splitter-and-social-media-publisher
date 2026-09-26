@@ -1,0 +1,138 @@
+import type { ColorSpace, FpsFraction } from '@shared/media'
+
+export type Quality = 'fast' | 'balanced' | 'high'
+
+export interface RenderJobInput {
+  source: { path: string; fps: FpsFraction; height: number; colorSpace: ColorSpace; hasAudio: boolean }
+  startFrame: number
+  /** Exclusive. */
+  endFrame: number
+  output: { width: number; height: number; fps: FpsFraction | null } // null = source fps
+  /** Where the video goes in output pixels (from computeLayout). */
+  videoRect: { x: number; y: number; width: number; height: number }
+  /** Background + layers with a transparent hole over videoRect (PLAN §6). */
+  framePngPath: string
+  outputPath: string
+  quality: Quality
+  includeAudio: boolean
+  audioFades: boolean
+}
+
+const PRESETS: Record<Quality, { preset: string; crf: number }> = {
+  fast: { preset: 'veryfast', crf: 23 },
+  balanced: { preset: 'medium', crf: 20 },
+  high: { preset: 'slow', crf: 18 },
+}
+
+const FADE = 0.01
+
+function seconds(frames: number, fps: FpsFraction): number {
+  return (frames * fps.den) / fps.num
+}
+
+function num(value: number): string {
+  return Number(value.toFixed(6)).toString()
+}
+
+function fraction(fps: FpsFraction): string {
+  return `${fps.num}/${fps.den}`
+}
+
+/** Untagged sources: assume HD is BT.709 and SD is BT.601 (PLAN §7.2). */
+export function sourceMatrix(colorSpace: ColorSpace, height: number): 'bt709' | 'bt601' | 'bt2020' {
+  if (colorSpace !== 'unknown') return colorSpace
+  return height >= 720 ? 'bt709' : 'bt601'
+}
+
+/** Pure: the full ffmpeg argument list for one part (PLAN §7.2). Never a shell string. */
+export function buildFfmpegArgs(job: RenderJobInput): string[] {
+  const { source, output, videoRect: v } = job
+  const frames = job.endFrame - job.startFrame
+  if (frames <= 0) throw new Error('A part must contain at least one frame')
+
+  const start = seconds(job.startFrame, source.fps)
+  const duration = seconds(frames, source.fps)
+  const outFps = output.fps ?? source.fps
+  const outFrames = Math.max(1, Math.round(duration * (outFps.num / outFps.den)))
+  const matrix = sourceMatrix(source.colorSpace, source.height)
+  const withAudio = job.includeAudio
+
+  // A zoomed video can extend past the canvas; crop to the visible part before padding (PLAN §7.2).
+  const left = Math.max(0, v.x)
+  const top = Math.max(0, v.y)
+  const visibleW = Math.min(v.x + v.width, output.width) - left
+  const visibleH = Math.min(v.y + v.height, output.height) - top
+  if (visibleW <= 0 || visibleH <= 0) throw new Error('The video is entirely outside the canvas')
+  const crop =
+    visibleW < v.width || visibleH < v.height
+      ? `crop=${visibleW}:${visibleH}:${left - v.x}:${top - v.y},`
+      : ''
+
+  const video = [
+    `[0:v]fps=${fraction(outFps)},` +
+      `scale=${v.width}:${v.height}:flags=lanczos:in_color_matrix=${matrix}:out_color_matrix=bt709:out_range=tv,` +
+      `${crop}setsar=1,format=yuv420p,pad=${output.width}:${output.height}:${left}:${top}:black[vid]`,
+    `[1:v]format=rgba,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[ov]`,
+    `[vid][ov]overlay=0:0:eof_action=repeat:format=yuv420,format=yuv420p[vout]`,
+  ]
+
+  const inputs = ['-ss', num(start), '-i', source.path, '-i', job.framePngPath]
+  const filters = [...video]
+  const maps = ['-map', '[vout]']
+
+  if (withAudio) {
+    let audioIn = '[0:a]'
+    if (!source.hasAudio) {
+      inputs.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')
+      audioIn = '[2:a]'
+    }
+    const fades =
+      job.audioFades && duration > FADE * 2
+        ? `,afade=t=in:d=${FADE},afade=t=out:st=${num(duration - FADE)}:d=${FADE}`
+        : ''
+    filters.push(`${audioIn}atrim=duration=${num(duration)}${fades},asetpts=N/SR/TB[aout]`)
+    maps.push('-map', '[aout]')
+  }
+
+  const head = ['-hide_banner', '-loglevel', 'warning', '-y', '-nostats', '-progress', 'pipe:1']
+  const graph = ['-filter_complex', filters.join(';')]
+
+  const { preset, crf } = PRESETS[job.quality]
+  return [
+    ...head,
+    ...inputs,
+    ...graph,
+    ...maps,
+    '-frames:v',
+    String(outFrames),
+    '-c:v',
+    'libx264',
+    '-preset',
+    preset,
+    '-crf',
+    String(crf),
+    '-profile:v',
+    'high',
+    '-pix_fmt',
+    'yuv420p',
+    '-g',
+    String(Math.round((outFps.num / outFps.den) * 2)),
+    '-colorspace',
+    'bt709',
+    '-color_primaries',
+    'bt709',
+    '-color_trc',
+    'bt709',
+    '-color_range',
+    'tv',
+    ...(withAudio ? ['-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2'] : ['-an']),
+    '-movflags',
+    '+faststart',
+    job.outputPath,
+  ]
+}
+
+/** Seconds of output the job produces; progress is measured against this. */
+export function jobDuration(job: RenderJobInput): number {
+  return seconds(job.endFrame - job.startFrame, job.source.fps)
+}

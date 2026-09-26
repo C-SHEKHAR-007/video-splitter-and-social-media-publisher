@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildFfmpegArgs,
+  jobDuration,
+  sourceMatrix,
+  type RenderJobInput,
+} from '../../electron/engine/ffmpegArgs'
+
+const base: RenderJobInput = {
+  source: {
+    path: '/videos/drama ep1.mp4',
+    fps: { num: 30000, den: 1001 },
+    height: 1080,
+    colorSpace: 'bt709',
+    hasAudio: true,
+  },
+  startFrame: 300,
+  endFrame: 600,
+  output: { width: 1080, height: 1920, fps: null },
+  videoRect: { x: 0, y: 656, width: 1080, height: 608 },
+  framePngPath: '/tmp/frame_01.png',
+  outputPath: '/out/drama_part_01.mp4',
+  quality: 'balanced',
+  includeAudio: true,
+  audioFades: true,
+}
+
+const arg = (args: string[], flag: string) => args[args.indexOf(flag) + 1]
+
+describe('buildFfmpegArgs', () => {
+  it('matches the verified command for a 29.97 fps part (PLAN §7.2)', () => {
+    expect(buildFfmpegArgs(base)).toMatchSnapshot()
+  })
+
+  it('passes paths as single arguments, never through a shell', () => {
+    const args = buildFfmpegArgs(base)
+    expect(args).toContain('/videos/drama ep1.mp4')
+    expect(args.at(-1)).toBe('/out/drama_part_01.mp4')
+  })
+
+  it('seeks to the exact start frame and bounds the part by frame count', () => {
+    const args = buildFfmpegArgs(base)
+    expect(arg(args, '-ss')).toBe('10.01')
+    expect(arg(args, '-frames:v')).toBe('300')
+  })
+
+  it('keeps the video as the overlay main input (fix F9)', () => {
+    const graph = arg(buildFfmpegArgs(base), '-filter_complex')!
+    expect(graph).toContain('[vid][ov]overlay=0:0:eof_action=repeat')
+    expect(graph).toContain('pad=1080:1920:0:656:black[vid]')
+  })
+
+  it('converts every RGB input to BT.709 and tags the output (fix F1)', () => {
+    const args = buildFfmpegArgs(base)
+    const graph = arg(args, '-filter_complex')!
+    expect(graph).toContain('[1:v]format=rgba,scale=out_color_matrix=bt709:out_range=tv')
+    expect(graph).toContain('in_color_matrix=bt709:out_color_matrix=bt709:out_range=tv')
+    expect(arg(args, '-colorspace')).toBe('bt709')
+    expect(arg(args, '-color_range')).toBe('tv')
+    expect(args).not.toContain('-level')
+    expect(args).not.toContain('-loop')
+  })
+
+  it('fades audio in and out by 10 ms', () => {
+    const graph = arg(buildFfmpegArgs(base), '-filter_complex')!
+    expect(graph).toContain('[0:a]atrim=duration=10.01,afade=t=in:d=0.01,afade=t=out:st=10:d=0.01')
+  })
+
+  it('omits fades when disabled', () => {
+    const graph = arg(buildFfmpegArgs({ ...base, audioFades: false }), '-filter_complex')!
+    expect(graph).not.toContain('afade')
+  })
+
+  it('drops audio entirely when excluded', () => {
+    const args = buildFfmpegArgs({ ...base, includeAudio: false })
+    expect(args).toContain('-an')
+    expect(arg(args, '-filter_complex')).not.toContain('[aout]')
+  })
+
+  it('adds a silent track for a source without audio', () => {
+    const args = buildFfmpegArgs({ ...base, source: { ...base.source, hasAudio: false } })
+    expect(args.join(' ')).toContain('-f lavfi -i anullsrc=r=48000:cl=stereo')
+    expect(arg(args, '-filter_complex')).toContain('[2:a]atrim')
+  })
+
+  it('resamples the frame count when the export fps differs', () => {
+    const args = buildFfmpegArgs({ ...base, output: { ...base.output, fps: { num: 60, den: 1 } } })
+    expect(arg(args, '-frames:v')).toBe('601')
+    expect(arg(args, '-filter_complex')).toContain('[0:v]fps=60/1,')
+    expect(arg(args, '-g')).toBe('120')
+  })
+
+  it('maps quality presets', () => {
+    expect(arg(buildFfmpegArgs({ ...base, quality: 'fast' }), '-preset')).toBe('veryfast')
+    expect(arg(buildFfmpegArgs({ ...base, quality: 'high' }), '-crf')).toBe('18')
+  })
+
+  it('crops a zoomed video to the canvas before padding', () => {
+    const graph = arg(
+      buildFfmpegArgs({ ...base, videoRect: { x: -270, y: 504, width: 1620, height: 912 } }),
+      '-filter_complex',
+    )!
+    expect(graph).toContain('scale=1620:912:')
+    expect(graph).toContain('crop=1080:912:270:0,setsar=1,format=yuv420p,pad=1080:1920:0:504:black[vid]')
+  })
+
+  it('does not crop when the video fits', () => {
+    expect(arg(buildFfmpegArgs(base), '-filter_complex')).not.toContain('crop=')
+  })
+
+  it('rejects a video entirely outside the canvas', () => {
+    expect(() =>
+      buildFfmpegArgs({ ...base, videoRect: { x: 2000, y: 0, width: 1080, height: 608 } }),
+    ).toThrow()
+  })
+
+  it('rejects an empty part', () => {
+    expect(() => buildFfmpegArgs({ ...base, endFrame: 300 })).toThrow()
+  })
+
+  it('reports the part duration in seconds', () => {
+    expect(jobDuration(base)).toBeCloseTo(10.01, 6)
+  })
+})
+
+describe('sourceMatrix', () => {
+  it('uses tags when present and guesses by height otherwise', () => {
+    expect(sourceMatrix('bt601', 1080)).toBe('bt601')
+    expect(sourceMatrix('unknown', 1080)).toBe('bt709')
+    expect(sourceMatrix('unknown', 720)).toBe('bt709')
+    expect(sourceMatrix('unknown', 480)).toBe('bt601')
+  })
+})

@@ -1,0 +1,28 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["node", "vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"],
+      "@shared/*": ["shared/*"]
+    },
+    "outDir": "node_modules/.cache/tsc/node"
+  },
+  "include": [
+    "electron/**/*.ts",
+    "shared/**/*.ts",
+    "electron.vite.config.ts",
+    "vitest.config.ts",
+    "vitest.engine.config.ts",
+    "scripts/**/*.d.mts",
+    "tests/unit/**/*.ts",
+    "tests/engine/**/*.ts",
+    "src/models/**/*.ts",
+    "src/utils/**/*.ts",
+    "src/layout/**/*.ts",
+    "src/store/**/*.ts",
+    "src/components/Dev/spikeRange.ts"
+  ]
+}
