@@ -1,0 +1,121 @@
+import { z } from 'zod'
+
+const color = z.string().regex(/^#([0-9a-f]{6}|[0-9a-f]{8})$/i)
+const finite = z.number().finite()
+const insets = z.object({ top: finite, right: finite, bottom: finite, left: finite })
+const anchor = z.enum(['canvas', 'top-zone', 'bottom-zone', 'video'])
+
+const layerBase = {
+  id: z.string().min(1),
+  name: z.string(),
+  anchor,
+  x: finite,
+  y: finite,
+  width: z.number().positive(),
+  height: z.number().positive(),
+  rotation: finite,
+  opacity: z.number().min(0).max(1),
+  visible: z.boolean(),
+  locked: z.boolean(),
+}
+
+const textLayer = z.object({
+  ...layerBase,
+  type: z.literal('text'),
+  text: z.string(),
+  fontFamily: z.string(),
+  fontSize: z.number().positive(),
+  fontWeight: z.union([
+    z.literal(400),
+    z.literal(500),
+    z.literal(600),
+    z.literal(700),
+    z.literal(800),
+    z.literal(900),
+  ]),
+  italic: z.boolean(),
+  color,
+  align: z.enum(['left', 'center', 'right']),
+  verticalAlign: z.enum(['top', 'middle', 'bottom']),
+  lineHeight: z.number().positive(),
+  letterSpacing: finite,
+  autoFit: z.boolean(),
+  stroke: z.object({ color, width: z.number().nonnegative() }).optional(),
+  shadow: z.object({ color, blur: z.number().nonnegative(), offsetX: finite, offsetY: finite }).optional(),
+  box: z.object({ color, padding: z.number().nonnegative(), radius: z.number().nonnegative() }).optional(),
+})
+
+const imageLayer = z.object({
+  ...layerBase,
+  type: z.literal('image'),
+  assetId: z.string().min(1),
+  fit: z.enum(['contain', 'cover', 'stretch']),
+  radius: z.number().nonnegative(),
+})
+
+export const layerSchema = z.discriminatedUnion('type', [textLayer, imageLayer])
+
+export const assetSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  mime: z.string(),
+  dataUrl: z.string().startsWith('data:image/'),
+  width: z.number().positive(),
+  height: z.number().positive(),
+})
+
+export const backgroundSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('color'), color }),
+  z.object({ type: z.literal('gradient'), from: color, to: color, angle: finite }),
+  z.object({ type: z.literal('image'), assetId: z.string().min(1), fit: z.enum(['cover', 'contain']) }),
+])
+
+export const canvasSchema = z.object({
+  width: z.literal(1080),
+  height: z.literal(1920),
+  background: backgroundSchema,
+  safeArea: insets,
+})
+
+export const videoFrameSchema = z.object({ scale: z.number().positive(), offsetX: finite, offsetY: finite })
+
+const sourceSchema = z.object({
+  path: z.string().min(1),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  duration: z.number().positive(),
+  fps: z.object({ num: z.number().int().positive(), den: z.number().int().positive() }),
+  frameCount: z.number().int().positive(),
+  isVfr: z.boolean(),
+  hasAudio: z.boolean(),
+  videoCodec: z.string(),
+  colorSpace: z.enum(['bt709', 'bt601', 'bt2020', 'unknown']),
+  colorRange: z.enum(['tv', 'pc', 'unknown']),
+  sizeBytes: z.number().nonnegative(),
+})
+
+const exportSettingsSchema = z.object({
+  resolution: z.enum(['1080x1920', '720x1280']),
+  fps: z.union([z.literal('source'), z.literal(30), z.literal(60)]),
+  quality: z.enum(['fast', 'balanced', 'high']),
+  encoder: z.enum(['libx264', 'h264_vaapi', 'h264_nvenc']),
+  includeAudio: z.boolean(),
+  audioFades: z.boolean(),
+  filenamePattern: z.string().min(1),
+  outputDir: z.string().nullable(),
+  maxPartSeconds: z.number().positive().nullable(),
+})
+
+export const projectSchema = z.object({
+  schemaVersion: z.literal(1),
+  id: z.string().min(1),
+  name: z.string(),
+  source: sourceSchema.nullable(),
+  canvas: canvasSchema,
+  videoFrame: videoFrameSchema,
+  layers: z.array(layerSchema),
+  assets: z.record(z.string(), assetSchema),
+  splits: z.array(z.number().int().positive()),
+  partMeta: z.record(z.string(), z.object({ name: z.string().optional(), excluded: z.boolean().optional() })),
+  export: exportSettingsSchema,
+})

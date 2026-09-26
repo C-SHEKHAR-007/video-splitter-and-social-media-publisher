@@ -94,3 +94,34 @@ export const testFrameSchema = z.object({
 })
 
 export const folderSchema = z.string().min(1).max(4096)
+
+export const saveFileSchema = z.object({
+  title: z.string().max(200),
+  defaultName: z.string().max(200),
+  filters: z
+    .array(z.object({ name: z.string().max(100), extensions: z.array(z.string().max(20)).max(20) }))
+    .max(10),
+})
+
+export const readTextSchema = z.string().min(1).max(4096)
+
+/** Projects embed images, so allow up to 200 MB of JSON. */
+export const writeTextSchema = z.object({
+  path: z
+    .string()
+    .min(1)
+    .max(4096)
+    .regex(/\.json$/, 'Only .json files can be written'),
+  data: z.string().max(200 * 1024 * 1024),
+})
+
+export const appDirKindSchema = z.enum(['templates', 'autosave'])
+
+export const appFileSchema = z.object({
+  kind: appDirKindSchema,
+  name: z
+    .string()
+    .min(6)
+    .max(200)
+    .regex(/^[^/\\\0]+\.json$/, 'Invalid file name'),
+})

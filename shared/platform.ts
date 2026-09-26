@@ -34,6 +34,11 @@ export interface Platform {
   readText(path: string): Promise<string>
   writeText(path: string, data: string): Promise<void>
   listDir(kind: 'templates' | 'autosave'): Promise<DirEntry[]>
+  /** A file in the app's templates/autosave folder, by name; returns its path. */
+  appFilePath(kind: 'templates' | 'autosave', name: string): Promise<string>
+  deleteAppFile(kind: 'templates' | 'autosave', name: string): Promise<void>
+  recentProjects(): Promise<string[]>
+  addRecentProject(path: string): Promise<void>
   /** Encoders that passed a real test encode on this machine (libx264 first). */
   encoders(): Promise<Encoder[]>
   outputInfo(dir: string): Promise<{ exists: boolean; writable: boolean; freeBytes: number | null }>

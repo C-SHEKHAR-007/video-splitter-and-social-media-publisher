@@ -14,10 +14,13 @@ export interface AppHandle {
   close: () => Promise<void>
 }
 
-/** Launches the built app with an isolated ~/.reel-studio and a clean desktop environment. */
-export async function launchApp(): Promise<AppHandle> {
+/**
+ * Launches the built app with an isolated ~/.reel-studio and a clean desktop environment.
+ * Pass `home` to reuse one across launches (it is then left for the caller to delete).
+ */
+export async function launchApp(opts: { home?: string } = {}): Promise<AppHandle> {
   ensureFixtures()
-  const home = mkdtempSync(join(tmpdir(), 'reel-e2e-'))
+  const home = opts.home ?? mkdtempSync(join(tmpdir(), 'reel-e2e-'))
   const app = await electron.launch({
     args: [ROOT],
     env: { ...cleanSnapEnv(process.env), REEL_HOME: home } as Record<string, string>,
@@ -30,7 +33,7 @@ export async function launchApp(): Promise<AppHandle> {
     home,
     close: async () => {
       await app.close()
-      rmSync(home, { recursive: true, force: true })
+      if (!opts.home) rmSync(home, { recursive: true, force: true })
     },
   }
 }
@@ -67,3 +70,13 @@ export async function blurInputs(page: Page): Promise<void> {
 }
 
 export const screenshotDir = () => process.env['REEL_SCREENSHOT_DIR']
+
+/** Makes the next native "save file" dialog return `path`. */
+export async function stubSaveDialog(app: ElectronApplication, path: string): Promise<void> {
+  await app.evaluate(({ dialog }, p) => {
+    dialog.showSaveDialog = (async () => ({
+      canceled: false,
+      filePath: p,
+    })) as unknown as typeof dialog.showSaveDialog
+  }, path)
+}

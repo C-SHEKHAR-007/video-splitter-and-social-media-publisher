@@ -20,6 +20,7 @@ The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working 
 - `shared/`: types shared by main and renderer.
 - `tests/`: `unit/` (Node), `engine/` (real ffmpeg), `e2e/` (Playwright + Electron), later `browser/`.
 - The E2E test hook (`window.__reel`, `src/dev/testHooks.ts`) exists only when main passes `--reel-dev` (unpackaged builds; `appInfo.dev`).
+- File access: the renderer reads/writes only dialog-picked files and `~/.reel-studio/{templates,autosave}` (`electron/fileAccess.ts`); reading a project authorises its source video.
 - Fonts: only bundled families (`src/render/fontCatalog.ts`); emoji is `Reel Emoji` (see `src/assets/fonts/README.md`). Never rely on system fonts.
 
 ## Rules
@@ -43,5 +44,5 @@ The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working 
 - [x] Phase 4: Timeline and parts
 - [x] Phase 5: Real export of one part + WYSIWYG tool
 - [x] Phase 6: Export manager
-- [ ] Phase 7: Projects and templates
+- [x] Phase 7: Projects and templates
 - [ ] Phase 8: Packaging

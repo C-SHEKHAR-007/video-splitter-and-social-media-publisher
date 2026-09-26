@@ -2,12 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { Encoder, QueueEvent, QueueState } from '@shared/export'
 import { IPC } from '@shared/ipc'
 import type { MediaInfo } from '@shared/media'
-import { mediaUrlFor, type Platform } from '@shared/platform'
-
-// Methods for later phases reject until they are wired up.
-function notYet(phase: number, name: string): () => Promise<never> {
-  return () => Promise.reject(new Error(`${name} is not implemented yet (Phase ${phase})`))
-}
+import { mediaUrlFor, type DirEntry, type Platform } from '@shared/platform'
 
 const isDev = process.argv.includes('--reel-dev')
 
@@ -22,15 +17,19 @@ const api: Platform = {
     dev: isDev,
   },
   openFile: (opts) => ipcRenderer.invoke(IPC.openFile, opts) as Promise<string | null>,
-  saveFile: notYet(7, 'saveFile'),
+  saveFile: (opts) => ipcRenderer.invoke(IPC.saveFile, opts) as Promise<string | null>,
   pickFolder: (opts) => ipcRenderer.invoke(IPC.pickFolder, opts) as Promise<string | null>,
   mediaUrl: mediaUrlFor,
   probe: (path) => ipcRenderer.invoke(IPC.probe, path) as Promise<MediaInfo>,
   thumbnail: (path, timeSec, width) =>
     ipcRenderer.invoke(IPC.thumbnail, { path, timeSec, width }) as Promise<string>,
-  readText: notYet(7, 'readText'),
-  writeText: notYet(7, 'writeText'),
-  listDir: notYet(7, 'listDir'),
+  readText: (path) => ipcRenderer.invoke(IPC.readText, path) as Promise<string>,
+  writeText: (path, data) => ipcRenderer.invoke(IPC.writeText, { path, data }) as Promise<void>,
+  listDir: (kind) => ipcRenderer.invoke(IPC.listDir, kind) as Promise<DirEntry[]>,
+  appFilePath: (kind, name) => ipcRenderer.invoke(IPC.appFilePath, { kind, name }) as Promise<string>,
+  deleteAppFile: (kind, name) => ipcRenderer.invoke(IPC.deleteAppFile, { kind, name }) as Promise<void>,
+  recentProjects: () => ipcRenderer.invoke(IPC.recentList) as Promise<string[]>,
+  addRecentProject: (path) => ipcRenderer.invoke(IPC.recentAdd, path) as Promise<void>,
   encoders: () => ipcRenderer.invoke(IPC.encoders) as Promise<Encoder[]>,
   outputInfo: (dir) =>
     ipcRenderer.invoke(IPC.outputInfo, dir) as Promise<{

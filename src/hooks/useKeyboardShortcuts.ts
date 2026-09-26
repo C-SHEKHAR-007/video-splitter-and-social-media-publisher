@@ -3,6 +3,7 @@ import { player } from '@/services/player'
 import { redo, undo, useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 import { jumpToSplit, splitAtPlayhead } from '@/components/Timeline/timelineActions'
+import { newProject, openProject, saveProject } from '@/services/project/projectActions'
 
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -18,9 +19,25 @@ function selectedLayerId(): string | null {
 export function useKeyboardShortcuts(): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return
       const mod = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
+      // File shortcuts work even while typing in a field.
+      if (mod && key === 's') {
+        e.preventDefault()
+        void saveProject({ saveAs: e.shiftKey })
+        return
+      }
+      if (mod && key === 'o') {
+        e.preventDefault()
+        void openProject()
+        return
+      }
+      if (mod && key === 'n') {
+        e.preventDefault()
+        void newProject()
+        return
+      }
+      if (isTyping(e.target)) return
       const editor = useEditorStore.getState()
       const layerId = selectedLayerId()
 

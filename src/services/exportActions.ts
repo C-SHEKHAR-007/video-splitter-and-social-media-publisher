@@ -6,6 +6,7 @@ import { usePlaybackStore } from '@/store/playbackStore'
 import { useUiStore } from '@/store/uiStore'
 import { buildBatch, planJobs, submit, type PlannedJob } from './exportService'
 import { partIndexAt } from './parts'
+import { writeAutosave } from './project/autosave'
 
 /** Uses the project's output folder, or asks for one and remembers it. */
 export async function ensureOutputDir(forcePick = false): Promise<string | null> {
@@ -52,6 +53,7 @@ export async function runExport(jobs: PlannedJob[]): Promise<void> {
   if (overwrite === null) return
 
   exportStore.setError(null)
+  await writeAutosave().catch(() => {})
   try {
     exportStore.setPreparing(`Preparing frames… 0/${jobs.length}`)
     const project = useEditorStore.getState().project

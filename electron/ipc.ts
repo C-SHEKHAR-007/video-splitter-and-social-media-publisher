@@ -1,13 +1,19 @@
 import { existsSync } from 'node:fs'
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { IPC } from '@shared/ipc'
+import { appDir } from './engine/appDirs'
 import { availableEncoders, outputInfo } from './engine/capabilities'
 import { probe } from './engine/probe'
 import { ExportQueue } from './engine/queue'
 import { renderTestFrame } from './engine/testFrame'
+import { addRecent, listRecent } from './engine/recent'
 import { thumbnail } from './engine/thumbnails'
+import { allowFilePath, isFilePathAllowed } from './fileAccess'
 import {
+  appDirKindSchema,
+  appFileSchema,
   cancelSchema,
   existingSchema,
   exportBatchSchema,
@@ -15,8 +21,11 @@ import {
   openFileSchema,
   pickFolderSchema,
   probeSchema,
+  readTextSchema,
+  saveFileSchema,
   testFrameSchema,
   thumbnailSchema,
+  writeTextSchema,
 } from './ipcSchemas'
 import { allowMediaPath, isMediaPathAllowed } from './mediaAccess'
 
@@ -54,8 +63,77 @@ export function registerIpc(): void {
     const options = { title, filters, properties: ['openFile' as const] }
     const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     const path = result.canceled ? null : (result.filePaths[0] ?? null)
-    if (path) allowMediaPath(path)
+    if (path) {
+      // The same dialog opens videos and project files.
+      if (path.toLowerCase().endsWith('.json')) allowFilePath(path)
+      else allowMediaPath(path)
+    }
     return path
+  })
+
+  handle(IPC.saveFile, async (event, raw) => {
+    const { title, defaultName, filters } = saveFileSchema.parse(raw)
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const options = { title, defaultPath: defaultName, filters }
+    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return null
+    allowFilePath(result.filePath)
+    return result.filePath
+  })
+
+  handle(IPC.readText, async (_event, raw) => {
+    const path = readTextSchema.parse(raw)
+    if (!isFilePathAllowed(path)) throw new Error('This file was not opened through a file dialog')
+    const text = await readFile(path, 'utf8')
+    // A project or autosave may reference its source video: allow the preview to stream it.
+    try {
+      const source = (JSON.parse(text) as { project?: { source?: { path?: unknown } } }).project?.source?.path
+      if (typeof source === 'string') allowMediaPath(source)
+    } catch {
+      /* not JSON; the renderer reports it */
+    }
+    return text
+  })
+
+  handle(IPC.writeText, async (_event, raw) => {
+    const { path, data } = writeTextSchema.parse(raw)
+    if (!isFilePathAllowed(path)) throw new Error('This file was not chosen through a save dialog')
+    await writeFile(path, data, 'utf8')
+  })
+
+  handle(IPC.listDir, async (_event, raw) => {
+    const dir = await appDir(appDirKindSchema.parse(raw))
+    const names = (await readdir(dir)).filter((n) => n.endsWith('.json'))
+    const entries = await Promise.all(
+      names.map(async (name) => ({
+        name,
+        path: join(dir, name),
+        modifiedMs: (await stat(join(dir, name))).mtimeMs,
+      })),
+    )
+    return entries.sort((a, b) => b.modifiedMs - a.modifiedMs)
+  })
+
+  handle(IPC.appFilePath, async (_event, raw) => {
+    const { kind, name } = appFileSchema.parse(raw)
+    return join(await appDir(kind), name)
+  })
+
+  handle(IPC.deleteAppFile, async (_event, raw) => {
+    const { kind, name } = appFileSchema.parse(raw)
+    await rm(join(await appDir(kind), name), { force: true })
+  })
+
+  handle(IPC.recentList, async () => {
+    const list = await listRecent()
+    for (const p of list) allowFilePath(p)
+    return list
+  })
+
+  handle(IPC.recentAdd, async (_event, raw) => {
+    const path = readTextSchema.parse(raw)
+    if (!isFilePathAllowed(path)) throw new Error('Unknown project file')
+    await addRecent(path)
   })
 
   handle(IPC.probe, async (_event, raw) => {

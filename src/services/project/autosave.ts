@@ -1,0 +1,83 @@
+import { migrateProject } from '@/models/migrate'
+import type { Project } from '@/models/project'
+import { platform } from '@/platform'
+import { askConfirm } from '@/store/confirmStore'
+import { isDirty, useDocumentStore } from '@/store/documentStore'
+import { useEditorStore } from '@/store/editorStore'
+
+interface AutosaveFile {
+  format: 'reel-studio-autosave'
+  autosavedAt: string
+  filePath: string | null
+  project: Project
+}
+
+const DEBOUNCE_MS = 2000
+const fileName = (projectId: string) => `${projectId}.json`
+
+function isEmpty(p: Project): boolean {
+  return !p.source && p.layers.length === 0
+}
+
+export async function writeAutosave(): Promise<void> {
+  const project = useEditorStore.getState().project
+  if (isEmpty(project) || !isDirty()) return
+  const file: AutosaveFile = {
+    format: 'reel-studio-autosave',
+    autosavedAt: new Date().toISOString(),
+    filePath: useDocumentStore.getState().filePath,
+    project,
+  }
+  const path = await platform.appFilePath('autosave', fileName(project.id))
+  await platform.writeText(path, JSON.stringify(file))
+}
+
+export async function clearAutosave(projectId: string): Promise<void> {
+  await platform.deleteAppFile('autosave', fileName(projectId)).catch(() => {})
+}
+
+/** Writes an autosave 2 s after the last change (PLAN §12 Phase 7). Returns an unsubscribe. */
+export function startAutosave(): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const unsubscribe = useEditorStore.subscribe((state, prev) => {
+    if (state.project === prev.project) return
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => void writeAutosave().catch(() => {}), DEBOUNCE_MS)
+  })
+  return () => {
+    if (timer) clearTimeout(timer)
+    unsubscribe()
+  }
+}
+
+/** On launch: offer to restore the newest autosave. Declining removes them all. */
+export async function offerRestore(): Promise<boolean> {
+  const entries = await platform.listDir('autosave').catch(() => [])
+  if (!entries.length) return false
+  const newest = entries[0]!
+  let file: AutosaveFile
+  try {
+    file = JSON.parse(await platform.readText(newest.path)) as AutosaveFile
+    if (file.format !== 'reel-studio-autosave') throw new Error('not an autosave')
+    file.project = migrateProject(file.project)
+  } catch {
+    await platform.deleteAppFile('autosave', newest.name)
+    return false
+  }
+
+  const when = new Date(file.autosavedAt).toLocaleString()
+  const restore = await askConfirm({
+    title: 'Restore unsaved work?',
+    message: `“${file.project.name}” has changes from ${when} that were never saved.`,
+    confirmLabel: 'Restore',
+  })
+  if (!restore) {
+    await Promise.all(entries.map((e) => platform.deleteAppFile('autosave', e.name)))
+    return false
+  }
+  useEditorStore.getState().loadProject(file.project)
+  // Restored work is unsaved by definition: remember where it belongs, but keep it dirty.
+  useDocumentStore.setState({ filePath: file.filePath, savedProject: null })
+  await Promise.all(entries.slice(1).map((e) => platform.deleteAppFile('autosave', e.name)))
+  return true
+}

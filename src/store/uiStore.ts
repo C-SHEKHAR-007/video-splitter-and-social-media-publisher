@@ -17,6 +17,8 @@ interface UiState {
   setTimelineZoom: (zoom: number) => void
   exportOpen: boolean
   setExportOpen: (open: boolean) => void
+  templatesOpen: boolean
+  setTemplatesOpen: (open: boolean) => void
   notice: { id: number; text: string; tone: 'info' | 'warn' } | null
   notify: (text: string, tone?: 'info' | 'warn') => void
 }
@@ -34,6 +36,8 @@ export const useUiStore = create<UiState>()((set) => ({
   setTimelineZoom: (zoom) => set({ timelineZoom: Math.min(2000, Math.max(1, zoom)) }),
   exportOpen: false,
   setExportOpen: (exportOpen) => set({ exportOpen }),
+  templatesOpen: false,
+  setTemplatesOpen: (templatesOpen) => set({ templatesOpen }),
   notice: null,
   notify: (text, tone = 'info') => set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, text, tone } })),
 }))

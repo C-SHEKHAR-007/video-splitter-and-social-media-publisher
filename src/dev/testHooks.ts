@@ -1,4 +1,5 @@
 import { platform } from '@/platform'
+import { safeAreaIntrusions } from '@/services/preflightChecks'
 import { useEditorStore } from '@/store/editorStore'
 import { useExportStore } from '@/store/exportStore'
 import { usePlaybackStore } from '@/store/playbackStore'
@@ -12,6 +13,7 @@ export function installTestHooks(): void {
       layers: () => structuredClone(useEditorStore.getState().project.layers),
       currentFrame: () => usePlaybackStore.getState().currentFrame,
       queue: () => structuredClone(useExportStore.getState().queue),
+      safeAreaIntrusions: () => safeAreaIntrusions(useEditorStore.getState().project),
     },
   })
 }

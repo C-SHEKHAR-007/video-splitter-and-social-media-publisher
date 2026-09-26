@@ -13,4 +13,12 @@ export const IPC = {
   encoders: 'export:encoders',
   outputInfo: 'export:output-info',
   openFolder: 'shell:open-folder',
+  saveFile: 'dialog:save-file',
+  readText: 'fs:read-text',
+  writeText: 'fs:write-text',
+  listDir: 'fs:list-dir',
+  deleteAppFile: 'fs:delete-app-file',
+  appFilePath: 'fs:app-file-path',
+  recentList: 'recent:list',
+  recentAdd: 'recent:add',
 } as const

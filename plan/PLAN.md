@@ -632,6 +632,22 @@ Every phase ends with the app runnable, `npm test` green, and a "how to test" no
   - quitting and relaunching restores everything;
   - the Drama template applied to the 4:3 fixture still keeps its layers in their zones and inside the safe area.
 
+**Phase 7 as built:**
+- **Project files:** `*.reelproj.json` of the form `{ format, savedAt, project }`. They're validated with
+  zod (`src/models/projectSchema.ts`) through `migrateProject()`, which refuses newer formats and repairs
+  split invariants.
+- **File access:** main authorises only dialog-picked files and the app's own folders. Reading a project
+  or autosave authorises the source video inside it, so reopened projects stream without re-picking.
+- **Autosave:** runs 2 s after each change (not every 30 s) and before every export, to
+  `~/.reel-studio/autosave/<projectId>.json`. On launch, the app offers to restore the newest one;
+  declining deletes them all.
+- **Unsaved changes:** a dot next to the name and a `•` in the window title. New and Open ask before
+  discarding changes. There's no blocking close prompt, because autosave covers it.
+- **Relink:** a missing video prompts "Locate video…". A changed length or frame rate warns and drops
+  splits past the end.
+- **Templates:** built-ins Drama, Comedy and Minimal. Unit tests check they stay inside the safe area and
+  their zones for 16:9, 4:3 and 21:9. User templates live in `~/.reel-studio/templates/`.
+
 ### Phase 8: Packaging  *(~0.5 day)*
 - **Ubuntu 24.04+ sandbox:** AppArmor restricts unprivileged user namespaces, and Chromium's sandbox needs them.
   An AppImage won't start with the sandbox on. The .deb should install an AppArmor profile for the app binary,

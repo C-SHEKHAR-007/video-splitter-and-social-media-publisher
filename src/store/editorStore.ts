@@ -12,6 +12,7 @@ import {
   type SourceVideo,
   type VideoFrame,
 } from '@/models/project'
+import type { Template } from '@/models/template'
 import type { PartMeta } from '@/models/timeline'
 import { checkSplit, minPartFrames, remapMeta, splitDragRange, type SplitCheck } from '@/services/parts'
 import { createId } from '@/utils/ids'
@@ -21,9 +22,13 @@ type LayerPatch = Partial<Omit<Layer, 'id' | 'type'>> & Record<string, unknown>
 interface EditorState {
   project: Project
   newProject: () => void
+  /** Replaces the whole project (open / restore). Clears undo history. */
+  loadProject: (project: Project) => void
   setProjectName: (name: string) => void
   /** Replaces the source; splits and part names belong to the old video, so they are cleared. */
   setSource: (source: SourceVideo) => void
+  /** Points the project at a moved/renamed copy of its video, keeping splits that still fit. */
+  relinkSource: (source: SourceVideo) => void
   addLayer: (layer: Layer, asset?: ImageAsset) => void
   updateLayer: (id: string, patch: LayerPatch) => void
   removeLayer: (id: string) => void
@@ -44,6 +49,8 @@ interface EditorState {
   setSplits: (frames: number[]) => void
   setPartMeta: (startFrame: number, patch: PartMeta) => void
   setExportSettings: (patch: Partial<ExportSettings>) => void
+  /** Replaces the design (canvas, video position, layers, assets) with a template's; keeps video and splits. */
+  applyTemplate: (template: Template) => void
 }
 
 /** Drops assets no layer or background references. */
@@ -62,6 +69,12 @@ export const useEditorStore = create<EditorState>()(
         set((s) => {
           s.project = createEmptyProject()
         }),
+      loadProject: (project) => {
+        set((s) => {
+          s.project = project
+        })
+        useEditorStore.temporal.getState().clear()
+      },
       setProjectName: (name) =>
         set((s) => {
           s.project.name = name
@@ -72,6 +85,12 @@ export const useEditorStore = create<EditorState>()(
           s.project.splits = []
           s.project.partMeta = {}
           if (s.project.name === 'Untitled') s.project.name = fileStem(source.path)
+        }),
+      relinkSource: (source) =>
+        set((s) => {
+          s.project.source = source
+          s.project.splits = s.project.splits.filter((f) => f < source.frameCount)
+          s.project.partMeta = remapMeta(s.project.partMeta, s.project.splits)
         }),
       addLayer: (layer, asset) =>
         set((s) => {
@@ -175,6 +194,15 @@ export const useEditorStore = create<EditorState>()(
       setExportSettings: (patch) =>
         set((s) => {
           Object.assign(s.project.export, patch)
+        }),
+      applyTemplate: (template) =>
+        set((s) => {
+          const t = structuredClone(template)
+          s.project.canvas = t.canvas
+          s.project.videoFrame = t.videoFrame
+          s.project.layers = t.layers.map((l) => ({ ...l, id: createId() }))
+          s.project.assets = t.assets
+          pruneAssets(s.project)
         }),
     })),
     {
