@@ -7,7 +7,9 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
-import { Maximize2, Minus, Plus, Scissors } from 'lucide-react'
+import { Download, FlaskConical, Maximize2, Minus, Plus, Scissors } from 'lucide-react'
+import { exportCurrentPart } from '@/services/exportActions'
+import { TestFrameDialog } from '../TestFrame/TestFrameDialog'
 import { computeParts } from '@/services/parts'
 import { player } from '@/services/player'
 import { useEditorStore } from '@/store/editorStore'
@@ -52,6 +54,7 @@ function Track() {
   const [width, setWidth] = useState(0)
   const pendingScroll = useRef<number | null>(null)
   const [scrollLeft, setScrollLeft] = useState(0)
+  const [testFrame, setTestFrame] = useState(false)
 
   const { fps, duration, frameCount } = source
   const parts = useMemo(
@@ -177,12 +180,27 @@ function Track() {
 
   return (
     <div className="border-b border-line bg-app" data-testid="timeline">
+      {testFrame && <TestFrameDialog onClose={() => setTestFrame(false)} />}
       <div className="flex h-8 items-center gap-1 border-b border-line px-2">
         <ToolButton label="Split at playhead (S)" testId="split-button" onClick={splitAtPlayhead}>
           <Scissors size={14} /> Split
         </ToolButton>
         <AutoSplitButton />
         <MaxLengthField value={maxPart} />
+        <ToolButton
+          label="Render this frame through the export pipeline and compare"
+          testId="test-frame-button"
+          onClick={() => setTestFrame(true)}
+        >
+          <FlaskConical size={14} /> Test frame
+        </ToolButton>
+        <ToolButton
+          label="Export the part under the playhead"
+          testId="export-part-button"
+          onClick={() => void exportCurrentPart()}
+        >
+          <Download size={14} /> Export part
+        </ToolButton>
         <span className="ml-2 text-faint" data-testid="part-count">
           {parts.length} {parts.length === 1 ? 'part' : 'parts'}
         </span>

@@ -1,4 +1,7 @@
+import { useEffect } from 'react'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
+import { connectExportQueue } from './store/exportStore'
+import { ConfirmDialog } from './components/ui/ConfirmDialog'
 import { LayerPanel } from './components/LayerPanel/LayerPanel'
 import { PartList } from './components/PartList/PartList'
 import { PropertiesPanel } from './components/PropertiesPanel/PropertiesPanel'
@@ -10,6 +13,7 @@ import { Toast } from './components/ui/Toast'
 
 export function App() {
   useKeyboardShortcuts()
+  useEffect(() => connectExportQueue(), [])
 
   return (
     <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[48px_minmax(0,1fr)_auto]">
@@ -25,6 +29,7 @@ export function App() {
         <Transport />
       </footer>
       <Toast />
+      <ConfirmDialog />
     </div>
   )
 }

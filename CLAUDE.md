@@ -41,7 +41,7 @@ The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working 
 - [x] Phase 2: Import, player, and pipeline spike
 - [x] Phase 3: Overlay system
 - [x] Phase 4: Timeline and parts
-- [ ] Phase 5: Real export of one part + WYSIWYG tool
+- [x] Phase 5: Real export of one part + WYSIWYG tool
 - [ ] Phase 6: Export manager
 - [ ] Phase 7: Projects and templates
 - [ ] Phase 8: Packaging

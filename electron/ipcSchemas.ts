@@ -33,3 +33,76 @@ export const thumbnailSchema = z.object({
   timeSec: z.number().nonnegative().finite(),
   width: z.number().int().min(16).max(640),
 })
+
+const fps = z.object({ num: z.number().int().positive(), den: z.number().int().positive() })
+const png = z.instanceof(Uint8Array).refine((b) => b.byteLength < 64 * 1024 * 1024, 'PNG too large')
+const outputSize = z
+  .object({ width: z.number().int(), height: z.number().int() })
+  .refine(
+    (o) => (o.width === 1080 && o.height === 1920) || (o.width === 720 && o.height === 1280),
+    'Unsupported output size',
+  )
+// A bare file name: no directories, no traversal.
+const fileName = z
+  .string()
+  .min(5)
+  .max(200)
+  .regex(/^[^/\\\0]+\.mp4$/, 'Invalid file name')
+  .refine((n) => n !== '..' && !n.startsWith('.'), 'Invalid file name')
+
+export const pickFolderSchema = z.object({ title: z.string().max(200) })
+
+export const exportBatchSchema = z
+  .object({
+    sourcePath: z.string().min(1).max(4096),
+    outputDir: z.string().min(1).max(4096),
+    output: z.object({ width: z.number().int(), height: z.number().int(), fps: fps.nullable() }),
+    videoRect: rect,
+    quality: z.enum(['fast', 'balanced', 'high']),
+    encoder: z.enum(['libx264', 'h264_vaapi', 'h264_nvenc']),
+    includeAudio: z.boolean(),
+    audioFades: z.boolean(),
+    overwrite: z.boolean(),
+    jobs: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(100),
+          partIndex: z.number().int().nonnegative(),
+          label: z.string().max(200),
+          startFrame: z.number().int().nonnegative(),
+          endFrame: z.number().int().positive(),
+          fileName,
+          pngIndex: z.number().int().nonnegative(),
+        }),
+      )
+      .min(1)
+      .max(1000),
+    pngs: z.array(png).min(1).max(1000),
+    snapshot: z.unknown(),
+  })
+  .refine((b) => outputSize.safeParse(b.output).success, 'Unsupported output size')
+  .refine((b) => b.jobs.every((j) => j.pngIndex < b.pngs.length && j.endFrame > j.startFrame), 'Invalid job')
+  .refine(
+    (b) => new Set(b.jobs.map((j) => j.fileName)).size === b.jobs.length,
+    'Two parts would get the same file name',
+  )
+
+export const existingSchema = z.object({
+  outputDir: z.string().min(1).max(4096),
+  fileNames: z.array(fileName).max(1000),
+})
+
+export const cancelSchema = z.object({
+  batchId: z.string().min(1).max(100),
+  jobId: z.string().max(100).optional(),
+})
+
+export const testFrameSchema = z.object({
+  sourcePath: z.string().min(1).max(4096),
+  frame: z.number().int().nonnegative(),
+  output: outputSize,
+  videoRect: rect,
+  png,
+})
+
+export const folderSchema = z.string().min(1).max(4096)

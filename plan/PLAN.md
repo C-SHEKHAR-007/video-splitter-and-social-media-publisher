@@ -585,6 +585,18 @@ Every phase ends with the app runnable, `npm test` green, and a "how to test" no
   - there's no click at the part edges;
   - the output plays in VLC and Chrome.
 
+**Phase 5 as built:**
+- The main-process queue (§7.4) was built here, not in Phase 6, so "Export part" already uses the final
+  batch contract. Phase 6 adds the drawer UI on top of it.
+- **Test frame:** encodes one frame to H.264 through the same `buildFfmpegArgs`, then decodes it as BT.709
+  to a PNG. It checks the whole pipeline, encoder included.
+- **Measured WYSIWYG:**
+  - overlay area: 99.75% of pixels within ±24, mean difference 0.50;
+  - video area: 95.8%, because the preview scales bilinearly while ffmpeg uses lanczos and H.264.
+  The E2E thresholds are >99.5% for the overlay area and >90% for the video area.
+- Parts whose resolved text is identical share one frame PNG.
+- Overwriting asks for in-app confirmation.
+
 ### Phase 6: Export manager  *(~1 day)*
 - The main-process `queue.ts`, with snapshot batches, reconnect after a reload, cancel one or all, and temp cleanup.
 - Export drawer: settings, checklist, pre-flight (§7.4), filename pattern with live preview, progress

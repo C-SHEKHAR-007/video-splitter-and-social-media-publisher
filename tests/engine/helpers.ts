@@ -82,3 +82,15 @@ export function makeFramePng(out: string, hole: { y: number; height: number }): 
     out,
   ])
 }
+
+/** Peak level (dBFS) of an audio window, via ffmpeg astats. */
+export function audioPeakDb(file: string, start: number, duration: number): number {
+  const r = spawnSync(
+    'ffmpeg',
+    ['-v', 'info', '-i', file, '-af', `atrim=${start}:${start + duration},astats`, '-f', 'null', '-'],
+    { encoding: 'utf8' },
+  )
+  const m = /Overall[\s\S]*?Peak level dB:\s*(-?[\d.]+|-inf)/.exec(r.stderr)
+  if (!m) throw new Error(`No astats output:\n${r.stderr.slice(-800)}`)
+  return m[1] === '-inf' ? -Infinity : Number(m[1])
+}

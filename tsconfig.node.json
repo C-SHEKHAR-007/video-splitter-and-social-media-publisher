@@ -26,6 +26,8 @@
     "src/components/Dev/spikeRange.ts",
     "src/render/textLayout.ts",
     "src/render/tokens.ts",
-    "src/services/parts.ts"
-  ]
+    "src/services/parts.ts",
+    "src/services/filename.ts"
+  ],
+  "exclude": ["src/store/exportStore.ts"]
 }

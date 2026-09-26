@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { SpikeProgress, SpikeRequest, SpikeResult } from '@shared/dev'
+import type { QueueEvent, QueueState } from '@shared/export'
 import { IPC } from '@shared/ipc'
 import type { MediaInfo } from '@shared/media'
 import { mediaUrlFor, type Platform } from '@shared/platform'
@@ -22,7 +23,7 @@ const api: Platform = {
   },
   openFile: (opts) => ipcRenderer.invoke(IPC.openFile, opts) as Promise<string | null>,
   saveFile: notYet(7, 'saveFile'),
-  pickFolder: notYet(6, 'pickFolder'),
+  pickFolder: (opts) => ipcRenderer.invoke(IPC.pickFolder, opts) as Promise<string | null>,
   mediaUrl: mediaUrlFor,
   probe: (path) => ipcRenderer.invoke(IPC.probe, path) as Promise<MediaInfo>,
   thumbnail: (path, timeSec, width) =>
@@ -30,11 +31,18 @@ const api: Platform = {
   readText: notYet(7, 'readText'),
   writeText: notYet(7, 'writeText'),
   listDir: notYet(7, 'listDir'),
-  submitExport: notYet(6, 'submitExport'),
-  cancelExport: notYet(6, 'cancelExport'),
-  getQueueState: notYet(6, 'getQueueState'),
-  onQueueEvent: () => () => {},
-  openFolder: notYet(6, 'openFolder'),
+  existingOutputs: (outputDir, fileNames) =>
+    ipcRenderer.invoke(IPC.exportExisting, { outputDir, fileNames }) as Promise<string[]>,
+  submitExport: (batch) => ipcRenderer.invoke(IPC.exportSubmit, batch) as Promise<{ batchId: string }>,
+  cancelExport: (batchId, jobId) => ipcRenderer.invoke(IPC.exportCancel, { batchId, jobId }) as Promise<void>,
+  getQueueState: () => ipcRenderer.invoke(IPC.exportState) as Promise<QueueState>,
+  onQueueEvent: (cb) => {
+    const listener = (_e: unknown, event: QueueEvent) => cb(event)
+    ipcRenderer.on(IPC.exportEvent, listener)
+    return () => ipcRenderer.removeListener(IPC.exportEvent, listener)
+  },
+  openFolder: (path) => ipcRenderer.invoke(IPC.openFolder, path) as Promise<void>,
+  renderTestFrame: (req) => ipcRenderer.invoke(IPC.testFrame, req) as Promise<string>,
   ...(isDev
     ? {
         dev: {

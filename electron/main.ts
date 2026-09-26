@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { cleanStaleTemp } from './engine/queue'
 import { registerIpc } from './ipc'
 import { logAppLifecycle } from './lifecycleLog'
 import { handleMediaProtocol, registerMediaScheme } from './mediaProtocol'
@@ -18,6 +19,7 @@ app.on('web-contents-created', (_event, contents) => {
 
 void app.whenReady().then(() => {
   handleMediaProtocol()
+  void cleanStaleTemp()
   registerIpc({ dev: !app.isPackaged })
   createMainWindow()
   app.on('activate', () => {

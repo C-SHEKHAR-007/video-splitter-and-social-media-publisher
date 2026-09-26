@@ -17,11 +17,13 @@ export function createMockPlatform(overrides: Partial<Platform> = {}): Platform 
     readText: unavailable,
     writeText: unavailable,
     listDir: async () => [],
+    existingOutputs: async () => [],
     submitExport: unavailable,
     cancelExport: unavailable,
-    getQueueState: async () => ({ batchId: null, jobs: [] }),
+    getQueueState: async () => ({ batchId: null, outputDir: null, running: false, jobs: [] }),
     onQueueEvent: () => () => {},
     openFolder: unavailable,
+    renderTestFrame: unavailable,
     ...overrides,
   }
 }

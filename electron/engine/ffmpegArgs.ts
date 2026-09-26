@@ -1,6 +1,7 @@
+import type { Quality } from '@shared/export'
 import type { ColorSpace, FpsFraction } from '@shared/media'
 
-export type Quality = 'fast' | 'balanced' | 'high'
+export type { Quality }
 
 export interface RenderJobInput {
   source: { path: string; fps: FpsFraction; height: number; colorSpace: ColorSpace; hasAudio: boolean }

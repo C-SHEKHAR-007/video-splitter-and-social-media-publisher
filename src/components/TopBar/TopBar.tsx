@@ -2,6 +2,7 @@ import { Download, FilePlus2, FolderOpen, LayoutTemplate, Redo2, Save, Undo2 } f
 import { platform } from '@/platform'
 import { redo, undo, useEditorHistory, useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
+import { ExportStatus } from '../Export/ExportStatus'
 import { Button } from '../ui/Button'
 
 export function TopBar() {
@@ -64,6 +65,7 @@ export function TopBar() {
         />
       </div>
       <div className="ml-auto flex items-center gap-3">
+        <ExportStatus />
         <span className="font-mono text-[11px] text-faint" title="Electron / Chromium / Node">
           {versions.electron
             ? `e${versions.electron} · c${versions.chrome.split('.')[0]} · n${versions.node}`
