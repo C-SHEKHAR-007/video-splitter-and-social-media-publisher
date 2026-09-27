@@ -88,8 +88,11 @@ describe.skipIf(!process.env['REEL_DOD'])('definition of done (15-minute video)'
 
       await page.getByTestId('auto-split-button').click()
       await page.getByTestId('auto-split-seconds').fill('90')
+      const splitStarted = Date.now()
       await page.getByTestId('auto-split-apply').click()
-      await expect.poll(() => project().then((p) => p.splits.length)).toBe(9)
+      // Auto-split waits for the audio analysis (started at import) to find pauses.
+      await expect.poll(() => project().then((p) => p.splits.length), { timeout: 180_000 }).toBe(9)
+      const autoSplitSeconds = (Date.now() - splitStarted) / 1000
 
       // Adjust two splits by dragging their markers.
       for (const [index, dx] of [
@@ -147,7 +150,7 @@ describe.skipIf(!process.env['REEL_DOD'])('definition of done (15-minute video)'
       }
       writeFileSync(
         join(tmpdir(), 'reel-dod-result.json'),
-        JSON.stringify({ seconds, realtime: 900 / seconds, splits }),
+        JSON.stringify({ seconds, realtime: 900 / seconds, splits, autoSplitSeconds }),
       )
     },
     30 * 60_000,
