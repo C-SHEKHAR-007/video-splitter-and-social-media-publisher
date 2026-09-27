@@ -1,8 +1,8 @@
 {
   "name": "reel-studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Local Reel Splitter \u2014 landscape video to 9:16 reel parts",
+  "description": "Split videos into parts, with a free canvas, video placement and overlays",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "node scripts/electron-vite.mjs dev",
@@ -84,8 +84,8 @@
       ],
       "category": "AudioVideo;Video;AudioVideoEditing",
       "icon": "build/icon.png",
-      "synopsis": "Split landscape videos into 9:16 Reel parts with overlays",
-      "description": "Local-only editor: place a landscape video on a 9:16 canvas, add text and images above and below it, split it into parts, and export each part as an MP4 with ffmpeg.",
+      "synopsis": "Split videos into parts, with a free canvas and overlays",
+      "description": "Local-only editor: choose any canvas size, place and size the video freely, add text, emoji and images anywhere, set split points, and export every part as an MP4 with ffmpeg.",
       "syncDesktopName": true
     },
     "fileAssociations": [
