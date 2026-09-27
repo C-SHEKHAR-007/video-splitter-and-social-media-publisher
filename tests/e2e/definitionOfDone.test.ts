@@ -8,7 +8,7 @@ import type { QueueState } from '@shared/export'
 import { fixture, frameRaw, mse, streams } from '../engine/helpers'
 import { importVideo, launchApp, stubOpenDialog, type AppHandle } from './app'
 
-// PLAN §1 definition of done, at full scale. Opt-in: REEL_DOD=1 npm run test:e2e -- definitionOfDone
+// PLAN §1 definition of done, at full scale. Opt-in: REEL_DOD=1 npx vitest run --project e2e tests/e2e/definitionOfDone.test.ts
 const LONG = fixture('long_15min_1080p2997.mp4')
 let h: AppHandle
 let page: Page

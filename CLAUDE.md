@@ -2,7 +2,7 @@
 
 Local-only Electron app whose core job is **splitting a video into parts**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
-The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working on a phase. `plan/base.md` is the original brief.
+The full spec is `docs/PLAN.md` (v2 plus revisions 3–4 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
 
 ## Commands
 - `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
@@ -19,7 +19,9 @@ The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working 
 - `electron/`: main process (Node) and preload. `electron/engine/` is framework-free Node (probe, ffmpeg args, runner, queue).
 - `src/`: renderer (React). It must not import from `electron/`.
 - `shared/`: types shared by main and renderer.
-- `tests/`: `unit/` (Node), `engine/` (real ffmpeg), `e2e/` (Playwright + Electron), later `browser/`.
+- `tests/`: `unit/` (Node), `engine/` (real ffmpeg), `e2e/` (Playwright + Electron), `packaged/`. One `vitest.config.ts` with named projects (`--project unit|engine|e2e|packaged`).
+- TypeScript: root `tsconfig.json` holds the shared options; `src/`, `electron/` and `tests/` each have their own `tsconfig.json`.
+- `docs/`: `PLAN.md` and the original brief `base.md`.
 - The E2E test hook (`window.__reel`, `src/dev/testHooks.ts`) exists only when main passes `--reel-dev` (unpackaged builds; `appInfo.dev`).
 - File access: the renderer reads/writes only dialog-picked files and `~/.reel-studio/{templates,autosave}` (`electron/fileAccess.ts`); reading a project authorises its source video.
 - Fonts: only bundled families (`src/render/fontCatalog.ts`); emoji is `Reel Emoji` (see `src/assets/fonts/README.md`). Never rely on system fonts.

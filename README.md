@@ -7,7 +7,7 @@ own size, 9:16, 16:9, 1:1, 4:5, or any custom size) and where and how big the vi
 add text, emoji, images or a logo anywhere, and every part is exported as an MP4 with the same design.
 Rendering uses the ffmpeg on your computer, and nothing is uploaded.
 
-- Spec and build log: [`plan/PLAN.md`](plan/PLAN.md) (§0 lists every design decision and the fixes)
+- Spec and build log: [`docs/PLAN.md`](docs/PLAN.md) (§0 lists every design decision and the fixes)
 - Rules for contributors and Claude: [`CLAUDE.md`](CLAUDE.md)
 
 ## Install (Ubuntu)
@@ -90,7 +90,7 @@ npm run fixtures       # generate test videos into tests/fixtures/
 npm run test:engine    # real ffmpeg: frame accuracy, colour, queue, NVENC (skipped without a GPU)
 npm run test:e2e       # builds, then drives the real app with Playwright
 npm run test:packaged  # packages, then smoke-tests the packaged app.asar
-REEL_DOD=1 npx vitest run --config vitest.e2e.config.ts tests/e2e/definitionOfDone.test.ts
+REEL_DOD=1 npx vitest run --project e2e tests/e2e/definitionOfDone.test.ts
                        # full definition of done: 15-min video, 10 parts (~10 min)
 npm run typecheck && npm run lint
 ```
@@ -111,6 +111,22 @@ apps, such as the VS Code snap. They inject GTK variables that crash Electron. T
 
 **"Reel Studio needs ffmpeg".** Run `sudo apt install ffmpeg` and press Retry, or point the app at
 ffmpeg and ffprobe binaries. The paths are saved in `~/.reel-studio/config.json`.
+
+## Project layout
+
+| Path            | What                                                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `src/`          | The app's UI (React renderer), including `index.html` and brand assets in `src/assets/`                                      |
+| `electron/`     | Main process and preload (Node): ffmpeg engine in `electron/engine/`                                                         |
+| `shared/`       | Types shared by `src/` and `electron/`                                                                                       |
+| `tests/`        | `unit/`, `engine/` (real ffmpeg), `e2e/` (Playwright + Electron), `packaged/`; fixtures are generated into `tests/fixtures/` |
+| `scripts/`      | Fixture generator and the Electron launcher                                                                                  |
+| `build/`        | Packaging resources (app icons)                                                                                              |
+| `docs/`         | `PLAN.md` (spec + build log) and `base.md` (the original brief)                                                              |
+| `out/`, `dist/` | Build output and packages (generated, not in git)                                                                            |
+
+Each code area has its own `tsconfig.json` extending the root one. One `vitest.config.ts` defines the four
+test suites.
 
 ## Where things live
 

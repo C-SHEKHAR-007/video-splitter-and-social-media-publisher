@@ -1,0 +1,19 @@
+{
+  // All suites: unit, engine (real ffmpeg), e2e and packaged (Playwright; some code runs in the page).
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["node", "vite/client"],
+    "baseUrl": ".",
+    "paths": { "@/*": ["../src/*"], "@shared/*": ["../shared/*"] }
+  },
+  "include": [
+    "./**/*.ts",
+    "../src/**/*.ts",
+    "../src/**/*.tsx",
+    "../shared/**/*.ts",
+    "../electron/**/*.ts",
+    "../scripts/*.d.mts"
+  ]
+}

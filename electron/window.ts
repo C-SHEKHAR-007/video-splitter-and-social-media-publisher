@@ -31,8 +31,9 @@ export function createMainWindow(): BrowserWindow {
   logWindowLifecycle(win)
   trackWindowState(win)
   win.once('ready-to-show', () => {
+    // maximize() also shows a hidden window, so it replaces show() rather than following it.
     if (saved?.maximized) win.maximize()
-    win.show()
+    else win.show()
   })
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']

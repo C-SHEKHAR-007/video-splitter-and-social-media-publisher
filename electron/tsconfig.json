@@ -1,0 +1,10 @@
+{
+  // Main process and preload (Node).
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client"],
+    "baseUrl": ".",
+    "paths": { "@shared/*": ["../shared/*"] }
+  },
+  "include": ["./**/*.ts", "../shared/**/*.ts"]
+}

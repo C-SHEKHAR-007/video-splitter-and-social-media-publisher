@@ -1,6 +1,6 @@
 # Reel Studio — Implementation Plan (v2)
 
-> The master spec for building Reel Studio, derived from `plan/base.md`. v2 fixes the issues found in
+> The master spec for building Reel Studio, derived from `docs/base.md`. v2 fixes the issues found in
 > the v1 review (§0). Build one phase at a time, and don't start a phase until the plan for it is settled.
 
 ---

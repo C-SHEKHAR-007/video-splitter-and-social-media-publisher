@@ -8,17 +8,17 @@
     "dev": "node scripts/electron-vite.mjs dev",
     "build": "electron-vite build",
     "preview": "node scripts/electron-vite.mjs preview",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:engine": "vitest run --config vitest.engine.config.ts",
-    "test:e2e": "node scripts/electron-vite.mjs build && vitest run --config vitest.e2e.config.ts",
-    "typecheck": "tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.e2e.json --noEmit",
+    "test": "vitest run --project unit",
+    "test:watch": "vitest --project unit",
+    "test:engine": "vitest run --project engine",
+    "test:e2e": "node scripts/electron-vite.mjs build && vitest run --project e2e",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src && tsc -p electron && tsc -p tests",
     "lint": "eslint .",
     "format": "prettier --write .",
     "fixtures": "bash scripts/make-fixtures.sh",
     "dist": "node scripts/electron-vite.mjs build && electron-builder --linux AppImage deb",
     "dist:dir": "node scripts/electron-vite.mjs build && electron-builder --linux dir",
-    "test:packaged": "npm run dist:dir && vitest run --config vitest.packaged.config.ts"
+    "test:packaged": "npm run dist:dir && vitest run --project packaged"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
@@ -101,5 +101,11 @@
       ]
     }
   },
-  "desktopName": "reel-studio.desktop"
+  "desktopName": "reel-studio.desktop",
+  "prettier": {
+    "semi": false,
+    "singleQuote": true,
+    "printWidth": 110,
+    "trailingComma": "all"
+  }
 }
