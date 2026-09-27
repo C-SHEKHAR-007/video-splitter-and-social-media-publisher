@@ -312,7 +312,7 @@ export function ExportDrawer() {
             data-testid="export-start"
             disabled={busy || errors.length > 0 || checks === null || jobs.length === 0}
             onClick={() => void runExport(jobs)}
-            className="ml-auto h-9 rounded-md bg-accent px-4 font-medium text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+            className="bg-brand-gradient ml-auto h-9 rounded-md px-4 font-medium text-white shadow-[0_2px_12px_rgba(39,110,253,0.35)] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {preparing ??
               (queue.running ? 'Exporting…' : `Export ${jobs.length} part${jobs.length === 1 ? '' : 's'}`)}
@@ -462,7 +462,7 @@ function Bar({ value, dim }: { value: number; dim?: boolean }) {
   return (
     <div className="h-1.5 overflow-hidden rounded bg-app">
       <div
-        className={`h-full transition-[width] ${dim ? 'bg-faint' : 'bg-accent'}`}
+        className={`h-full transition-[width] ${dim ? 'bg-faint' : 'bg-brand-gradient'}`}
         style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }}
       />
     </div>

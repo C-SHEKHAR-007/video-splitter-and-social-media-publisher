@@ -1,15 +1,25 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-app: #0f1014;
-  --color-panel: #16181d;
-  --color-raised: #1d2027;
-  --color-line: #2a2e37;
-  --color-fg: #e6e8ee;
-  --color-muted: #8b90a0;
-  --color-faint: #5c6170;
-  --color-accent: #ff2d6f;
-  --color-accent-soft: #ff2d6f26;
+  /* Surfaces: a blue-tinted near-black that sits with the logo's #000412. */
+  --color-app: #0a0d16;
+  --color-panel: #10141f;
+  --color-raised: #171c2a;
+  --color-line: #242b3c;
+  --color-fg: #e6e9f2;
+  --color-muted: #8d94a8;
+  --color-faint: #5c6479;
+  /* Brand (sampled from src/assets/logo.png). */
+  --color-brand-purple: #be4efc;
+  --color-brand-violet: #6a54fb;
+  --color-brand-blue: #276efd;
+  --color-brand-azure: #1391fd;
+  --color-brand-cyan: #01d9fe;
+  --color-brand-teal: #02f3dc;
+  --color-brand-ink: #000412;
+  --color-accent: #276efd;
+  --color-accent-soft: #276efd2e;
+  --color-video: #02f3dc;
   --color-warn: #f5a524;
   --font-sans: system-ui, 'Segoe UI', Ubuntu, 'Noto Sans', sans-serif;
   --font-mono: ui-monospace, 'JetBrains Mono', 'Ubuntu Mono', monospace;
@@ -34,4 +44,14 @@ body {
 input,
 textarea {
   user-select: text;
+}
+
+/* The brand gradient, for primary actions. */
+.bg-brand-gradient {
+  background-image: linear-gradient(
+    100deg,
+    var(--color-brand-purple),
+    var(--color-brand-blue) 55%,
+    var(--color-brand-azure)
+  );
 }

@@ -107,9 +107,9 @@ function VideoRow() {
       data-testid="video-row"
       data-selected={selected}
       onClick={() => select({ kind: 'video' })}
-      className={`-mx-1 mt-0.5 flex h-8 w-[calc(100%+0.5rem)] items-center gap-1.5 rounded-md px-1.5 text-left ${selected ? 'bg-sky-400/15 text-fg' : 'hover:bg-raised'}`}
+      className={`-mx-1 mt-0.5 flex h-8 w-[calc(100%+0.5rem)] items-center gap-1.5 rounded-md px-1.5 text-left ${selected ? 'bg-video/15 text-fg' : 'hover:bg-raised'}`}
     >
-      <Film size={14} className="text-sky-400" />
+      <Film size={14} className="text-video" />
       <span className="flex-1">Video</span>
       <span className="font-mono text-[11px] text-faint">
         {vf.width}×{vf.height}

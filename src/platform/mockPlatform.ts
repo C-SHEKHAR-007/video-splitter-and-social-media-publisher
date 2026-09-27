@@ -7,7 +7,12 @@ function unavailable(): Promise<never> {
 /** Used in tests and when the renderer is opened in a plain browser. */
 export function createMockPlatform(overrides: Partial<Platform> = {}): Platform {
   return {
-    appInfo: { platform: 'browser', versions: { electron: '', chrome: '', node: '' }, dev: false },
+    appInfo: {
+      version: '',
+      platform: 'browser',
+      versions: { electron: '', chrome: '', node: '' },
+      dev: false,
+    },
     openFile: unavailable,
     saveFile: unavailable,
     pickFolder: unavailable,

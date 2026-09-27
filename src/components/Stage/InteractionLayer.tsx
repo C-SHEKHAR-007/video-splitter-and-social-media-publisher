@@ -208,7 +208,7 @@ export function InteractionLayer({ layout, scale }: { layout: Layout | null; sca
           rotation={0}
           line={line}
           handleSize={handleSize}
-          color="#38bdf8"
+          color="var(--color-video)"
           handles={CORNERS}
           onMove={startVideoMove}
           onResize={startVideoResize}

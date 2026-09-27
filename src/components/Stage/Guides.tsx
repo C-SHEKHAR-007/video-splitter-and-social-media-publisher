@@ -18,7 +18,7 @@ export function ZoneGuides({
       {[video.y, video.y + video.height].map((y) => (
         <div
           key={y}
-          className="absolute left-0 border-t border-dashed border-sky-400/60"
+          className="absolute left-0 border-t border-dashed border-video/60"
           style={{ top: y, width, borderTopWidth: w }}
         />
       ))}

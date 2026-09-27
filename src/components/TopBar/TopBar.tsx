@@ -16,6 +16,8 @@ import { redo, undo, useEditorHistory, useEditorStore } from '@/store/editorStor
 import { useUiStore } from '@/store/uiStore'
 import { ExportStatus } from '../Export/ExportStatus'
 import { TemplatePicker } from '../Templates/TemplatePicker'
+import { AboutDialog } from '../Brand/About'
+import { BrandIcon } from '../Brand/Logo'
 import { Button } from '../ui/Button'
 
 export function TopBar() {
@@ -30,6 +32,7 @@ export function TopBar() {
   const templatesOpen = useUiStore((s) => s.templatesOpen)
   const setTemplatesOpen = useUiStore((s) => s.setTemplatesOpen)
   const { versions } = platform.appInfo
+  const [aboutOpen, setAboutOpen] = useState(false)
 
   useEffect(() => {
     document.title = `${dirty ? '• ' : ''}${name} — Reel Studio`
@@ -37,10 +40,16 @@ export function TopBar() {
 
   return (
     <header className="flex items-center gap-3 border-b border-line bg-panel px-3">
-      <div className="flex items-center gap-2 pr-2">
-        <div className="h-5 w-3 rounded-sm bg-accent" aria-hidden />
+      <button
+        type="button"
+        data-testid="brand"
+        title="About Reel Studio"
+        className="flex items-center gap-2 rounded-md pr-2 hover:opacity-90"
+        onClick={() => setAboutOpen(true)}
+      >
+        <BrandIcon size={24} />
         <span className="font-semibold tracking-tight">Reel Studio</span>
-      </div>
+      </button>
       <div className="flex items-center" title={filePath ?? 'Not saved yet'}>
         <input
           aria-label="Project name"
@@ -117,6 +126,7 @@ export function TopBar() {
         </Button>
       </div>
       {templatesOpen && <TemplatePicker onClose={() => setTemplatesOpen(false)} />}
+      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
     </header>
   )
 }

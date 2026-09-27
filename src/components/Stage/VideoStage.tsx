@@ -7,6 +7,7 @@ import { InteractionLayer } from './InteractionLayer'
 import { BackgroundCanvas, OverlayCanvas } from './RenderCanvases'
 import { SafeAreaOverlay } from './SafeAreaOverlay'
 import { VideoPreview } from './VideoPreview'
+import { Welcome } from '../Brand/Welcome'
 
 /**
  * The preview at the project's canvas size, CSS-scaled to fit (PLAN §4).
@@ -25,6 +26,11 @@ export function VideoStage() {
       ref={containerRef}
       className="relative flex min-h-0 items-center justify-center overflow-hidden bg-app"
     >
+      {!project.source && (
+        <div className="absolute inset-0 z-10 bg-app">
+          <Welcome />
+        </div>
+      )}
       {scale > 0 && (
         <div
           className="relative shadow-[0_0_0_1px_var(--color-line),0_20px_60px_rgba(0,0,0,0.5)]"

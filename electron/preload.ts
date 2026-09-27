@@ -9,6 +9,7 @@ const isDev = process.argv.includes('--reel-dev')
 
 const api: Platform = {
   appInfo: {
+    version: process.argv.find((a) => a.startsWith('--reel-version='))?.split('=')[1] ?? '',
     platform: process.platform,
     versions: {
       electron: process.versions.electron ?? '',

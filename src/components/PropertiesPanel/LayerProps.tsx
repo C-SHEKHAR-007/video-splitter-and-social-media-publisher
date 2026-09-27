@@ -303,7 +303,7 @@ function TextProps({ layer, set }: { layer: TextLayer; set: (p: Partial<TextLaye
             label="On"
             testId="box-toggle"
             checked={Boolean(layer.box)}
-            onChange={(on) => set({ box: on ? { color: '#FF2D6F', padding: 24, radius: 24 } : undefined })}
+            onChange={(on) => set({ box: on ? { color: '#276EFD', padding: 24, radius: 24 } : undefined })}
           />
         }
       >

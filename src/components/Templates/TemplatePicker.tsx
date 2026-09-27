@@ -211,7 +211,7 @@ export function TemplatePicker({ onClose }: { onClose: () => void }) {
             data-testid="template-save"
             disabled={!name.trim() || project.layers.length === 0}
             onClick={() => void save()}
-            className="h-8 rounded-md bg-accent px-3 font-medium text-white disabled:opacity-40"
+            className="bg-brand-gradient h-8 rounded-md px-3 font-medium text-white disabled:opacity-40"
           >
             Save template
           </button>

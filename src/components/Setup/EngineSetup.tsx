@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react'
 import type { EngineStatus, ToolStatus } from '@shared/engine'
 import { platform } from '@/platform'
+import { BrandIcon } from '../Brand/Logo'
 
 /**
  * Blocks the editor until ffmpeg and ffprobe work (PLAN §12 Phase 8): explains how to install them,
@@ -56,7 +57,7 @@ export function EngineGate({ children }: { children: ReactNode }) {
     <div className="flex h-full items-center justify-center p-8" data-testid="engine-setup">
       <div className="w-[560px] rounded-lg border border-line bg-panel p-6 shadow-2xl">
         <div className="mb-4 flex items-center gap-2">
-          <div className="h-5 w-3 rounded-sm bg-accent" aria-hidden />
+          <BrandIcon size={40} />
           <h1 className="text-[17px] font-semibold">Reel Studio needs ffmpeg</h1>
         </div>
         <p className="mb-4 text-muted">
@@ -73,7 +74,7 @@ export function EngineGate({ children }: { children: ReactNode }) {
           <button
             type="button"
             data-testid="engine-retry"
-            className="h-8 rounded-md bg-accent px-4 font-medium text-white"
+            className="bg-brand-gradient h-8 rounded-md px-4 font-medium text-white"
             onClick={() => void check()}
           >
             {checking ? 'Checking…' : 'Retry'}

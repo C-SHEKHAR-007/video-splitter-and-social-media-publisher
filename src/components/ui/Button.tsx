@@ -4,7 +4,7 @@ type Variant = 'default' | 'primary' | 'ghost'
 
 const variants: Record<Variant, string> = {
   default: 'bg-raised border border-line hover:border-faint',
-  primary: 'bg-accent text-white hover:brightness-110',
+  primary: 'bg-brand-gradient text-white shadow-[0_2px_12px_rgba(39,110,253,0.35)] hover:brightness-110',
   ghost: 'hover:bg-raised',
 }
 

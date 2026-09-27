@@ -14,6 +14,8 @@ export interface DirEntry {
 }
 
 export interface AppInfo {
+  /** Reel Studio's own version (package.json). */
+  version: string
   platform: string
   versions: { electron: string; chrome: string; node: string }
   /** Unpackaged build: E2E test hooks are installed. */

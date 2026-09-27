@@ -1,5 +1,7 @@
 # Reel Studio
 
+![Reel Studio — create reels, split, export](src/assets/thumbnail.png)
+
 A local-only desktop app for **splitting a video into parts**. You decide the output frame (the video's
 own size, 9:16, 16:9, 1:1, 4:5, or any custom size) and where and how big the video sits in it. You can
 add text, emoji, images or a logo anywhere, and every part is exported as an MP4 with the same design.

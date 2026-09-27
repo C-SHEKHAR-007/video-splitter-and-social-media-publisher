@@ -22,7 +22,8 @@ import { tickLabel, tickStep } from './ticks'
 import { splitAtPlayhead } from './timelineActions'
 
 const PAD = 12 // px each side of the track
-const PART_COLORS = ['#ff2d6f', '#7c5cff', '#18b3a4', '#f59e0b', '#3b82f6', '#e11d48']
+// Brand colours first, then contrasting ones so neighbouring parts never match.
+const PART_COLORS = ['#be4efc', '#276efd', '#02c9b6', '#f59e0b', '#1391fd', '#ec63f8']
 
 export function Timeline() {
   const source = useEditorStore((s) => s.project.source)
@@ -298,11 +299,11 @@ function Track() {
           })}
           {/* Playhead */}
           <div
-            className="pointer-events-none absolute top-0 h-full w-0.5 -translate-x-1/2 bg-accent"
+            className="pointer-events-none absolute top-0 h-full w-0.5 -translate-x-1/2 bg-brand-cyan"
             style={{ left: frameX(currentFrame) }}
             data-testid="playhead"
           >
-            <div className="absolute -left-1 top-0 h-0 w-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-accent" />
+            <div className="absolute -left-1 top-0 h-0 w-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-brand-cyan" />
           </div>
         </div>
       </div>

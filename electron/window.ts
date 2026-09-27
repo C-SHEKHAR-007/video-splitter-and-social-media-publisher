@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow } from 'electron'
+import icon from '../build/icons/256x256.png?asset'
 import { logWindowLifecycle } from './lifecycleLog'
 import { loadWindowState, trackWindowState } from './windowState'
 
@@ -14,6 +15,7 @@ export function createMainWindow(): BrowserWindow {
     show: false,
     backgroundColor: '#0f1014',
     title: 'Reel Studio',
+    icon,
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -22,7 +24,7 @@ export function createMainWindow(): BrowserWindow {
       nodeIntegration: false,
       webSecurity: true,
       // Unpackaged builds get --reel-dev, which enables the E2E test hooks.
-      additionalArguments: app.isPackaged ? [] : ['--reel-dev'],
+      additionalArguments: [`--reel-version=${app.getVersion()}`, ...(app.isPackaged ? [] : ['--reel-dev'])],
     },
   })
 

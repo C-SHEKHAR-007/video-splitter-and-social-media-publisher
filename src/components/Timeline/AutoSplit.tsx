@@ -78,7 +78,7 @@ export function AutoSplitButton() {
             <button
               type="button"
               data-testid="auto-split-apply"
-              className="h-7 rounded bg-accent px-3 text-white"
+              className="bg-brand-gradient h-7 rounded px-3 text-white"
               onClick={() => choose(Number(custom))}
             >
               Apply
