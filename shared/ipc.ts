@@ -11,6 +11,7 @@ export const IPC = {
   exportEvent: 'export:event',
   testFrame: 'export:test-frame',
   encoders: 'export:encoders',
+  encoderSpeeds: 'export:encoder-speeds',
   outputInfo: 'export:output-info',
   openFolder: 'shell:open-folder',
   saveFile: 'dialog:save-file',

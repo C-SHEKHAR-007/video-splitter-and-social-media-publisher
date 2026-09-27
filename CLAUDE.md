@@ -28,6 +28,8 @@ The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working 
 - Implement only the phase requested; do not start future phases.
 - UI code touches files, dialogs, and ffmpeg ONLY through the `Platform` interface (`src/platform/`).
 - All geometry is in **canvas pixels** (`project.canvas.width/height`, any even size). Never assume 1080×1920. `computeLayout()` is the only place output-size rects are computed.
+- Preview vs export: the preview may stream a **preview copy** (`src/store/previewStore.ts`, `electron/engine/proxy.ts`) for HEVC/HDR/etc.; export always reads the original. Keep them frame-aligned.
+- Fast split (`export.mode === 'copy'`) stream-copies; every cut must be on a keyframe verified by `analyseKeyframes()`. Main re-validates; never loosen that.
 - The video is `project.videoFrame` (a rect in canvas px, source aspect ratio, may extend past the canvas). Nothing forces it to the centre; don't reintroduce fixed zones.
 - `overlayRenderer` is the only code that draws layers; preview and export both use it.
 - Splits are integer frame numbers. Never store split times as float seconds.

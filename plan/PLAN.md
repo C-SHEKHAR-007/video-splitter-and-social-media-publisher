@@ -89,6 +89,31 @@ split video… do not restrict a same frame or size"*. So:
     1:1 canvas (export shows the centre crop);
   - every earlier E2E test still passes on a 9:16 canvas.
 
+
+### Revision 4: real footage, fast split, smarter cuts
+- **Preview copies:** HEVC, ProRes and other formats Chromium can't play (measured: HEVC 8- and 10-bit give
+  media error 4), plus HDR, get an automatic 540p H.264 copy used only for the preview.
+  - Frames and timestamps are preserved (`-fps_mode passthrough`), so frame n is frame n (verified by E2E).
+  - Copies are cached in `~/.reel-studio/proxies/`. Export always reads the original.
+- **HDR:** HLG and PQ (BT.2020) are tone-mapped to BT.709 with zscale and mobius (knee 0.5). Measured on
+  SMPTE bars: SDR-range colours come out exact (190 → 190); hable was 35% too dark.
+- **Fast split:** stream copy, no re-encoding, cuts only on keyframes.
+  - Keyframes come from packet flags, without decoding.
+  - Exactness is verified per file by copying one GOP and counting its decoded frames. Open-GOP HEVC
+    (x265's default) drops frames at cuts, so it's refused.
+  - Only offered when nothing changes the picture. Measured: 4 frame-exact parts of a 30 s 1080p file in
+    about 1 s; the H.264 bitstream is untouched.
+- **Quiet-point cuts:** audio loudness is measured 50 times a second and cached. Auto-split moves each cut
+  to the quietest moment within ±N s, but only for a real pause (at least 6 dB quieter), so steady music
+  doesn't pull cuts around. The timeline shows the waveform and a filmstrip.
+- **Long jobs:** system sleep is blocked while exporting or making a preview copy, and a desktop
+  notification appears when an export ends.
+- **Usability:** drag and drop for videos, projects and images; a `?` shortcuts overlay; retrying failed
+  or cancelled parts; measured encoder speeds and an export-time estimate in the drawer (this machine:
+  x264 2.85× realtime, NVENC 7.5×).
+- **Fix:** selection handles are drawn in an unclipped layer. They used to be half-hidden (and hard to
+  grab) whenever the video filled the canvas.
+
 ## 1. Goal
 
 Import one landscape video, then:

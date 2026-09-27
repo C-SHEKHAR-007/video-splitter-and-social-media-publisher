@@ -65,6 +65,8 @@ export interface Platform {
   addRecentProject(path: string): Promise<void>
   /** Encoders that passed a real test encode on this machine (libx264 first). */
   encoders(): Promise<Encoder[]>
+  /** Measured speed (× realtime) at 1080×1920 Balanced, per working encoder; measured once per session. */
+  encoderSpeeds(): Promise<Partial<Record<Encoder, number>>>
   outputInfo(dir: string): Promise<{ exists: boolean; writable: boolean; freeBytes: number | null }>
   /** File names in `outputDir` that already exist. */
   existingOutputs(outputDir: string, fileNames: string[]): Promise<string[]>

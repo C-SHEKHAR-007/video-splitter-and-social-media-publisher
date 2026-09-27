@@ -60,8 +60,11 @@ export function ExportDrawer() {
   )
   const fileNames = new Map(planJobs(project).map((j) => [j.part.index, j.fileName]))
 
+  const [speeds, setSpeeds] = useState<Partial<Record<Encoder, number>>>({})
   useEffect(() => {
-    if (open) void platform.encoders().then(setEncoders)
+    if (!open) return
+    void platform.encoders().then(setEncoders)
+    void platform.encoderSpeeds().then(setSpeeds)
   }, [open])
 
   // Re-run pre-flight when anything relevant changes.
@@ -250,7 +253,10 @@ export function ExportDrawer() {
                     label="Encoder"
                     testId="encoder-select"
                     value={encoders.includes(settings.encoder) ? settings.encoder : 'libx264'}
-                    options={encoders.map((e) => ({ value: e, label: ENCODER_LABEL[e] }))}
+                    options={encoders.map((e) => ({
+                      value: e,
+                      label: speeds[e] ? `${ENCODER_LABEL[e]} · ${speeds[e]}× realtime` : ENCODER_LABEL[e],
+                    }))}
                     onChange={(encoder) => set({ encoder })}
                   />
                 </Field>
@@ -356,7 +362,11 @@ export function ExportDrawer() {
                   fast && source
                     ? (source.sizeBytes * seconds) / source.duration
                     : estimateBytes(settings, seconds, project.canvas),
-                )}${fast ? ' · no re-encoding' : ''}`
+                )}${fast ? ' · no re-encoding' : ''}${
+                  !fast && speeds[settings.encoder]
+                    ? ` · about ${formatDuration(seconds / ((speeds[settings.encoder]! * (1080 * 1920)) / Math.max(1, out.width * out.height)))}`
+                    : ''
+                }`
               : ''}
           </span>
           <button

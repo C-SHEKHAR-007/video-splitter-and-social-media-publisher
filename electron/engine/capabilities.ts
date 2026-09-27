@@ -46,6 +46,48 @@ export function availableEncoders(): Promise<Encoder[]> {
   return cached
 }
 
+const BENCH_ARGS: Record<Encoder, string[]> = {
+  libx264: ['-c:v', 'libx264', '-preset', 'medium', '-crf', '20'],
+  h264_nvenc: ['-c:v', 'h264_nvenc', '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', '22', '-b:v', '0'],
+  h264_vaapi: [],
+}
+
+let speeds: Promise<Partial<Record<Encoder, number>>> | null = null
+
+/** Measured encode speed (× realtime) at 1080×1920, Balanced quality, for each working encoder. Once per session. */
+export function encoderSpeeds(): Promise<Partial<Record<Encoder, number>>> {
+  speeds ??= (async () => {
+    const out: Partial<Record<Encoder, number>> = {}
+    for (const encoder of await availableEncoders()) {
+      const seconds = 3
+      const started = performance.now()
+      const ok = await new Promise<boolean>((resolve) => {
+        const args = [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          `testsrc2=s=1080x1920:r=30:d=${seconds}`,
+          ...BENCH_ARGS[encoder],
+          '-pix_fmt',
+          'yuv420p',
+          '-f',
+          'null',
+          '-',
+        ]
+        const child = spawn(binaryPath('ffmpeg'), args, { stdio: 'ignore' })
+        child.on('error', () => resolve(false))
+        child.on('close', (code) => resolve(code === 0))
+      })
+      if (ok) out[encoder] = Math.round((seconds / ((performance.now() - started) / 1000)) * 10) / 10
+    }
+    return out
+  })()
+  return speeds
+}
+
 export interface OutputInfo {
   exists: boolean
   writable: boolean

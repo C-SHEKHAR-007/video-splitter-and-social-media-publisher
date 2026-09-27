@@ -162,9 +162,15 @@ describe('Phase 6: export manager drawer', () => {
   })
 
   it('offers NVENC when this machine can use it, and exports with it', async () => {
+    // Labels include the speed measured on this machine once the quick benchmark finishes.
+    await expect
+      .poll(() => page.getByTestId('encoder-select').locator('option').first().textContent(), {
+        timeout: 30_000,
+      })
+      .toMatch(/^x264 \(CPU\) · [\d.]+× realtime$/)
     const options = await page.getByTestId('encoder-select').locator('option').allTextContents()
-    expect(options[0]).toBe('x264 (CPU)')
-    if (!options.includes('NVIDIA NVENC (GPU)')) return
+    expect(await page.getByTestId('export-estimate').textContent()).toMatch(/ · about \d/)
+    if (!options.some((o) => o.startsWith('NVIDIA NVENC (GPU)'))) return
     await page.getByTestId('encoder-select').selectOption('h264_nvenc')
     await page.getByRole('button', { name: 'Balanced' }).click()
     await page.getByTestId('filename-pattern').fill('{name}_nvenc{n}')

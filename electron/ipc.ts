@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { IPC } from '@shared/ipc'
 import { appDir } from './engine/appDirs'
-import { availableEncoders, outputInfo } from './engine/capabilities'
+import { availableEncoders, encoderSpeeds, outputInfo } from './engine/capabilities'
 import { analyseAudio } from './engine/audioAnalysis'
 import { analyseKeyframes } from './engine/fastSplit'
 import { probe } from './engine/probe'
@@ -279,6 +279,8 @@ export function registerIpc(): void {
   handle(IPC.exportState, async () => exportQueue.getState())
 
   handle(IPC.encoders, async () => availableEncoders())
+
+  handle(IPC.encoderSpeeds, async () => encoderSpeeds())
 
   handle(IPC.outputInfo, async (_event, raw) => outputInfo(folderSchema.parse(raw)))
 

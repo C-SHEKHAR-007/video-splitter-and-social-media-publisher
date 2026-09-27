@@ -81,6 +81,7 @@ const api: Platform = {
   recentProjects: () => ipcRenderer.invoke(IPC.recentList) as Promise<string[]>,
   addRecentProject: (path) => ipcRenderer.invoke(IPC.recentAdd, path) as Promise<void>,
   encoders: () => ipcRenderer.invoke(IPC.encoders) as Promise<Encoder[]>,
+  encoderSpeeds: () => ipcRenderer.invoke(IPC.encoderSpeeds) as Promise<Partial<Record<Encoder, number>>>,
   outputInfo: (dir) =>
     ipcRenderer.invoke(IPC.outputInfo, dir) as Promise<{
       exists: boolean

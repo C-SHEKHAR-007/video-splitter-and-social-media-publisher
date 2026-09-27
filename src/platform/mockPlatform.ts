@@ -39,6 +39,7 @@ export function createMockPlatform(overrides: Partial<Platform> = {}): Platform 
     recentProjects: async () => [],
     addRecentProject: async () => {},
     encoders: async () => ['libx264'],
+    encoderSpeeds: async () => ({}),
     outputInfo: async () => ({ exists: true, writable: true, freeBytes: null }),
     existingOutputs: async () => [],
     submitExport: unavailable,

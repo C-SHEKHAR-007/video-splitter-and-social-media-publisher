@@ -24,7 +24,9 @@ The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set
 
 ## Workflow
 
-1. **Import video**: the source is streamed from disk, never copied. The canvas starts at the video's own
+1. **Import video** (or drop it on the window): the source is streamed from disk, never copied.
+   Phone videos in HEVC, other formats the preview can't play, and HDR get a light **preview copy**
+   automatically (once, cached). Exports always use the original, and HDR is converted to standard colour. The canvas starts at the video's own
    size, so you can go straight to splitting.
 2. **Canvas and video (optional)**:
    - Pick a canvas preset or type a custom size.
@@ -36,6 +38,9 @@ The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set
    - Text supports `{part}` `{total}` `{name}` `{start}` `{end}`, and `{part:02}` zero-pads.
    - Turn on the **safe area** guide if you're making Reels.
 4. **Split**:
+   - **Auto-split** moves each cut to the quietest moment nearby (±N s) so parts don't start mid-sentence.
+     It only moves for a real pause, so steady music is left alone. The timeline shows the audio
+     waveform and a filmstrip.
    - Press **S** at the playhead, drag markers, or use **Auto-split** (every N seconds).
    - Parts snap to exact frames. Exclude a part with its eye icon; numbering skips excluded parts.
 5. **Check**: **Test frame** renders the current frame through the real export pipeline and compares it
@@ -43,7 +48,11 @@ The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set
 6. **Export** (Ctrl+E):
    - Choose the parts, size (100 / 75 / 66.7 / 50 % of the canvas), frame rate, quality, and encoder. NVENC is offered if your GPU passes a test encode.
    - Set the file names and folder. Pre-flight warns about text that doesn't fit, layers in the safe area, and disk space.
-   - Export runs in the background, one part at a time, with progress and cancel.
+   - **Fast split:** when nothing changes the picture (Original canvas, no layers), parts are copied
+     without re-encoding. That takes seconds instead of minutes, at original quality, with cuts snapped
+     to keyframes. The drawer says why when it isn't possible (e.g. open-GOP HEVC).
+   - Export runs in the background, one part at a time, with progress, cancel and **retry failed
+     parts**. The computer won't sleep during it, and a notification appears when it's done.
 7. **Save** (Ctrl+S): work is also autosaved, and restored if the app closes unexpectedly.
 
 ### Shortcuts
