@@ -50,6 +50,7 @@ export const exportBatchSchema = z
     videoRect: rect,
     quality: z.enum(['fast', 'balanced', 'high']),
     encoder: z.enum(['libx264', 'h264_vaapi', 'h264_nvenc']),
+    mode: z.enum(['reencode', 'copy']),
     includeAudio: z.boolean(),
     audioFades: z.boolean(),
     overwrite: z.boolean(),
@@ -67,11 +68,15 @@ export const exportBatchSchema = z
       )
       .min(1)
       .max(1000),
-    pngs: z.array(png).min(1).max(1000),
+    pngs: z.array(png).max(1000),
     snapshot: z.unknown(),
   })
   .refine((b) => outputSize.safeParse(b.output).success, 'Unsupported output size')
-  .refine((b) => b.jobs.every((j) => j.pngIndex < b.pngs.length && j.endFrame > j.startFrame), 'Invalid job')
+  .refine(
+    (b) =>
+      b.jobs.every((j) => (b.mode === 'copy' || j.pngIndex < b.pngs.length) && j.endFrame > j.startFrame),
+    'Invalid job',
+  )
   .refine(
     (b) => new Set(b.jobs.map((j) => j.fileName)).size === b.jobs.length,
     'Two parts would get the same file name',

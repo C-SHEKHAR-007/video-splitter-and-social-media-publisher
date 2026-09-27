@@ -4,6 +4,17 @@ import type { FpsFraction } from './media'
 export type Quality = 'fast' | 'balanced' | 'high'
 export type Encoder = 'libx264' | 'h264_vaapi' | 'h264_nvenc'
 
+/** How parts are made: re-encoded with the design, or copied straight from the source (fast split). */
+export type ExportMode = 'reencode' | 'copy'
+
+export interface KeyframeInfo {
+  /** Frame numbers of the source's keyframes (fast split can only cut here). */
+  keyframes: number[]
+  /** Stream copy verified to keep every frame for this file. */
+  copyable: boolean
+  reason: string | null
+}
+
 export interface ExportJobSpec {
   id: string
   partIndex: number
@@ -26,6 +37,8 @@ export interface ExportBatch {
   videoRect: { x: number; y: number; width: number; height: number }
   quality: Quality
   encoder: Encoder
+  /** "copy": stream copy, no design, cuts on keyframes. */
+  mode: ExportMode
   includeAudio: boolean
   audioFades: boolean
   /** Replace files that already exist. */

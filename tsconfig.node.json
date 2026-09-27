@@ -30,7 +30,8 @@
     "src/services/preflightChecks.ts",
     "src/services/project/projectFile.ts",
     "src/services/templates/templateData.ts",
-    "src/services/templates/builtins.ts"
+    "src/services/templates/builtins.ts",
+    "src/services/fastSplitRules.ts"
   ],
-  "exclude": ["src/store/exportStore.ts", "src/store/previewStore.ts"]
+  "exclude": ["src/store/exportStore.ts", "src/store/previewStore.ts", "src/store/keyframeStore.ts"]
 }

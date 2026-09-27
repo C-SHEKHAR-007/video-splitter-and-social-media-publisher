@@ -32,6 +32,7 @@ function batch(jobs: [number, number, string][], patch: Partial<ExportBatch> = {
     videoRect: { x: 0, y: 656, width: 1080, height: 608 },
     quality: 'fast',
     encoder: 'libx264',
+    mode: 'reencode',
     includeAudio: true,
     audioFades: true,
     overwrite: false,

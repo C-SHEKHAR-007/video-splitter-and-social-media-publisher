@@ -110,6 +110,7 @@ const sourceSchema = z.object({
 })
 
 const exportSettingsSchema = z.object({
+  mode: z.enum(['reencode', 'copy']).default('reencode'),
   outputScale: z.number().gt(0).max(1),
   fps: z.union([z.literal('source'), z.literal(30), z.literal(60)]),
   quality: z.enum(['fast', 'balanced', 'high']),

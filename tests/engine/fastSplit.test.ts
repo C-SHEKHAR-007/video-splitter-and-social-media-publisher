@@ -1,0 +1,185 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type { ExportBatch, QueueState } from '@shared/export'
+import {
+  analyseKeyframes,
+  buildCopyArgs,
+  nearestKeyframe,
+  parseKeyframes,
+} from '../../electron/engine/fastSplit'
+import { probe } from '../../electron/engine/probe'
+import { ExportQueue } from '../../electron/engine/queue'
+import { ensureFixtures, fixture, frameRaw, mse, streams } from './helpers'
+
+const SRC = fixture('burned_1080p2997.mp4')
+let home: string
+let out: string
+
+beforeAll(() => {
+  ensureFixtures()
+  home = mkdtempSync(join(tmpdir(), 'reel-fast-home-'))
+  out = mkdtempSync(join(tmpdir(), 'reel-fast-out-'))
+  process.env['REEL_HOME'] = home
+})
+afterAll(() => {
+  rmSync(home, { recursive: true, force: true })
+  rmSync(out, { recursive: true, force: true })
+})
+
+function whenDone(queue: ExportQueue): Promise<QueueState> {
+  return new Promise((resolve) => {
+    const off = queue.onChange((state, done) => {
+      if (done) {
+        off()
+        resolve(state)
+      }
+    })
+  })
+}
+
+function batch(parts: [number, number][], patch: Partial<ExportBatch> = {}): ExportBatch {
+  return {
+    sourcePath: SRC,
+    outputDir: out,
+    output: { width: 1920, height: 1080, fps: null },
+    videoRect: { x: 0, y: 0, width: 1920, height: 1080 },
+    quality: 'balanced',
+    encoder: 'libx264',
+    mode: 'copy',
+    includeAudio: true,
+    audioFades: false,
+    overwrite: true,
+    jobs: parts.map(([startFrame, endFrame], i) => ({
+      id: `j${i}`,
+      partIndex: i,
+      label: `Part ${i + 1}`,
+      startFrame,
+      endFrame,
+      fileName: `fast_${i + 1}.mp4`,
+      pngIndex: 0,
+    })),
+    pngs: [],
+    snapshot: {},
+    ...patch,
+  }
+}
+
+function match(file: string, outIndex: number, candidates: number[]): number {
+  const a = frameRaw(file, outIndex, { scale: [192, 108], gray: true })
+  return candidates
+    .map((c) => ({ c, err: mse(a, frameRaw(SRC, c, { scale: [192, 108], gray: true })) }))
+    .sort((x, y) => x.err - y.err)[0]!.c
+}
+
+describe('keyframes', () => {
+  it('parses packet flags into frame numbers relative to the first frame', () => {
+    const csv = '0.033367,K__\n0.066733,___\n8.375033,K__\nN/A,___\n16.716700,K_\n'
+    expect(parseKeyframes(csv, { num: 30000, den: 1001 })).toEqual([0, 250, 500])
+  })
+
+  it('finds the nearest keyframe', () => {
+    expect(nearestKeyframe(260, [0, 250, 500])).toBe(250)
+    expect(nearestKeyframe(375, [0, 250, 500])).toBe(250) // a tie goes to the earlier keyframe
+    expect(nearestKeyframe(376, [0, 250, 500])).toBe(500)
+    expect(nearestKeyframe(380, [0, 250, 500])).toBe(500)
+  })
+
+  it('lists H.264 keyframes and verifies stream copy keeps every frame', async () => {
+    const kf = await analyseKeyframes(SRC, await probe(SRC))
+    expect(kf).toEqual({ keyframes: [0, 250, 500, 750], copyable: true, reason: null })
+  })
+
+  it('refuses open-GOP HEVC, which would drop frames at the cuts', async () => {
+    const path = fixture('hevc_open_gop.mp4')
+    const kf = await analyseKeyframes(path, await probe(path))
+    expect(kf.copyable).toBe(false)
+    expect(kf.reason).toMatch(/drop frames/)
+    expect(kf.keyframes.slice(0, 3)).toEqual([0, 60, 120])
+  })
+
+  it('caches the analysis', async () => {
+    const started = Date.now()
+    await analyseKeyframes(SRC, await probe(SRC))
+    expect(Date.now() - started).toBeLessThan(300)
+  })
+})
+
+describe('fast split (stream copy)', () => {
+  it('builds copy args that seek half a frame past the keyframe', () => {
+    const args = buildCopyArgs({
+      sourcePath: '/v.mp4',
+      fps: { num: 30000, den: 1001 },
+      startFrame: 250,
+      endFrame: 500,
+      includeAudio: true,
+      outputPath: '/o.mp4',
+    })
+    expect(args.join(' ')).toContain(
+      '-ss 8.358350 -i /v.mp4'.replace('8.358350', String(Number(((250.5 * 1001) / 30000).toFixed(6)))),
+    )
+    expect(args.join(' ')).toContain('-c copy -frames:v 250')
+    expect(args).not.toContain('-filter_complex')
+  })
+
+  it('splits at keyframes without re-encoding: frame-exact, original quality, fast', async () => {
+    const queue = new ExportQueue()
+    const done = whenDone(queue)
+    const started = Date.now()
+    await queue.submit(
+      batch([
+        [0, 250],
+        [250, 500],
+        [500, 899],
+      ]),
+    )
+    const state = await done
+    const seconds = (Date.now() - started) / 1000
+    expect(state.jobs.map((j) => j.status)).toEqual(['done', 'done', 'done'])
+    const expected: [number, number, number][] = [
+      [0, 250, 1],
+      [250, 500, 2],
+      [500, 899, 3],
+    ]
+    for (const [start, end, n] of expected) {
+      const file = join(out, `fast_${n}.mp4`)
+      const v = streams(file).find((s) => s.codec_type === 'video')!
+      expect([v.width, v.height, v.nb_frames], `part ${n}`).toEqual([1920, 1080, String(end - start)])
+      expect(
+        match(
+          file,
+          0,
+          [start - 1, start, start + 1].filter((c) => c >= 0),
+        ),
+      ).toBe(start)
+      expect(
+        match(
+          file,
+          end - start - 1,
+          [end - 2, end - 1, end].filter((c) => c < 899),
+        ),
+      ).toBe(end - 1)
+      expect(streams(file).some((s) => s.codec_type === 'audio')).toBe(true)
+    }
+    // Stream copy: the video bitstream is the source's own (same codec, no generation loss).
+    expect(streams(join(out, 'fast_2.mp4')).find((s) => s.codec_type === 'video')).toMatchObject({
+      codec_name: 'h264',
+    })
+    expect(seconds).toBeLessThan(5)
+    // Sizes add up to about the source (nothing re-encoded).
+    const total = [1, 2, 3].reduce((t, n) => t + readFileSync(join(out, `fast_${n}.mp4`)).byteLength, 0)
+    expect(total / readFileSync(SRC).byteLength).toBeGreaterThan(0.95)
+  })
+
+  it('rejects cuts that are not on keyframes', async () => {
+    await expect(new ExportQueue().submit(batch([[0, 300]]))).rejects.toThrow(/Not on a keyframe: Part 1/)
+  })
+
+  it('rejects a file that cannot be copied exactly', async () => {
+    const path = fixture('hevc_open_gop.mp4')
+    await expect(new ExportQueue().submit(batch([[0, 60]], { sourcePath: path }))).rejects.toThrow(
+      /drop frames/,
+    )
+  })
+})

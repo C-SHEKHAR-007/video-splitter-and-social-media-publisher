@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Encoder, QueueEvent, QueueState } from '@shared/export'
+import type { Encoder, KeyframeInfo, QueueEvent, QueueState } from '@shared/export'
 import { IPC } from '@shared/ipc'
 import type { EngineStatus } from '@shared/engine'
 import type { MediaInfo } from '@shared/media'
@@ -46,6 +46,7 @@ const api: Platform = {
     )
     return () => ipcRenderer.removeListener(IPC.openFiles, listener)
   },
+  keyframes: (path) => ipcRenderer.invoke(IPC.keyframes, path) as Promise<KeyframeInfo>,
   previewStatus: (path) => ipcRenderer.invoke(IPC.previewStatus, path) as Promise<PreviewStatus>,
   createPreview: async (path, onProgress) => {
     const listener = (_e: unknown, p: { path: string; fraction: number }) =>

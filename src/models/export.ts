@@ -1,4 +1,8 @@
+import type { ExportMode } from '@shared/export'
+
 export interface ExportSettings {
+  /** Re-encode with the design, or fast split (stream copy, keyframe cuts, no design). */
+  mode: ExportMode
   /** Output size = canvas size × this (1 = full size). */
   outputScale: number
   fps: 'source' | 30 | 60
@@ -14,6 +18,7 @@ export interface ExportSettings {
 }
 
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
+  mode: 'reencode',
   outputScale: 1,
   fps: 'source',
   quality: 'balanced',

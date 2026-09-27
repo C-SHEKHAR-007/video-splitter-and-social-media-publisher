@@ -19,7 +19,8 @@ import { useUiStore } from '@/store/uiStore'
 import { frameToSeconds, secondsToFrame } from '@/utils/time'
 import { AutoSplitButton } from './AutoSplit'
 import { tickLabel, tickStep } from './ticks'
-import { splitAtPlayhead } from './timelineActions'
+import { snapCut, splitAtPlayhead } from './timelineActions'
+import { useKeyframeStore } from '@/store/keyframeStore'
 
 const PAD = 12 // px each side of the track
 // Brand colours first, then contrasting ones so neighbouring parts never match.
@@ -54,6 +55,8 @@ function Track() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const pendingScroll = useRef<number | null>(null)
+  const fastMode = useEditorStore((s) => s.project.export.mode === 'copy')
+  const keyframes = useKeyframeStore((s) => (fastMode ? s.byPath[source.path]?.info?.keyframes : undefined))
   const [scrollLeft, setScrollLeft] = useState(0)
   const [testFrame, setTestFrame] = useState(false)
 
@@ -156,9 +159,10 @@ function Track() {
       if (!moved) beginTransaction()
       moved = true
       let target = secondsToFrame(Math.max(0, timeAt(ev.clientX)), fps)
-      // Snap to the playhead within 6 px.
+      // Snap to the playhead within 6 px; in fast-split mode, to keyframes.
       const playhead = usePlaybackStore.getState().currentFrame
       if (Math.abs(frameX(target) - frameX(playhead)) <= 6) target = playhead
+      target = snapCut(target)
       current = useEditorStore.getState().moveSplit(current, target)
       select({ kind: 'split', frame: current })
     }
@@ -238,6 +242,18 @@ function Track() {
               </div>
             ))}
           </div>
+          {/* Keyframes (fast split can only cut here) */}
+          {keyframes && (
+            <div className="pointer-events-none absolute inset-x-0 top-5 h-2" data-testid="keyframe-ticks">
+              {keyframes.map((k) => (
+                <div
+                  key={k}
+                  className="absolute top-0 h-2 w-px bg-brand-teal/80"
+                  style={{ left: frameX(k) }}
+                />
+              ))}
+            </div>
+          )}
           {/* Parts */}
           <div className="absolute inset-x-0 top-7 h-9">
             {parts.map((p) => {

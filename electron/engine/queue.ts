@@ -4,6 +4,7 @@ import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ExportBatch, JobState, QueueState } from '@shared/export'
 import { appDir } from './appDirs'
+import { analyseKeyframes, buildCopyArgs } from './fastSplit'
 import { buildFfmpegArgs, jobDuration, type RenderJobInput } from './ffmpegArgs'
 import { probe } from './probe'
 import { runFfmpeg } from './runner'
@@ -63,29 +64,64 @@ export class ExportQueue {
       }),
     )
 
-    const inputs = batch.jobs.map((job): [string, RenderJobInput] => [
-      job.id,
-      {
-        source: {
-          path: batch.sourcePath,
+    type Run = { args: string[]; outputPath: string; durationSec: number }
+    let runs: [string, Run][]
+    if (batch.mode === 'copy') {
+      // Fast split: every cut must be on a keyframe of a file verified to copy without losing frames.
+      const kf = await analyseKeyframes(batch.sourcePath, info)
+      if (!kf.copyable) throw new Error(kf.reason ?? 'This video cannot be split without re-encoding')
+      const allowed = new Set([...kf.keyframes, info.frameCount])
+      const off = batch.jobs.filter(
+        (j) => !allowed.has(j.startFrame) || !allowed.has(Math.min(j.endFrame, info.frameCount)),
+      )
+      if (off.length)
+        throw new Error(
+          `Not on a keyframe: ${off.map((j) => j.label).join(', ')}. Snap the cuts to keyframes first.`,
+        )
+      runs = batch.jobs.map((job) => {
+        const outputPath = join(batch.outputDir, job.fileName)
+        const endFrame = Math.min(job.endFrame, info.frameCount)
+        const args = buildCopyArgs({
+          sourcePath: batch.sourcePath,
           fps: info.fps,
-          height: info.height,
-          colorSpace: info.colorSpace,
-          hasAudio: info.hasAudio,
-          hdr: info.hdr,
-        },
-        startFrame: job.startFrame,
-        endFrame: Math.min(job.endFrame, info.frameCount),
-        output: batch.output,
-        videoRect: batch.videoRect,
-        framePngPath: pngPaths[job.pngIndex]!,
-        outputPath: join(batch.outputDir, job.fileName),
-        quality: batch.quality,
-        includeAudio: batch.includeAudio,
-        audioFades: batch.audioFades,
-        encoder: batch.encoder,
-      },
-    ])
+          startFrame: job.startFrame,
+          endFrame,
+          includeAudio: batch.includeAudio,
+          outputPath,
+        })
+        return [
+          job.id,
+          { args, outputPath, durationSec: ((endFrame - job.startFrame) * info.fps.den) / info.fps.num },
+        ]
+      })
+    } else {
+      runs = batch.jobs.map((job) => {
+        const input: RenderJobInput = {
+          source: {
+            path: batch.sourcePath,
+            fps: info.fps,
+            height: info.height,
+            colorSpace: info.colorSpace,
+            hasAudio: info.hasAudio,
+            hdr: info.hdr,
+          },
+          startFrame: job.startFrame,
+          endFrame: Math.min(job.endFrame, info.frameCount),
+          output: batch.output,
+          videoRect: batch.videoRect,
+          framePngPath: pngPaths[job.pngIndex]!,
+          outputPath: join(batch.outputDir, job.fileName),
+          quality: batch.quality,
+          includeAudio: batch.includeAudio,
+          audioFades: batch.audioFades,
+          encoder: batch.encoder,
+        }
+        return [
+          job.id,
+          { args: buildFfmpegArgs(input), outputPath: input.outputPath, durationSec: jobDuration(input) },
+        ]
+      })
+    }
 
     this.state = {
       batchId,
@@ -95,20 +131,24 @@ export class ExportQueue {
         id: j.id,
         partIndex: j.partIndex,
         label: j.label,
-        outputPath: inputs[i]![1].outputPath,
+        outputPath: runs[i]![1].outputPath,
         status: 'waiting',
         progress: 0,
         etaSeconds: null,
-        durationSec: jobDuration(inputs[i]![1]),
+        durationSec: runs[i]![1].durationSec,
       })),
     }
     this.emit()
-    void this.run(batchId, inputs, tmp)
+    void this.run(batchId, runs, tmp)
     return batchId
   }
 
-  private async run(batchId: string, inputs: [string, RenderJobInput][], tmp: string): Promise<void> {
-    for (const [id, input] of inputs) {
+  private async run(
+    batchId: string,
+    runs: [string, { args: string[]; outputPath: string }][],
+    tmp: string,
+  ): Promise<void> {
+    for (const [id, input] of runs) {
       if (this.state.batchId !== batchId) return
       const job = this.state.jobs.find((j) => j.id === id)
       if (!job || job.status !== 'waiting') continue
@@ -119,7 +159,7 @@ export class ExportQueue {
       this.emit()
 
       let lastEmit = 0
-      const result = await runFfmpeg(buildFfmpegArgs(input), {
+      const result = await runFfmpeg(input.args, {
         durationSec: job.durationSec,
         outputPath: input.outputPath,
         signal: controller.signal,

@@ -5,6 +5,7 @@ import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from '
 import { IPC } from '@shared/ipc'
 import { appDir } from './engine/appDirs'
 import { availableEncoders, outputInfo } from './engine/capabilities'
+import { analyseKeyframes } from './engine/fastSplit'
 import { probe } from './engine/probe'
 import { createProxy, findProxy, needsProxy } from './engine/proxy'
 import { busy, setBusy } from './powerSave'
@@ -149,6 +150,12 @@ export function registerIpc(): void {
 
   handle(IPC.pendingFiles, async () => takePendingFiles())
 
+  handle(IPC.keyframes, async (_event, raw) => {
+    const path = probeSchema.parse(raw)
+    if (!isMediaPathAllowed(path)) throw new Error('This file was not opened through the file dialog')
+    return analyseKeyframes(path, await probe(path))
+  })
+
   const previewJobs = new Map<string, AbortController>()
 
   handle(IPC.previewStatus, async (_event, raw) => {
@@ -227,7 +234,7 @@ export function registerIpc(): void {
   handle(IPC.exportSubmit, async (_event, raw) => {
     const batch = exportBatchSchema.parse(raw)
     if (!isMediaPathAllowed(batch.sourcePath)) throw new Error('Source not opened through the file dialog')
-    if (!(await availableEncoders()).includes(batch.encoder))
+    if (batch.mode === 'reencode' && !(await availableEncoders()).includes(batch.encoder))
       throw new Error(`Encoder not available: ${batch.encoder}`)
     return { batchId: await exportQueue.submit(batch) }
   })

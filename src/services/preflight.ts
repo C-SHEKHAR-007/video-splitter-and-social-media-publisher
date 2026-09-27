@@ -42,7 +42,10 @@ export async function runPreflight(
     checks.push({ id: 'folder', level: 'error', message: `The export folder is not writable: ${folder.dir}` })
 
   const seconds = jobs.reduce((t, j) => t + j.part.duration, 0)
-  const needed = estimateBytes(project.export, seconds, project.canvas)
+  const copy = project.export.mode === 'copy'
+  const needed = copy
+    ? Math.round((source.sizeBytes * seconds) / source.duration)
+    : estimateBytes(project.export, seconds, project.canvas)
   const free = folder.info?.freeBytes
   if (free != null && needed > free) {
     checks.push({
@@ -51,6 +54,8 @@ export async function runPreflight(
       message: `Not enough disk space: about ${formatBytes(needed)} needed, ${formatBytes(free)} free.`,
     })
   }
+
+  if (copy) return checks // fast split: the picture is untouched, nothing else to check
 
   // Overflow: lay out each text layer with each part's tokens.
   const parts = computeParts(project.splits, source.frameCount, source.fps, project.partMeta)

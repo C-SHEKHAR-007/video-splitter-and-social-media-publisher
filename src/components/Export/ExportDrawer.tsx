@@ -14,6 +14,8 @@ import { useExportStore } from '@/store/exportStore'
 import { useUiStore } from '@/store/uiStore'
 import { formatClock, formatDuration, fpsValue } from '@/utils/time'
 import { Segmented, Select, Toggle } from '../ui/controls'
+import { FastSplitStatus } from './FastSplitStatus'
+import { useFastSplitErrors } from './useFastSplitErrors'
 
 const ENCODER_LABEL: Record<Encoder, string> = {
   libx264: 'x264 (CPU)',
@@ -33,6 +35,8 @@ export function ExportDrawer() {
   const [deselected, setDeselected] = useState<Set<number>>(new Set())
   const settings = project.export
   const out = outputSize(project)
+  const fast = settings.mode === 'copy'
+  const fastErrors = useFastSplitErrors()
   const source = project.source
 
   const parts = useMemo(
@@ -68,7 +72,7 @@ export function ExportDrawer() {
   }, [open, project, jobs, settings.outputDir])
 
   if (!open) return null
-  const errors = (checks ?? []).filter((c) => c.level === 'error')
+  const errors = [...(checks ?? []).filter((c) => c.level === 'error'), ...(fast ? fastErrors : [])]
   const set = (patch: Partial<ExportSettings>) => setExportSettings(patch)
   const busy = queue.running || preparing !== null
   const seconds = jobs.reduce((t, j) => t + j.part.duration, 0)
@@ -161,55 +165,88 @@ export function ExportDrawer() {
           </Section>
 
           <Section title="Settings">
-            <Field label="Size">
+            <Field label="Mode">
               <div className="w-full">
                 <Segmented
-                  value={String(
-                    OUTPUT_SCALES.find((o) => Math.abs(o.value - settings.outputScale) < 1e-6)?.value ?? 1,
-                  )}
-                  onChange={(v) => set({ outputScale: Number(v) })}
-                  options={OUTPUT_SCALES.map((o) => ({ value: String(o.value), label: o.label }))}
+                  value={settings.mode}
+                  onChange={(mode) => set({ mode })}
+                  options={[
+                    {
+                      value: 'reencode',
+                      label: 'Re-encode',
+                      title: 'Applies your canvas, video position and layers; cuts on any frame',
+                    },
+                    {
+                      value: 'copy',
+                      label: 'Fast split',
+                      title:
+                        'Copies the video untouched: seconds instead of minutes, original quality, cuts on keyframes',
+                    },
+                  ]}
                 />
-                <p className="mt-1 font-mono text-[11px] text-faint" data-testid="output-size">
-                  {out.width} × {out.height}
-                  {settings.outputScale === 1 ? ' (canvas size)' : ''}
+                <p className="mt-1 text-[11px] text-faint" data-testid="mode-hint">
+                  {fast
+                    ? 'Copies the original video and audio without re-encoding: finishes in seconds at full original quality. Cuts must be on keyframes.'
+                    : 'Renders every part with your canvas, video position and layers. Cuts can be on any frame.'}
                 </p>
               </div>
             </Field>
-            <Field label="Frame rate">
-              <Segmented
-                value={String(settings.fps) as 'source' | '30' | '60'}
-                onChange={(v) => set({ fps: v === 'source' ? 'source' : (Number(v) as 30 | 60) })}
-                options={[
-                  {
-                    value: 'source',
-                    label: source ? `Source (${Number(fpsValue(source.fps).toFixed(2))})` : 'Source',
-                  },
-                  { value: '30', label: '30' },
-                  { value: '60', label: '60' },
-                ]}
-              />
-            </Field>
-            <Field label="Quality">
-              <Segmented
-                value={settings.quality}
-                onChange={(quality) => set({ quality })}
-                options={[
-                  { value: 'fast', label: 'Fast' },
-                  { value: 'balanced', label: 'Balanced' },
-                  { value: 'high', label: 'High' },
-                ]}
-              />
-            </Field>
-            <Field label="Encoder">
-              <Select
-                label="Encoder"
-                testId="encoder-select"
-                value={encoders.includes(settings.encoder) ? settings.encoder : 'libx264'}
-                options={encoders.map((e) => ({ value: e, label: ENCODER_LABEL[e] }))}
-                onChange={(encoder) => set({ encoder })}
-              />
-            </Field>
+            {fast ? (
+              <FastSplitStatus />
+            ) : (
+              <>
+                <Field label="Size">
+                  <div className="w-full">
+                    <Segmented
+                      value={String(
+                        OUTPUT_SCALES.find((o) => Math.abs(o.value - settings.outputScale) < 1e-6)?.value ??
+                          1,
+                      )}
+                      onChange={(v) => set({ outputScale: Number(v) })}
+                      options={OUTPUT_SCALES.map((o) => ({ value: String(o.value), label: o.label }))}
+                    />
+                    <p className="mt-1 font-mono text-[11px] text-faint" data-testid="output-size">
+                      {out.width} × {out.height}
+                      {settings.outputScale === 1 ? ' (canvas size)' : ''}
+                    </p>
+                  </div>
+                </Field>
+                <Field label="Frame rate">
+                  <Segmented
+                    value={String(settings.fps) as 'source' | '30' | '60'}
+                    onChange={(v) => set({ fps: v === 'source' ? 'source' : (Number(v) as 30 | 60) })}
+                    options={[
+                      {
+                        value: 'source',
+                        label: source ? `Source (${Number(fpsValue(source.fps).toFixed(2))})` : 'Source',
+                      },
+                      { value: '30', label: '30' },
+                      { value: '60', label: '60' },
+                    ]}
+                  />
+                </Field>
+                <Field label="Quality">
+                  <Segmented
+                    value={settings.quality}
+                    onChange={(quality) => set({ quality })}
+                    options={[
+                      { value: 'fast', label: 'Fast' },
+                      { value: 'balanced', label: 'Balanced' },
+                      { value: 'high', label: 'High' },
+                    ]}
+                  />
+                </Field>
+                <Field label="Encoder">
+                  <Select
+                    label="Encoder"
+                    testId="encoder-select"
+                    value={encoders.includes(settings.encoder) ? settings.encoder : 'libx264'}
+                    options={encoders.map((e) => ({ value: e, label: ENCODER_LABEL[e] }))}
+                    onChange={(encoder) => set({ encoder })}
+                  />
+                </Field>
+              </>
+            )}
             <Field label="Audio">
               <div className="flex gap-4">
                 <Toggle
@@ -218,11 +255,13 @@ export function ExportDrawer() {
                   checked={settings.includeAudio}
                   onChange={(includeAudio) => set({ includeAudio })}
                 />
-                <Toggle
-                  label="10 ms fades"
-                  checked={settings.audioFades}
-                  onChange={(audioFades) => set({ audioFades })}
-                />
+                {!fast && (
+                  <Toggle
+                    label="10 ms fades"
+                    checked={settings.audioFades}
+                    onChange={(audioFades) => set({ audioFades })}
+                  />
+                )}
               </div>
             </Field>
             <Field label="File names">
@@ -304,7 +343,11 @@ export function ExportDrawer() {
         <footer className="flex items-center gap-3 border-t border-line px-4 py-3">
           <span className="text-[12px] text-faint" data-testid="export-estimate">
             {jobs.length
-              ? `${formatDuration(seconds)} of video · ≈ ${formatBytes(estimateBytes(settings, seconds, project.canvas))}`
+              ? `${formatDuration(seconds)} of video · ≈ ${formatBytes(
+                  fast && source
+                    ? (source.sizeBytes * seconds) / source.duration
+                    : estimateBytes(settings, seconds, project.canvas),
+                )}${fast ? ' · no re-encoding' : ''}`
               : ''}
           </span>
           <button

@@ -1,4 +1,4 @@
-import type { Encoder, ExportBatch, QueueEvent, QueueState, TestFrameRequest } from './export'
+import type { Encoder, ExportBatch, KeyframeInfo, QueueEvent, QueueState, TestFrameRequest } from './export'
 import type { EngineStatus } from './engine'
 import type { MediaInfo } from './media'
 
@@ -46,6 +46,8 @@ export interface Platform {
   pickEngineBinary(kind: 'ffmpeg' | 'ffprobe'): Promise<EngineStatus>
   /** Project files the app was asked to open (command line, file manager), now and later. */
   onOpenFiles(cb: (paths: string[]) => void): () => void
+  /** Keyframes of the source and whether it can be split without re-encoding (cached). */
+  keyframes(path: string): Promise<KeyframeInfo>
   /** Whether the preview needs a copy of this video (HEVC, HDR…) and whether one already exists. */
   previewStatus(path: string): Promise<PreviewStatus>
   /** Makes the preview copy; progress 0..1. Resolves with its path (or an error/cancel). */

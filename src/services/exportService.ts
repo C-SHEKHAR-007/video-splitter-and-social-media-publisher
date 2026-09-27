@@ -67,7 +67,7 @@ export async function buildBatch(
   for (const [i, { part, fileName }] of jobs.entries()) {
     const tokens = tokensFor(snapshot, part, total)
     const key = frameKey(snapshot, tokens)
-    let pngIndex = pngIndexByKey.get(key)
+    let pngIndex = settings.mode === 'copy' ? 0 : pngIndexByKey.get(key)
     if (pngIndex === undefined) {
       const frame = await rasterizeFrame(snapshot, tokens, width, height)
       pngIndex = pngs.push(frame.png) - 1
@@ -96,6 +96,7 @@ export async function buildBatch(
       videoRect: layout.video,
       quality: settings.quality,
       encoder: settings.encoder,
+      mode: settings.mode,
       includeAudio: settings.includeAudio,
       audioFades: settings.audioFades,
       overwrite: opts.overwrite,

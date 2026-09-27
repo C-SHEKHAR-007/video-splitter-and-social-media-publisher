@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest'
+import { createTextLayer } from '@/models/layerFactory'
+import { fastSplitBlockers, offKeyframe, snapSplitsToKeyframes } from '@/services/fastSplitRules'
+import { projectWith, source } from './helpers'
+
+describe('fastSplitBlockers', () => {
+  it('allows an untouched project: Original canvas, video filling it', () => {
+    expect(fastSplitBlockers(projectWith(source(1920, 1080)))).toEqual([])
+  })
+
+  it('explains everything that would change the picture', () => {
+    const p = projectWith(source(1920, 1080), { width: 1080, height: 1920 })
+    p.layers = [createTextLayer(p.canvas, null)]
+    p.export.outputScale = 0.5
+    p.export.fps = 30
+    const reasons = fastSplitBlockers(p)
+    expect(reasons).toHaveLength(5)
+    expect(reasons[0]).toMatch(/Original, 1920 × 1080/)
+  })
+
+  it('blocks HDR (it must be tone-mapped)', () => {
+    expect(fastSplitBlockers(projectWith(source(1920, 1080, { hdr: 'hlg' })))).toEqual([
+      expect.stringMatching(/HDR/),
+    ])
+  })
+
+  it('ignores hidden layers', () => {
+    const p = projectWith(source(1920, 1080))
+    p.layers = [createTextLayer(p.canvas, null, { visible: false })]
+    expect(fastSplitBlockers(p)).toEqual([])
+  })
+})
+
+describe('snapSplitsToKeyframes', () => {
+  const kf = [0, 250, 500, 750]
+  it('moves cuts to their nearest keyframe', () => {
+    expect(snapSplitsToKeyframes([240, 520], kf, 899, 30)).toEqual([250, 500])
+  })
+  it('merges cuts that land on the same keyframe and drops ones that would leave a too-short part', () => {
+    expect(snapSplitsToKeyframes([240, 260, 880], kf, 899, 30)).toEqual([250, 750])
+    expect(snapSplitsToKeyframes([10], kf, 899, 30)).toEqual([250])
+    expect(snapSplitsToKeyframes([760], [0, 250, 500, 890], 899, 30)).toEqual([500])
+  })
+  it('reports cuts that are off keyframes', () => {
+    expect(offKeyframe([250, 300, 500], kf)).toEqual([300])
+  })
+})

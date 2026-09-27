@@ -47,6 +47,7 @@ export function mse(a: Buffer, b: Buffer): number {
 
 export interface StreamInfo {
   codec_type: string
+  codec_name?: string
   nb_frames?: string
   duration?: string
   width?: number

@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Wand2 } from 'lucide-react'
 import { autoSplitFrames, minPartFrames } from '@/services/parts'
+import { snapSplitsToKeyframes } from '@/services/fastSplitRules'
+import { keyframesFor } from '@/store/keyframeStore'
 import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 
@@ -18,7 +20,10 @@ export function AutoSplitButton() {
 
   const apply = (seconds: number) => {
     if (!source) return
-    const frames = autoSplitFrames(source.frameCount, source.fps, seconds, minPartFrames(source.fps))
+    const min = minPartFrames(source.fps)
+    let frames = autoSplitFrames(source.frameCount, source.fps, seconds, min)
+    const kf = useEditorStore.getState().project.export.mode === 'copy' ? keyframesFor(source.path) : null
+    if (kf) frames = snapSplitsToKeyframes(frames, kf.keyframes, source.frameCount, min)
     setSplits(frames)
     setOpen(false)
     setPending(null)

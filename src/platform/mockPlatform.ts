@@ -30,6 +30,7 @@ export function createMockPlatform(overrides: Partial<Platform> = {}): Platform 
     }),
     pickEngineBinary: unavailable,
     onOpenFiles: () => () => {},
+    keyframes: async () => ({ keyframes: [0], copyable: false, reason: null }),
     previewStatus: async () => ({ needed: false, proxyPath: null, reason: null }),
     createPreview: unavailable,
     cancelPreview: async () => {},
