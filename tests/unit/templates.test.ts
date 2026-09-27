@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { layerRect } from '@/layout/anchors'
 import { computeLayout } from '@/layout/computeLayout'
 import { createImageLayer, createTextLayer } from '@/models/layerFactory'
+import { fitVideo } from '@/layout/videoFit'
 import { createEmptyProject, type Project } from '@/models/project'
 import { BUILT_IN_TEMPLATES } from '@/services/templates/builtins'
 import { safeAreaIntrusions } from '@/services/preflightChecks'
@@ -36,17 +37,18 @@ describe('built-in templates', () => {
   ] as const) {
     it(`keep every layer inside the safe area and its zone for ${label} video`, () => {
       for (const t of BUILT_IN_TEMPLATES) {
+        const base = withSource(w, h)
         const p = {
-          ...withSource(w, h),
+          ...base,
           canvas: t.canvas,
-          videoFrame: t.videoFrame,
+          videoFrame: t.videoFrame ?? fitVideo(base.source!, t.canvas, 'fit'),
           layers: t.layers,
           assets: t.assets,
         }
         expect(safeAreaIntrusions(p), `${t.name} ${label}`).toEqual([])
         const layout = computeLayout(p, 1080, 1920)!
         for (const layer of t.layers) {
-          const r = layerRect(layer, layout)
+          const r = layerRect(layer, layout, t.canvas)
           const zone = layer.anchor === 'top-zone' ? layout.zones.top : layout.zones.bottom
           expect(r.y, `${t.name}/${layer.name} ${label}`).toBeGreaterThanOrEqual(zone.y)
           expect(r.y + r.height, `${t.name}/${layer.name} ${label}`).toBeLessThanOrEqual(zone.y + zone.height)
@@ -73,7 +75,7 @@ describe('user templates', () => {
     }
     const unused = { ...used, id: 'unused' }
     p.assets = { used, unused }
-    p.layers = [createTextLayer(null, { text: 'Hi' }), createImageLayer(used, null)]
+    p.layers = [createTextLayer(p.canvas, null, { text: 'Hi' }), createImageLayer(used, p.canvas)]
     p.splits = [300]
     const t = templateFromProject(p, '  My look ')
     expect(t.name).toBe('My look')
@@ -88,7 +90,7 @@ describe('user templates', () => {
     store.loadProject({
       ...withSource(1920, 1080),
       splits: [300],
-      layers: [createTextLayer(null, { text: 'old' })],
+      layers: [createTextLayer({ width: 1920, height: 1080 }, null, { text: 'old' })],
     })
     const drama = BUILT_IN_TEMPLATES.find((t) => t.name === 'Drama')!
     useEditorStore.getState().applyTemplate(drama)
@@ -97,10 +99,34 @@ describe('user templates', () => {
     expect(after.layers.every((l, i) => l.id !== drama.layers[i]!.id)).toBe(true)
     expect(after.splits).toEqual([300])
     expect(after.canvas.background.type).toBe('gradient')
+    // Drama is a 9:16 design: the canvas becomes 1080×1920 and the video is fitted into it.
+    expect(after.canvas).toMatchObject({ width: 1080, height: 1920, preset: '9:16', safeAreaEnabled: true })
+    expect(after.videoFrame).toEqual({ x: 0, y: 656, width: 1080, height: 608 })
     undo()
     expect(useEditorStore.getState().project.layers.map((l) => l.type === 'text' && l.text)).toEqual(['old'])
+    expect(useEditorStore.getState().project.canvas.width).toBe(1920)
     redo()
     expect(useEditorStore.getState().project.layers).toHaveLength(3)
+  })
+
+  it('upgrade v1 template files (always 9:16) on load', () => {
+    const drama = BUILT_IN_TEMPLATES[0]!
+    const v1 = {
+      ...drama,
+      schemaVersion: 1,
+      canvas: {
+        width: 1080,
+        height: 1920,
+        background: drama.canvas.background,
+        safeArea: drama.canvas.safeArea,
+      },
+      videoFrame: { scale: 1, offsetX: 0, offsetY: 0 },
+    }
+    expect(parseTemplate(JSON.stringify(v1))).toMatchObject({
+      schemaVersion: 2,
+      videoFrame: null,
+      canvas: { preset: '9:16', safeAreaEnabled: true },
+    })
   })
 
   it('reject invalid files', () => {

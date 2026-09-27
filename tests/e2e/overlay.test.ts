@@ -2,7 +2,15 @@ import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { fixture } from '../engine/helpers'
-import { blurInputs, importVideo, launchApp, screenshotDir, stageScale, type AppHandle } from './app'
+import {
+  blurInputs,
+  importVideo,
+  launchApp,
+  screenshotDir,
+  setCanvas,
+  stageScale,
+  type AppHandle,
+} from './app'
 
 let h: AppHandle
 let page: Page
@@ -11,6 +19,7 @@ beforeAll(async () => {
   h = await launchApp()
   page = h.page
   await importVideo(h, fixture('burned_1080p2997.mp4'), '899')
+  await setCanvas(page, '9:16')
 })
 afterAll(() => h?.close())
 
@@ -223,13 +232,14 @@ describe('Phase 3: overlay system in the real app', () => {
     expect(px).toEqual([0x20, 0x30, 0x40, 255])
   })
 
-  it('moves the video to the safe-area centre', async () => {
-    await page.getByTestId('center-in-safe').click()
-    const top = await page.getByTestId('preview-video').evaluate((v) => (v as HTMLVideoElement).style.top)
-    expect(top).toBe(`${656 + (160 - 420) / 2}px`)
-    // Bottom-zone layers moved with the zone.
-    const logo = (await layers())[2]!
-    expect(logo.y).toBeGreaterThanOrEqual(0)
+  it('fills the canvas with the video from the Video panel', async () => {
+    await page.getByTestId('video-row').click()
+    await page.getByTestId('video-fill').click()
+    const style = await page
+      .getByTestId('preview-video')
+      .evaluate((v) => [(v as HTMLVideoElement).style.left, (v as HTMLVideoElement).style.height])
+    expect(style).toEqual(['-1166px', '1920px'])
+    await page.getByTestId('video-fit').click()
     const dir = screenshotDir()
     if (dir) await page.screenshot({ path: join(dir, 'phase3-design.png') })
   })

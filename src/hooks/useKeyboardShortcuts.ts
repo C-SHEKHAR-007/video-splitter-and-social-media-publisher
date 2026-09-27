@@ -71,6 +71,17 @@ export function useKeyboardShortcuts(): void {
         useUiStore.getState().select({ kind: 'none' })
       } else if (e.key === 'Escape') {
         useUiStore.getState().select({ kind: 'none' })
+      } else if (
+        e.key.startsWith('Arrow') &&
+        useUiStore.getState().selection.kind === 'video' &&
+        editor.project.source
+      ) {
+        // With the video selected, arrows move it (Shift = 10 px).
+        const d = e.shiftKey ? 10 : 1
+        const vf = editor.project.videoFrame
+        const dx = e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0
+        const dy = e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0
+        editor.setVideoFrame({ x: vf.x + dx, y: vf.y + dy })
       } else if (e.key.startsWith('Arrow') && layerId) {
         // With a layer selected, arrows nudge it (Shift = 10 px) instead of stepping frames.
         const layer = editor.project.layers.find((l) => l.id === layerId)

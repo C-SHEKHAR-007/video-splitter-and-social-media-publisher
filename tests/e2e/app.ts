@@ -80,3 +80,12 @@ export async function stubSaveDialog(app: ElectronApplication, path: string): Pr
     })) as unknown as typeof dialog.showSaveDialog
   }, path)
 }
+
+/** Picks a canvas preset in the Canvas panel (shown when nothing is selected). */
+export async function setCanvas(
+  page: Page,
+  preset: 'original' | '9:16' | '16:9' | '1:1' | '4:5',
+): Promise<void> {
+  await page.keyboard.press('Escape')
+  await page.getByTestId(`canvas-${preset}`).click()
+}

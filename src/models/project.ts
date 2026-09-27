@@ -1,11 +1,12 @@
 import type { MediaInfo } from '@shared/media'
 import { createId } from '../utils/ids'
 import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from './export'
-import { DESIGN_HEIGHT, DESIGN_WIDTH, type Insets } from './geometry'
+import type { CanvasPreset } from './canvasPresets'
+import type { Insets, Rect } from './geometry'
 import type { ImageAsset, Layer } from './layer'
 import type { PartMeta } from './timeline'
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 export interface SourceVideo extends MediaInfo {
   path: string
@@ -16,26 +17,27 @@ export type Background =
   | { type: 'gradient'; from: string; to: string; angle: number }
   | { type: 'image'; assetId: string; fit: 'cover' | 'contain' }
 
-export interface VideoFrame {
-  /** 1 = contain. */
-  scale: number
-  offsetX: number
-  offsetY: number
-}
+/** Where the video sits on the canvas, in canvas px. Always the source's aspect ratio; may extend past the edges. */
+export type VideoFrame = Rect
 
 export interface Project {
   schemaVersion: typeof SCHEMA_VERSION
   id: string
   name: string
   source: SourceVideo | null
+  /** The output frame. Any even size; the user chooses it (PLAN rev. 3). */
   canvas: {
-    width: typeof DESIGN_WIDTH
-    height: typeof DESIGN_HEIGHT
+    width: number
+    height: number
+    /** "original" follows the source video's size when a video is imported or replaced. */
+    preset: CanvasPreset
     background: Background
+    /** Optional Reels-UI guide; off unless the user turns it on. */
+    safeAreaEnabled: boolean
     safeArea: Insets
   }
   videoFrame: VideoFrame
-  /** Array order = z-order; all above the video. */
+  /** Array order = z-order; all drawn above the video. */
   layers: Layer[]
   assets: Record<string, ImageAsset>
   /** Integer frame numbers, sorted, unique, 0 < f < frameCount. */
@@ -54,13 +56,16 @@ export function createEmptyProject(name = 'Untitled'): Project {
     id: createId(),
     name,
     source: null,
+    // Until a video is imported: a 16:9 canvas; "original" then adopts the video's size.
     canvas: {
-      width: DESIGN_WIDTH,
-      height: DESIGN_HEIGHT,
+      width: 1920,
+      height: 1080,
+      preset: 'original',
       background: { type: 'color', color: '#101014' },
+      safeAreaEnabled: false,
       safeArea: { ...DEFAULT_SAFE_AREA },
     },
-    videoFrame: { scale: 1, offsetX: 0, offsetY: 0 },
+    videoFrame: { x: 0, y: 0, width: 1920, height: 1080 },
     layers: [],
     assets: {},
     splits: [],

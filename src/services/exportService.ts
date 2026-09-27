@@ -1,6 +1,5 @@
 import type { ExportBatch, ExportJobSpec } from '@shared/export'
-import { computeLayout } from '@/layout/computeLayout'
-import type { ExportSettings } from '@/models/export'
+import { computeLayout, outputSize } from '@/layout/computeLayout'
 import type { Project } from '@/models/project'
 import type { Part } from '@/models/timeline'
 import { frameKey, rasterizeFrame } from '@/render/rasterize'
@@ -10,9 +9,7 @@ import { createId } from '@/utils/ids'
 import { formatFilename, uniqueFilenames } from './filename'
 import { computeParts, includedCount } from './parts'
 
-export function outputSize(settings: ExportSettings): { width: number; height: number } {
-  return settings.resolution === '720x1280' ? { width: 720, height: 1280 } : { width: 1080, height: 1920 }
-}
+export { outputSize }
 
 export function tokensFor(project: Project, part: Part, total: number): TokenContext {
   return { part: part.exportNumber ?? 0, total, name: project.name, start: part.start, end: part.end }
@@ -58,7 +55,7 @@ export async function buildBatch(
   if (!source) throw new Error('Import a video first')
   const snapshot = structuredClone(project)
   const settings = snapshot.export
-  const { width, height } = outputSize(settings)
+  const { width, height } = outputSize(snapshot)
   const layout = computeLayout(snapshot, width, height)!
   const total = includedCount(computeParts(snapshot.splits, source.frameCount, source.fps, snapshot.partMeta))
 

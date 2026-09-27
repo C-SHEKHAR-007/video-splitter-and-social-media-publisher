@@ -9,14 +9,14 @@ import { computeParts, includedCount, partIndexAt } from '@/services/parts'
 import { useEditorStore } from '@/store/editorStore'
 import { usePlaybackStore } from '@/store/playbackStore'
 
-/** The 1080×1920 layout that anchors, handles and the preview all share. */
+/** The canvas-size layout that anchors, handles and the preview all share. */
 export function useDesignLayout(): Layout | null {
   const source = useEditorStore((s) => s.project.source)
   const videoFrame = useEditorStore((s) => s.project.videoFrame)
-  const safeArea = useEditorStore((s) => s.project.canvas.safeArea)
+  const canvas = useEditorStore((s) => s.project.canvas)
   return useMemo(
-    () => computeLayout({ source, videoFrame, canvas: { safeArea } } as Project, 1080, 1920),
-    [source, videoFrame, safeArea],
+    () => computeLayout({ source, videoFrame, canvas }, canvas.width, canvas.height),
+    [source, videoFrame, canvas],
   )
 }
 

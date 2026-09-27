@@ -1,5 +1,6 @@
 export interface ExportSettings {
-  resolution: '1080x1920' | '720x1280'
+  /** Output size = canvas size × this (1 = full size). */
+  outputScale: number
   fps: 'source' | 30 | 60
   quality: 'fast' | 'balanced' | 'high'
   encoder: 'libx264' | 'h264_vaapi' | 'h264_nvenc'
@@ -13,7 +14,7 @@ export interface ExportSettings {
 }
 
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
-  resolution: '1080x1920',
+  outputScale: 1,
   fps: 'source',
   quality: 'balanced',
   encoder: 'libx264',
@@ -23,3 +24,10 @@ export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   outputDir: null,
   maxPartSeconds: null,
 }
+
+export const OUTPUT_SCALES = [
+  { value: 1, label: '100%' },
+  { value: 0.75, label: '75%' },
+  { value: 2 / 3, label: '66.7%' },
+  { value: 0.5, label: '50%' },
+]

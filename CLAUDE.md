@@ -1,6 +1,6 @@
 # Reel Studio
 
-Local-only Electron app: landscape video → 9:16 Reel canvas with top/bottom overlays → split → export each part as MP4 via system ffmpeg.
+Local-only Electron app whose core job is **splitting a video into parts**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
 The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working on a phase. `plan/base.md` is the original brief.
 
@@ -27,7 +27,8 @@ The full spec is `plan/PLAN.md` (v2). Read the relevant sections before working 
 ## Rules
 - Implement only the phase requested; do not start future phases.
 - UI code touches files, dialogs, and ffmpeg ONLY through the `Platform` interface (`src/platform/`).
-- All geometry is in 1080×1920 design pixels. `computeLayout()` is the only place output-size rects are computed.
+- All geometry is in **canvas pixels** (`project.canvas.width/height`, any even size). Never assume 1080×1920. `computeLayout()` is the only place output-size rects are computed.
+- The video is `project.videoFrame` (a rect in canvas px, source aspect ratio, may extend past the canvas). Nothing forces it to the centre; don't reintroduce fixed zones.
 - `overlayRenderer` is the only code that draws layers; preview and export both use it.
 - Splits are integer frame numbers. Never store split times as float seconds.
 - `buildFfmpegArgs()` builds args as an array, is pure, and is snapshot tested. Never use shell strings.

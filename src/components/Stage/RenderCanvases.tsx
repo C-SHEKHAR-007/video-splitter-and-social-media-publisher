@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef } from 'react'
-import { DESIGN_HEIGHT, DESIGN_WIDTH } from '@/models/geometry'
 import { drawBackground, drawLayers, type RenderInput } from '@/render/overlayRenderer'
 import { useRenderStore } from '@/store/renderStore'
 
@@ -7,12 +6,13 @@ import { useRenderStore } from '@/store/renderStore'
 function RenderCanvas({ input, kind }: { input: RenderInput; kind: 'background' | 'overlay' }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const setOverflow = useRenderStore((s) => s.setOverflow)
+  const { width, height } = input.project.canvas
 
   useLayoutEffect(() => {
     const ctx = ref.current?.getContext('2d')
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT)
+    ctx.clearRect(0, 0, width, height)
     if (kind === 'background') {
       drawBackground(ctx, input)
       return
@@ -21,7 +21,7 @@ function RenderCanvas({ input, kind }: { input: RenderInput; kind: 'background' 
     const overflow: Record<string, boolean> = {}
     for (const [id, r] of results) if (r.overflow) overflow[id] = true
     setOverflow(overflow)
-  }, [input, kind, setOverflow])
+  }, [input, kind, setOverflow, width, height])
 
   return (
     <canvas
@@ -29,10 +29,10 @@ function RenderCanvas({ input, kind }: { input: RenderInput; kind: 'background' 
       data-testid={`${kind}-canvas`}
       data-part={input.tokens.part}
       data-total={input.tokens.total}
-      width={DESIGN_WIDTH}
-      height={DESIGN_HEIGHT}
+      width={width}
+      height={height}
       className="pointer-events-none absolute left-0 top-0"
-      style={{ width: DESIGN_WIDTH, height: DESIGN_HEIGHT }}
+      style={{ width, height }}
     />
   )
 }

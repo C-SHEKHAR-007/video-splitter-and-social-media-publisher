@@ -1,18 +1,19 @@
-import { DESIGN_WIDTH, type Insets, type Rect } from '@/models/geometry'
+import type { Insets, Rect, Size } from '@/models/geometry'
 import type { Project } from '@/models/project'
 import { even } from '@/utils/math'
 
 export interface Layout {
-  /** Design px → output px. */
+  /** Canvas px → output px. */
   scale: number
   width: number
   height: number
   video: Rect
+  /** The canvas areas above and below the video (empty when the video reaches the edge). */
   zones: { top: Rect; bottom: Rect }
   safe: Insets
 }
 
-/** Largest source-aspect rect that fits inside the box, centered. */
+/** Largest source-aspect rect that fits inside the box, centred, with even dimensions. */
 export function containRect(srcWidth: number, srcHeight: number, box: Rect): Rect {
   const scale = Math.min(box.width / srcWidth, box.height / srcHeight)
   const width = even(srcWidth * scale)
@@ -20,30 +21,42 @@ export function containRect(srcWidth: number, srcHeight: number, box: Rect): Rec
   return { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height }
 }
 
+/** Output size for the project's canvas and export scale (even numbers). */
+export function outputSize(project: Pick<Project, 'canvas' | 'export'>): Size {
+  const s = project.export.outputScale
+  return { width: even(project.canvas.width * s), height: even(project.canvas.height * s) }
+}
+
 /**
- * The single layout function for preview (1080×1920) and every export size (PLAN §4, fix A4).
+ * The single layout function for the preview (canvas size) and every export size (PLAN §4, fix A4).
  * Returns null until a source video is loaded.
  */
-export function computeLayout(project: Project, outWidth: number, outHeight: number): Layout | null {
+export function computeLayout(
+  project: Pick<Project, 'source' | 'videoFrame' | 'canvas'>,
+  outWidth: number,
+  outHeight: number,
+): Layout | null {
   const { source, videoFrame: vf, canvas } = project
   if (!source) return null
 
-  const scale = outWidth / DESIGN_WIDTH
-  const base = containRect(source.width, source.height, { x: 0, y: 0, width: outWidth, height: outHeight })
-  const width = even(base.width * vf.scale)
-  const height = even(base.height * vf.scale)
-  const x = even((outWidth - width) / 2 + vf.offsetX * scale)
-  const y = even((outHeight - height) / 2 + vf.offsetY * scale)
-
+  const scale = outWidth / canvas.width
+  const video = {
+    x: even(vf.x * scale),
+    y: even(vf.y * scale),
+    width: Math.max(2, even(vf.width * scale)),
+    height: Math.max(2, even(vf.height * scale)),
+  }
+  const top = Math.max(0, Math.min(outHeight, video.y))
+  const bottom = Math.max(0, Math.min(outHeight, video.y + video.height))
   const s = canvas.safeArea
   return {
     scale,
     width: outWidth,
     height: outHeight,
-    video: { x, y, width, height },
+    video,
     zones: {
-      top: { x: 0, y: 0, width: outWidth, height: Math.max(0, y) },
-      bottom: { x: 0, y: y + height, width: outWidth, height: Math.max(0, outHeight - (y + height)) },
+      top: { x: 0, y: 0, width: outWidth, height: top },
+      bottom: { x: 0, y: bottom, width: outWidth, height: outHeight - bottom },
     },
     safe: {
       top: Math.round(s.top * scale),

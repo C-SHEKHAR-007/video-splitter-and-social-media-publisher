@@ -1,4 +1,7 @@
+import { useState } from 'react'
 import { RotateCcw } from 'lucide-react'
+import { centerRect } from '@/layout/videoFit'
+import { CANVAS_PRESETS } from '@/models/canvasPresets'
 import type { Background } from '@/models/project'
 import { fileToAsset, pickImageFile } from '@/services/importImage'
 import { useEditorStore } from '@/store/editorStore'
@@ -7,60 +10,160 @@ import { Button } from '../ui/Button'
 import { PanelSection } from '../ui/Panel'
 import { ColorInput, NumberInput, Row, Segmented, Slider, Toggle } from '../ui/controls'
 
-export function VideoFrameProps() {
-  const vf = useEditorStore((s) => s.project.videoFrame)
+export function CanvasProps() {
+  const canvas = useEditorStore((s) => s.project.canvas)
   const source = useEditorStore((s) => s.project.source)
-  const safe = useEditorStore((s) => s.project.canvas.safeArea)
-  const setVideoFrame = useEditorStore((s) => s.setVideoFrame)
-  if (!source) return null
-
-  // Scale at which the video fills the canvas height (crops the sides).
-  const fillHeight = Math.max(1, Math.round((1920 / 1080) * (source.width / source.height) * 100) / 100)
+  const setCanvasSize = useEditorStore((s) => s.setCanvasSize)
+  const [w, setW] = useState(String(canvas.width))
+  const [h, setH] = useState(String(canvas.height))
+  const [shown, setShown] = useState({ width: canvas.width, height: canvas.height })
+  // Keep the custom fields in step when the size changes elsewhere (presets, templates, undo).
+  if (shown.width !== canvas.width || shown.height !== canvas.height) {
+    setShown({ width: canvas.width, height: canvas.height })
+    setW(String(canvas.width))
+    setH(String(canvas.height))
+  }
+  const applyCustom = () => {
+    const width = Number(w)
+    const height = Number(h)
+    if (width > 0 && height > 0) setCanvasSize('custom', { width, height })
+  }
 
   return (
-    <PanelSection title="Video position">
-      <Row label="Zoom">
-        <Slider
-          testId="video-zoom"
-          min={0.5}
-          max={Math.max(3, fillHeight)}
-          step={0.01}
-          value={vf.scale}
-          onChange={(scale) => setVideoFrame({ scale })}
+    <PanelSection title="Canvas">
+      <div className="mb-2 grid grid-cols-5 gap-1" data-testid="canvas-presets">
+        {CANVAS_PRESETS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            data-testid={`canvas-${p.id}`}
+            aria-pressed={canvas.preset === p.id}
+            title={
+              p.size
+                ? `${p.size.width} × ${p.size.height}`
+                : source
+                  ? `The video's size (${source.width} × ${source.height})`
+                  : "The video's size"
+            }
+            className={`h-7 rounded-md border text-[12px] ${canvas.preset === p.id ? 'border-accent bg-accent-soft text-fg' : 'border-line bg-raised text-muted hover:text-fg'}`}
+            onClick={() => setCanvasSize(p.id)}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <Row label="Size">
+        <input
+          aria-label="Canvas width"
+          data-testid="canvas-width"
+          className="h-7 w-full min-w-0 rounded-md border border-line bg-app px-2 font-mono text-[12px] focus:border-faint focus:outline-none"
+          value={w}
+          onChange={(e) => setW(e.target.value.replace(/\D/g, ''))}
+          onBlur={applyCustom}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
-        <span className="w-10 text-right font-mono text-[11px] text-muted">
-          {Math.round(vf.scale * 100)}%
-        </span>
+        <span className="text-faint">×</span>
+        <input
+          aria-label="Canvas height"
+          data-testid="canvas-height"
+          className="h-7 w-full min-w-0 rounded-md border border-line bg-app px-2 font-mono text-[12px] focus:border-faint focus:outline-none"
+          value={h}
+          onChange={(e) => setH(e.target.value.replace(/\D/g, ''))}
+          onBlur={applyCustom}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
       </Row>
-      <Row label="Offset">
-        <NumberInput label="X" value={vf.offsetX} onChange={(offsetX) => setVideoFrame({ offsetX })} />
+      <p className="text-[11px] text-faint">
+        Every part is exported at this size. Changing it re-fits the video.
+      </p>
+    </PanelSection>
+  )
+}
+
+export function VideoProps() {
+  const vf = useEditorStore((s) => s.project.videoFrame)
+  const source = useEditorStore((s) => s.project.source)
+  const canvas = useEditorStore((s) => s.project.canvas)
+  const setVideoFrame = useEditorStore((s) => s.setVideoFrame)
+  const fitVideoFrame = useEditorStore((s) => s.fitVideoFrame)
+  if (!source) return null
+  const aspect = source.height / source.width
+  const zoom = Math.round((vf.width / source.width) * 100)
+
+  return (
+    <PanelSection title="Video">
+      <p className="mb-2 text-faint">Drag the video on the canvas to move it; drag a corner to resize.</p>
+      <Row label="Position">
+        <NumberInput
+          label="X"
+          testId="video-x"
+          value={vf.x}
+          onChange={(x) => setVideoFrame({ x: Math.round(x) })}
+        />
         <NumberInput
           label="Y"
-          testId="video-offset-y"
-          value={vf.offsetY}
-          onChange={(offsetY) => setVideoFrame({ offsetY })}
+          testId="video-y"
+          value={vf.y}
+          onChange={(y) => setVideoFrame({ y: Math.round(y) })}
         />
       </Row>
-      <div className="grid grid-cols-3 gap-1">
+      <Row label="Size">
+        <NumberInput
+          label="W"
+          testId="video-w"
+          value={vf.width}
+          min={32}
+          onChange={(width) => {
+            // Resize around the centre, keeping the video's aspect ratio.
+            const w2 = Math.round(width)
+            const h2 = Math.round(w2 * aspect)
+            setVideoFrame({
+              x: Math.round(vf.x + (vf.width - w2) / 2),
+              y: Math.round(vf.y + (vf.height - h2) / 2),
+              width: w2,
+              height: h2,
+            })
+          }}
+        />
+        <span className="w-16 shrink-0 text-right font-mono text-[11px] text-faint" data-testid="video-h">
+          H {vf.height}
+        </span>
+      </Row>
+      <p className="mb-2 font-mono text-[11px] text-faint">
+        {zoom}% of the video&apos;s pixels · canvas {canvas.width} × {canvas.height}
+      </p>
+      <div className="grid grid-cols-4 gap-1">
         <Button
           className="h-7 justify-center px-1 text-[12px]"
-          onClick={() => setVideoFrame({ scale: 1, offsetX: 0, offsetY: 0 })}
+          data-testid="video-fit"
+          title="Whole video visible"
+          onClick={() => fitVideoFrame('fit')}
         >
-          Contain
+          Fit
         </Button>
         <Button
           className="h-7 justify-center px-1 text-[12px]"
-          title="Centre the video between the top and bottom safe-area edges"
-          data-testid="center-in-safe"
-          onClick={() => setVideoFrame({ offsetX: 0, offsetY: Math.round((safe.top - safe.bottom) / 2) })}
-        >
-          Safe centre
-        </Button>
-        <Button
-          className="h-7 justify-center px-1 text-[12px]"
-          onClick={() => setVideoFrame({ scale: fillHeight, offsetX: 0, offsetY: 0 })}
+          data-testid="video-fill"
+          title="Cover the canvas (crops edges)"
+          onClick={() => fitVideoFrame('fill')}
         >
           Fill
+        </Button>
+        <Button
+          className="h-7 justify-center px-1 text-[12px]"
+          data-testid="video-actual"
+          title="One video pixel per canvas pixel"
+          onClick={() => fitVideoFrame('actual')}
+        >
+          1:1
+        </Button>
+        <Button
+          className="h-7 justify-center px-1 text-[12px]"
+          data-testid="video-center"
+          title="Centre on the canvas"
+          onClick={() => setVideoFrame(centerRect(vf, canvas))}
+        >
+          Centre
         </Button>
       </div>
     </PanelSection>
@@ -154,51 +257,68 @@ export function BackgroundProps() {
 
 export function SafeAreaProps() {
   const safe = useEditorStore((s) => s.project.canvas.safeArea)
+  const enabled = useEditorStore((s) => s.project.canvas.safeAreaEnabled)
   const setSafeArea = useEditorStore((s) => s.setSafeArea)
+  const setSafeAreaEnabled = useEditorStore((s) => s.setSafeAreaEnabled)
   const resetSafeArea = useEditorStore((s) => s.resetSafeArea)
-  const { showSafeArea, toggleSafeArea, showZoneGuides, toggleZoneGuides } = useUiStore()
+  const { showZoneGuides, toggleZoneGuides } = useUiStore()
 
   return (
     <PanelSection
-      title="Safe area"
+      title="Guides"
       action={
-        <button
-          type="button"
-          title="Reset to defaults"
-          className="text-muted hover:text-fg"
-          onClick={resetSafeArea}
-        >
-          <RotateCcw size={13} />
-        </button>
+        enabled ? (
+          <button
+            type="button"
+            title="Reset safe area to defaults"
+            className="text-muted hover:text-fg"
+            onClick={resetSafeArea}
+          >
+            <RotateCcw size={13} />
+          </button>
+        ) : undefined
       }
     >
-      <p className="mb-2 text-faint">
-        Approximate area the Reels UI covers. Keep key text inside the dashed box.
-      </p>
-      <Row label="Top / bottom">
-        <NumberInput
-          testId="safe-top"
-          value={safe.top}
-          min={0}
-          max={900}
-          onChange={(top) => setSafeArea({ top })}
+      <div className="mb-2 flex flex-col gap-1.5">
+        <Toggle
+          label="Safe area (e.g. Reels buttons)"
+          testId="safe-area-toggle"
+          checked={enabled}
+          onChange={setSafeAreaEnabled}
         />
-        <NumberInput
-          testId="safe-bottom"
-          value={safe.bottom}
-          min={0}
-          max={900}
-          onChange={(bottom) => setSafeArea({ bottom })}
+        <Toggle
+          label="Lines at the video's top and bottom edges"
+          checked={showZoneGuides}
+          onChange={toggleZoneGuides}
         />
-      </Row>
-      <Row label="Left / right">
-        <NumberInput value={safe.left} min={0} max={500} onChange={(left) => setSafeArea({ left })} />
-        <NumberInput value={safe.right} min={0} max={500} onChange={(right) => setSafeArea({ right })} />
-      </Row>
-      <div className="flex gap-4">
-        <Toggle label="Show safe area" checked={showSafeArea} onChange={toggleSafeArea} />
-        <Toggle label="Zone guides" checked={showZoneGuides} onChange={toggleZoneGuides} />
       </div>
+      {enabled && (
+        <>
+          <p className="mb-2 text-faint">
+            Margins a platform's UI may cover. Export warns about layers inside them.
+          </p>
+          <Row label="Top / bottom">
+            <NumberInput
+              testId="safe-top"
+              value={safe.top}
+              min={0}
+              max={2000}
+              onChange={(top) => setSafeArea({ top })}
+            />
+            <NumberInput
+              testId="safe-bottom"
+              value={safe.bottom}
+              min={0}
+              max={2000}
+              onChange={(bottom) => setSafeArea({ bottom })}
+            />
+          </Row>
+          <Row label="Left / right">
+            <NumberInput value={safe.left} min={0} max={2000} onChange={(left) => setSafeArea({ left })} />
+            <NumberInput value={safe.right} min={0} max={2000} onChange={(right) => setSafeArea({ right })} />
+          </Row>
+        </>
+      )}
     </PanelSection>
   )
 }

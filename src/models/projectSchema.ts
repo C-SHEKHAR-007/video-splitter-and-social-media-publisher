@@ -70,14 +70,28 @@ export const backgroundSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('image'), assetId: z.string().min(1), fit: z.enum(['cover', 'contain']) }),
 ])
 
+const evenSize = z
+  .number()
+  .int()
+  .min(64)
+  .max(4096)
+  .refine((n) => n % 2 === 0, 'must be even')
+
 export const canvasSchema = z.object({
-  width: z.literal(1080),
-  height: z.literal(1920),
+  width: evenSize,
+  height: evenSize,
+  preset: z.enum(['original', '9:16', '16:9', '1:1', '4:5', 'custom']),
   background: backgroundSchema,
+  safeAreaEnabled: z.boolean(),
   safeArea: insets,
 })
 
-export const videoFrameSchema = z.object({ scale: z.number().positive(), offsetX: finite, offsetY: finite })
+export const videoFrameSchema = z.object({
+  x: finite,
+  y: finite,
+  width: z.number().positive(),
+  height: z.number().positive(),
+})
 
 const sourceSchema = z.object({
   path: z.string().min(1),
@@ -95,7 +109,7 @@ const sourceSchema = z.object({
 })
 
 const exportSettingsSchema = z.object({
-  resolution: z.enum(['1080x1920', '720x1280']),
+  outputScale: z.number().gt(0).max(1),
   fps: z.union([z.literal('source'), z.literal(30), z.literal(60)]),
   quality: z.enum(['fast', 'balanced', 'high']),
   encoder: z.enum(['libx264', 'h264_vaapi', 'h264_nvenc']),
@@ -107,7 +121,7 @@ const exportSettingsSchema = z.object({
 })
 
 export const projectSchema = z.object({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(2),
   id: z.string().min(1),
   name: z.string(),
   source: sourceSchema.nullable(),

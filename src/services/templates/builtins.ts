@@ -5,18 +5,21 @@ import type { Template } from '@/models/template'
 // Built-in designs. Positions are relative to their zone and chosen so every layer stays inside the
 // default safe area for 16:9 *and* 4:3 sources (4:3 leaves only ~135 px of bottom zone above the Reels UI).
 
-const t = (id: string, patch: Parameters<typeof createTextLayer>[1]) => ({
-  ...createTextLayer(null, patch),
+const t = (id: string, patch: Parameters<typeof createTextLayer>[2]) => ({
+  ...createTextLayer({ width: 1080, height: 1920 }, null, patch),
   id,
 })
 
 const base = {
   format: 'reel-studio-template' as const,
-  schemaVersion: 1 as const,
+  schemaVersion: 2 as const,
   builtIn: true,
-  videoFrame: { scale: 1, offsetX: 0, offsetY: 0 },
+  videoFrame: null, // fit the video into the canvas
   assets: {},
 }
+
+// Built-ins are 9:16 Reel designs with the safe-area guide on.
+const reel = { width: 1080, height: 1920, preset: '9:16' as const, safeAreaEnabled: true }
 
 export const BUILT_IN_TEMPLATES: Template[] = [
   {
@@ -24,8 +27,7 @@ export const BUILT_IN_TEMPLATES: Template[] = [
     id: 'builtin-drama',
     name: 'Drama',
     canvas: {
-      width: 1080,
-      height: 1920,
+      ...reel,
       background: { type: 'gradient', from: '#3B0A14', to: '#0A0A0F', angle: 180 },
       safeArea: { ...DEFAULT_SAFE_AREA },
     },
@@ -76,8 +78,7 @@ export const BUILT_IN_TEMPLATES: Template[] = [
     id: 'builtin-comedy',
     name: 'Comedy',
     canvas: {
-      width: 1080,
-      height: 1920,
+      ...reel,
       background: { type: 'color', color: '#FFD60A' },
       safeArea: { ...DEFAULT_SAFE_AREA },
     },
@@ -115,8 +116,7 @@ export const BUILT_IN_TEMPLATES: Template[] = [
     id: 'builtin-minimal',
     name: 'Minimal',
     canvas: {
-      width: 1080,
-      height: 1920,
+      ...reel,
       background: { type: 'color', color: '#000000' },
       safeArea: { ...DEFAULT_SAFE_AREA },
     },

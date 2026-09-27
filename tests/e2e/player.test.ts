@@ -38,20 +38,27 @@ afterAll(async () => {
 })
 
 /** Grayscale thumbnail of the frame the preview is showing. */
-async function previewThumb(): Promise<Buffer> {
-  const values = await page.evaluate(async ([w, h]) => {
-    const video = document.querySelector<HTMLVideoElement>('[data-testid=preview-video]')!
-    while (video.seeking || video.readyState < 2) await new Promise((r) => setTimeout(r, 20))
-    await new Promise((r) => setTimeout(r, 150))
-    const canvas = new OffscreenCanvas(w, h)
-    const ctx = canvas.getContext('2d')!
-    ctx.drawImage(video, 0, 0, w, h)
-    const { data } = ctx.getImageData(0, 0, w, h)
-    const gray: number[] = []
-    for (let i = 0; i < data.length; i += 4)
-      gray.push(Math.round(0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!))
-    return gray
-  }, THUMB)
+/** Grayscale thumbnail of the frame the preview shows, once its clock is inside `frame` (29.97 fps). */
+async function previewThumb(frame: number): Promise<Buffer> {
+  const values = await page.evaluate(
+    async ([w, h, f]) => {
+      const video = document.querySelector<HTMLVideoElement>('[data-testid=preview-video]')!
+      const inFrame = () => Math.floor((video.currentTime * 30000) / 1001 + 1e-6) === f
+      const deadline = Date.now() + 5000
+      while ((video.seeking || video.readyState < 2 || !inFrame()) && Date.now() < deadline)
+        await new Promise((r) => setTimeout(r, 20))
+      await new Promise((r) => setTimeout(r, 150))
+      const canvas = new OffscreenCanvas(w, h)
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(video, 0, 0, w, h)
+      const { data } = ctx.getImageData(0, 0, w, h)
+      const gray: number[] = []
+      for (let i = 0; i < data.length; i += 4)
+        gray.push(Math.round(0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!))
+      return gray
+    },
+    [...THUMB, frame] as const,
+  )
   return Buffer.from(values)
 }
 
@@ -101,31 +108,39 @@ describe('Phase 2 in the real Electron app', () => {
     await page.waitForFunction(
       () => document.querySelector<HTMLVideoElement>('[data-testid=preview-video]')!.readyState >= 2,
     )
-    const box = await page.getByTestId('preview-video').evaluate((v) => {
-      const s = (v as HTMLVideoElement).style
-      return [s.left, s.top, s.width, s.height]
-    })
-    expect(box).toEqual(['0px', '656px', '1080px', '608px'])
+    const box = () =>
+      page.getByTestId('preview-video').evaluate((v) => {
+        const s = (v as HTMLVideoElement).style
+        return [s.left, s.top, s.width, s.height]
+      })
+    // A new project's canvas is the video's own size, and the video fills it.
+    expect(await page.getByTestId('canvas-size').textContent()).toMatch(/^1920 × 1080/)
+    expect(await box()).toEqual(['0px', '0px', '1920px', '1080px'])
+    // 9:16 is one click away; the video is fitted into it.
+    await page.keyboard.press('Escape')
+    await page.getByTestId('canvas-9:16').click()
+    await expect.poll(box).toEqual(['0px', '656px', '1080px', '608px'])
   })
 
   it('seeks to exact frames (fix F5)', async () => {
     for (const target of [0, 1, 300, 301, 599, 898]) {
       await goToFrame(target)
       const candidates = [target - 1, target, target + 1].filter((c) => c >= 0 && c < 899)
-      expect(bestSourceMatch(await previewThumb(), candidates), `frame ${target}`).toBe(target)
+      expect(bestSourceMatch(await previewThumb(target), candidates), `frame ${target}`).toBe(target)
     }
   })
 
   it('steps one frame with the arrow keys', async () => {
     await goToFrame(300)
-    await page.getByTestId('stage-canvas').click()
+    // Nothing selected: arrows step frames (with the video or a layer selected they nudge it).
+    await page.keyboard.press('Escape')
     await page.keyboard.press('ArrowRight')
     await expect.poll(() => page.getByTestId('frame-field').inputValue()).toBe('301')
-    expect(bestSourceMatch(await previewThumb(), [300, 301, 302])).toBe(301)
+    expect(bestSourceMatch(await previewThumb(301), [300, 301, 302])).toBe(301)
     await page.keyboard.press('ArrowLeft')
     await page.keyboard.press('ArrowLeft')
     await expect.poll(() => page.getByTestId('frame-field').inputValue()).toBe('299')
-    expect(bestSourceMatch(await previewThumb(), [298, 299, 300])).toBe(299)
+    expect(bestSourceMatch(await previewThumb(299), [298, 299, 300])).toBe(299)
   })
 
   it('plays and pauses with Space', async () => {

@@ -6,11 +6,10 @@ describe('createEmptyProject', () => {
     const p = createEmptyProject('Drama')
     expect(p.schemaVersion).toBe(SCHEMA_VERSION)
     expect(p.name).toBe('Drama')
-    expect(p.canvas.width).toBe(1080)
-    expect(p.canvas.height).toBe(1920)
+    expect(p.canvas).toMatchObject({ width: 1920, height: 1080, preset: 'original', safeAreaEnabled: false })
     expect(p.source).toBeNull()
     expect(p.splits).toEqual([])
-    expect(p.export.resolution).toBe('1080x1920')
+    expect(p.export.outputScale).toBe(1)
     expect(p.export.audioFades).toBe(true)
   })
 

@@ -1,26 +1,21 @@
-import { DESIGN_HEIGHT, DESIGN_WIDTH } from '@/models/geometry'
 import { useEditorStore } from '@/store/editorStore'
 
-/** Shades the edges the Reels UI is likely to cover (PLAN §4, fix P1). */
+/** Shades the edges a platform UI (e.g. Reels buttons) may cover. Shown only when the guide is enabled. */
 export function SafeAreaOverlay() {
-  const { top, right, bottom, left } = useEditorStore((s) => s.project.canvas.safeArea)
+  const { width, height, safeArea } = useEditorStore((s) => s.project.canvas)
+  const { top, right, bottom, left } = safeArea
   const shade = 'absolute bg-warn/[0.05]'
+  const innerH = Math.max(0, height - top - bottom)
 
   return (
     <div className="pointer-events-none absolute inset-0" data-testid="safe-area">
-      <div className={shade} style={{ left: 0, top: 0, width: DESIGN_WIDTH, height: top }} />
-      <div
-        className={shade}
-        style={{ left: 0, top: DESIGN_HEIGHT - bottom, width: DESIGN_WIDTH, height: bottom }}
-      />
-      <div className={shade} style={{ left: 0, top, width: left, height: DESIGN_HEIGHT - top - bottom }} />
-      <div
-        className={shade}
-        style={{ left: DESIGN_WIDTH - right, top, width: right, height: DESIGN_HEIGHT - top - bottom }}
-      />
+      <div className={shade} style={{ left: 0, top: 0, width, height: top }} />
+      <div className={shade} style={{ left: 0, top: height - bottom, width, height: bottom }} />
+      <div className={shade} style={{ left: 0, top, width: left, height: innerH }} />
+      <div className={shade} style={{ left: width - right, top, width: right, height: innerH }} />
       <div
         className="absolute border-4 border-dashed border-warn/40"
-        style={{ left, top, width: DESIGN_WIDTH - left - right, height: DESIGN_HEIGHT - top - bottom }}
+        style={{ left, top, width: Math.max(0, width - left - right), height: innerH }}
       />
     </div>
   )

@@ -2,7 +2,7 @@ import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 import { PanelSection } from '../ui/Panel'
 import { LayerProps } from './LayerProps'
-import { BackgroundProps, SafeAreaProps, VideoFrameProps } from './ProjectProps'
+import { BackgroundProps, CanvasProps, SafeAreaProps, VideoProps } from './ProjectProps'
 import { SourceInfo } from './SourceInfo'
 
 export function PropertiesPanel() {
@@ -16,12 +16,22 @@ export function PropertiesPanel() {
     <aside className="min-h-0 overflow-y-auto border-l border-line bg-panel" data-testid="properties-panel">
       {layer ? (
         <LayerProps key={layer.id} layer={layer} />
+      ) : selection.kind === 'video' ? (
+        <>
+          <VideoProps />
+          {source && (
+            <PanelSection title="Source">
+              <SourceInfo source={source} />
+            </PanelSection>
+          )}
+        </>
       ) : (
         <>
           <PanelSection title="Source">
             {source ? <SourceInfo source={source} /> : <p className="text-faint">No video imported.</p>}
           </PanelSection>
-          <VideoFrameProps />
+          <CanvasProps />
+          <VideoProps />
           <BackgroundProps />
           <SafeAreaProps />
         </>

@@ -19,11 +19,12 @@ import { Button } from '../ui/Button'
 import { PanelSection } from '../ui/Panel'
 import { ColorInput, NumberInput, Row, Segmented, Select, Slider, TextArea, Toggle } from '../ui/controls'
 
+// What X/Y are measured from. "Canvas" is the default; the others follow the video when it moves.
 const ANCHORS: { value: Anchor; label: string }[] = [
-  { value: 'top-zone', label: 'Top zone' },
-  { value: 'bottom-zone', label: 'Bottom zone' },
-  { value: 'video', label: 'Video' },
   { value: 'canvas', label: 'Canvas' },
+  { value: 'video', label: 'Video' },
+  { value: 'top-zone', label: 'Above the video' },
+  { value: 'bottom-zone', label: 'Below the video' },
 ]
 
 const TOKENS = ['{part}', '{total}', '{name}', '{start}', '{end}']
@@ -31,6 +32,7 @@ const TOKENS = ['{part}', '{total}', '{name}', '{start}', '{end}']
 export function LayerProps({ layer }: { layer: Layer }) {
   const update = useEditorStore((s) => s.updateLayer)
   const layout = useDesignLayout()
+  const canvas = useEditorStore((s) => s.project.canvas)
   const set = (patch: Record<string, unknown>) => update(layer.id, patch)
 
   return (
@@ -49,7 +51,7 @@ export function LayerProps({ layer }: { layer: Layer }) {
             testId="anchor-select"
             value={layer.anchor}
             options={ANCHORS}
-            onChange={(anchor) => set({ anchor, ...reanchor(layer, anchor, layout) })}
+            onChange={(anchor) => set({ anchor, ...reanchor(layer, anchor, layout, canvas) })}
           />
         </Row>
         <Row label="Position">

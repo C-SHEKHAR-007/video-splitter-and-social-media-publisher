@@ -42,7 +42,7 @@ export async function runPreflight(
     checks.push({ id: 'folder', level: 'error', message: `The export folder is not writable: ${folder.dir}` })
 
   const seconds = jobs.reduce((t, j) => t + j.part.duration, 0)
-  const needed = estimateBytes(project.export, seconds)
+  const needed = estimateBytes(project.export, seconds, project.canvas)
   const free = folder.info?.freeBytes
   if (free != null && needed > free) {
     checks.push({

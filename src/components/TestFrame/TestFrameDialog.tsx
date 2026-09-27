@@ -27,7 +27,7 @@ export function TestFrameDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<CompareResult | null>(null)
   const [view, setView] = useState<View>('side')
-  const [size] = useState(() => outputSize(useEditorStore.getState().project.export))
+  const [size] = useState(() => outputSize(useEditorStore.getState().project))
 
   useEffect(() => {
     let live = true
@@ -43,13 +43,13 @@ export function TestFrameDialog({ onClose }: { onClose: () => void }) {
       const tokens = tokensFor(project, part, includedCount(parts))
       const { width, height } = size
       const outLayout = computeLayout(project, width, height)!
-      const designLayout = computeLayout(project, 1080, 1920)!
+      const designLayout = computeLayout(project, project.canvas.width, project.canvas.height)!
 
       // Preview composite at the export size: the same recipe the stage uses.
       while (video.seeking || video.readyState < 2) await new Promise((r) => setTimeout(r, 20))
       await ensureFonts(project, [tokens])
       const images = await loadAssets(project.assets)
-      const input = { project, designLayout, images, tokens, scale: width / 1080 }
+      const input = { project, designLayout, images, tokens, scale: width / project.canvas.width }
       const pc = previewRef.current!.getContext('2d', { willReadFrequently: true })!
       drawBackground(pc, input)
       pc.setTransform(1, 0, 0, 1, 0, 0)

@@ -4,6 +4,7 @@ import type { ImageAsset } from '@/models/layer'
 import { redo, undo, useEditorStore } from '@/store/editorStore'
 import { beginTransaction, commitTransaction } from '@/store/transactions'
 
+const C = { width: 1080, height: 1920 }
 const state = () => useEditorStore.getState()
 const history = () => useEditorStore.temporal.getState()
 const asset: ImageAsset = {
@@ -31,8 +32,8 @@ describe('editorStore', () => {
   })
 
   it('adds, updates, reorders, duplicates and removes layers', () => {
-    const a = createTextLayer(null, { name: 'A' })
-    const b = createTextLayer(null, { name: 'B' })
+    const a = createTextLayer(C, null, { name: 'A' })
+    const b = createTextLayer(C, null, { name: 'B' })
     state().addLayer(a)
     state().addLayer(b)
     state().updateLayer(a.id, { text: 'Hello' })
@@ -50,7 +51,7 @@ describe('editorStore', () => {
   })
 
   it('removes an image asset when its last layer is deleted', () => {
-    const layer = createImageLayer(asset, null, { kind: 'logo' })
+    const layer = createImageLayer(asset, C, { kind: 'logo' })
     state().addLayer(layer, asset)
     expect(state().project.assets['a1']).toBeDefined()
     state().removeLayer(layer.id)
@@ -58,7 +59,7 @@ describe('editorStore', () => {
   })
 
   it('records a whole drag as one undo step (fix P4)', () => {
-    const layer = createTextLayer(null)
+    const layer = createTextLayer(C, null)
     state().addLayer(layer)
     const steps = history().pastStates.length
 
@@ -75,7 +76,7 @@ describe('editorStore', () => {
   })
 
   it('does not record an empty transaction', () => {
-    state().addLayer(createTextLayer(null))
+    state().addLayer(createTextLayer(C, null))
     const steps = history().pastStates.length
     beginTransaction()
     commitTransaction()
@@ -149,5 +150,75 @@ describe('editorStore splits', () => {
     state().addSplit(150)
     undo()
     expect(state().project.splits).toEqual([])
+  })
+})
+
+describe('editorStore canvas and video', () => {
+  const hd = {
+    path: '/v.mp4',
+    width: 1920,
+    height: 1080,
+    duration: 10,
+    fps: { num: 30, den: 1 },
+    frameCount: 300,
+    isVfr: false,
+    hasAudio: true,
+    videoCodec: 'h264',
+    colorSpace: 'bt709' as const,
+    colorRange: 'tv' as const,
+    sizeBytes: 1,
+  }
+
+  beforeEach(() => {
+    state().newProject()
+    history().clear()
+  })
+
+  it('an Original canvas adopts the imported video size and the video fills it', () => {
+    state().setSource(hd)
+    expect(state().project.canvas).toMatchObject({ width: 1920, height: 1080, preset: 'original' })
+    expect(state().project.videoFrame).toEqual({ x: 0, y: 0, width: 1920, height: 1080 })
+    state().setSource({ ...hd, width: 1280, height: 720 })
+    expect(state().project.canvas).toMatchObject({ width: 1280, height: 720 })
+  })
+
+  it('a preset canvas keeps its size on import and fits the video inside', () => {
+    state().setCanvasSize('9:16')
+    state().setSource(hd)
+    expect(state().project.canvas).toMatchObject({ width: 1080, height: 1920, preset: '9:16' })
+    expect(state().project.videoFrame).toEqual({ x: 0, y: 656, width: 1080, height: 608 })
+  })
+
+  it('changing the canvas re-fits the video; custom sizes are made even', () => {
+    state().setSource(hd)
+    state().setCanvasSize('custom', { width: 1001, height: 1001 })
+    expect(state().project.canvas).toMatchObject({ width: 1002, height: 1002, preset: 'custom' })
+    expect(state().project.videoFrame).toEqual({ x: 0, y: 219, width: 1002, height: 564 })
+  })
+
+  it('fit modes place the video', () => {
+    state().setCanvasSize('1:1')
+    state().setSource(hd)
+    state().fitVideoFrame('fill')
+    expect(state().project.videoFrame).toEqual({ x: -420, y: 0, width: 1920, height: 1080 })
+    state().fitVideoFrame('fit')
+    expect(state().project.videoFrame).toEqual({ x: 0, y: 236, width: 1080, height: 608 })
+  })
+
+  it('moving the video and changing the canvas are undoable', () => {
+    state().setSource(hd)
+    state().setVideoFrame({ x: 50 })
+    state().setCanvasSize('9:16')
+    undo()
+    expect(state().project.canvas.width).toBe(1920)
+    expect(state().project.videoFrame.x).toBe(50)
+    undo()
+    expect(state().project.videoFrame.x).toBe(0)
+  })
+
+  it('the safe-area guide is off by default and can be turned on', () => {
+    expect(state().project.canvas.safeAreaEnabled).toBe(false)
+    state().setSafeAreaEnabled(true)
+    expect(state().project.canvas.safeAreaEnabled).toBe(true)
   })
 })

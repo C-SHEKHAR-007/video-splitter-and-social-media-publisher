@@ -24,12 +24,14 @@ export const thumbnailSchema = z.object({
 
 const fps = z.object({ num: z.number().int().positive(), den: z.number().int().positive() })
 const png = z.instanceof(Uint8Array).refine((b) => b.byteLength < 64 * 1024 * 1024, 'PNG too large')
-const outputSize = z
-  .object({ width: z.number().int(), height: z.number().int() })
-  .refine(
-    (o) => (o.width === 1080 && o.height === 1920) || (o.width === 720 && o.height === 1280),
-    'Unsupported output size',
-  )
+// Any even size the canvas allows (yuv420p needs even dimensions).
+const dimension = z
+  .number()
+  .int()
+  .min(32)
+  .max(4096)
+  .refine((n) => n % 2 === 0, 'must be even')
+const outputSize = z.object({ width: dimension, height: dimension })
 // A bare file name: no directories, no traversal.
 const fileName = z
   .string()

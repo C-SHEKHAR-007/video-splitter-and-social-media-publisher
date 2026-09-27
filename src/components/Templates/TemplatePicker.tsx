@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Trash2, X } from 'lucide-react'
 import { computeLayout } from '@/layout/computeLayout'
+import { fitVideo, withAspect } from '@/layout/videoFit'
+import { presetSize } from '@/models/canvasPresets'
 import type { Project } from '@/models/project'
 import type { Template } from '@/models/template'
 import { requestFonts } from '@/render/fonts'
@@ -16,7 +18,8 @@ import { askConfirm } from '@/store/confirmStore'
 import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 
-const PREVIEW_SCALE = 0.16
+/** Previews fit a 176 × 310 box whatever the template's canvas shape. */
+const BOX = { width: 176, height: 310 }
 
 /** The template applied to the current video (or a 16:9 placeholder), drawn by the real renderer. */
 function TemplatePreview({ template }: { template: Template }) {
@@ -30,21 +33,20 @@ function TemplatePreview({ template }: { template: Template }) {
     return () => document.fonts.removeEventListener('loadingdone', bump)
   }, [])
 
+  const source = current.source ?? { width: 1920, height: 1080 }
+  const size = presetSize(template.canvas.preset, source, template.canvas)
+  const scale = Math.min(BOX.width / size.width, BOX.height / size.height)
+
   useLayoutEffect(() => {
-    const placeholder = { width: 1920, height: 1080 }
     const project: Project = {
       ...current,
       source:
         current.source ??
-        ({
-          ...placeholder,
-          path: '',
-          duration: 1,
-          fps: { num: 30, den: 1 },
-          frameCount: 30,
-        } as Project['source']),
-      canvas: template.canvas,
-      videoFrame: template.videoFrame,
+        ({ ...source, path: '', duration: 1, fps: { num: 30, den: 1 }, frameCount: 30 } as Project['source']),
+      canvas: { ...template.canvas, ...size },
+      videoFrame: template.videoFrame
+        ? withAspect(template.videoFrame, source)
+        : fitVideo(source, size, 'fit'),
       layers: template.layers,
       assets: template.assets,
     }
@@ -60,34 +62,30 @@ function TemplatePreview({ template }: { template: Template }) {
     void loadAssets(template.assets).then((images) => {
       const ctx = ref.current?.getContext('2d')
       if (!live || !ctx) return
-      const designLayout = computeLayout(project, 1080, 1920)
-      const input = { project, designLayout, images, tokens, scale: PREVIEW_SCALE }
+      const designLayout = computeLayout(project, size.width, size.height)
+      const input = { project, designLayout, images, tokens, scale }
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
       drawBackground(ctx, input)
       if (designLayout) {
         const v = designLayout.video
         ctx.fillStyle = '#3a3f4b'
-        ctx.fillRect(
-          v.x * PREVIEW_SCALE,
-          v.y * PREVIEW_SCALE,
-          v.width * PREVIEW_SCALE,
-          v.height * PREVIEW_SCALE,
-        )
+        ctx.fillRect(v.x * scale, v.y * scale, v.width * scale, v.height * scale)
       }
       drawLayers(ctx, input)
     })
     return () => {
       live = false
     }
-  }, [template, current, fontsVersion])
+  }, [template, current, fontsVersion, size.width, size.height, scale]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <canvas
       ref={ref}
-      width={1080 * PREVIEW_SCALE}
-      height={1920 * PREVIEW_SCALE}
+      width={Math.round(size.width * scale)}
+      height={Math.round(size.height * scale)}
       className="rounded border border-line"
+      data-testid="template-preview"
     />
   )
 }

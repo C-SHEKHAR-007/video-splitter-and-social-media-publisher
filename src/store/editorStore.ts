@@ -1,7 +1,9 @@
 import { create, useStore } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { temporal, type TemporalState } from 'zundo'
-import type { Insets } from '@/models/geometry'
+import { presetSize, type CanvasPreset } from '@/models/canvasPresets'
+import type { Insets, Size } from '@/models/geometry'
+import { fitVideo, withAspect, type VideoFitMode } from '@/layout/videoFit'
 import type { ExportSettings } from '@/models/export'
 import type { ImageAsset, Layer } from '@/models/layer'
 import {
@@ -38,6 +40,11 @@ interface EditorState {
   addAsset: (asset: ImageAsset) => void
   setBackground: (background: Background) => void
   setVideoFrame: (frame: Partial<VideoFrame>) => void
+  /** Places the video by a fit mode (fit / fill / 1:1 pixels), centred. */
+  fitVideoFrame: (mode: VideoFitMode) => void
+  /** Changes the output frame; the video is re-fitted into it. */
+  setCanvasSize: (preset: CanvasPreset, custom?: Size) => void
+  setSafeAreaEnabled: (enabled: boolean) => void
   setSafeArea: (insets: Partial<Insets>) => void
   resetSafeArea: () => void
   /** Adds a split at a frame if every resulting part stays ≥ 1 s. */
@@ -85,10 +92,15 @@ export const useEditorStore = create<EditorState>()(
           s.project.splits = []
           s.project.partMeta = {}
           if (s.project.name === 'Untitled') s.project.name = fileStem(source.path)
+          // "Original" canvases adopt the video's size; then the video is fitted into the canvas.
+          if (s.project.canvas.preset === 'original')
+            Object.assign(s.project.canvas, presetSize('original', source, s.project.canvas))
+          s.project.videoFrame = fitVideo(source, s.project.canvas, 'fit')
         }),
       relinkSource: (source) =>
         set((s) => {
           s.project.source = source
+          s.project.videoFrame = withAspect(s.project.videoFrame, source)
           s.project.splits = s.project.splits.filter((f) => f < source.frameCount)
           s.project.partMeta = remapMeta(s.project.partMeta, s.project.splits)
         }),
@@ -145,6 +157,22 @@ export const useEditorStore = create<EditorState>()(
         set((s) => {
           Object.assign(s.project.videoFrame, frame)
         }),
+      fitVideoFrame: (mode) =>
+        set((s) => {
+          if (s.project.source) s.project.videoFrame = fitVideo(s.project.source, s.project.canvas, mode)
+        }),
+      setCanvasSize: (preset, custom) =>
+        set((s) => {
+          const size = presetSize(preset, s.project.source, custom ?? s.project.canvas)
+          s.project.canvas.preset = preset
+          s.project.canvas.width = size.width
+          s.project.canvas.height = size.height
+          if (s.project.source) s.project.videoFrame = fitVideo(s.project.source, size, 'fit')
+        }),
+      setSafeAreaEnabled: (enabled) =>
+        set((s) => {
+          s.project.canvas.safeAreaEnabled = enabled
+        }),
       setSafeArea: (insets) =>
         set((s) => {
           Object.assign(s.project.canvas.safeArea, insets)
@@ -198,8 +226,13 @@ export const useEditorStore = create<EditorState>()(
       applyTemplate: (template) =>
         set((s) => {
           const t = structuredClone(template)
-          s.project.canvas = t.canvas
-          s.project.videoFrame = t.videoFrame
+          const size = presetSize(t.canvas.preset, s.project.source, t.canvas)
+          s.project.canvas = { ...t.canvas, ...size }
+          if (s.project.source) {
+            s.project.videoFrame = t.videoFrame
+              ? withAspect(t.videoFrame, s.project.source)
+              : fitVideo(s.project.source, size, 'fit')
+          }
           s.project.layers = t.layers.map((l) => ({ ...l, id: createId() }))
           s.project.assets = t.assets
           pruneAssets(s.project)

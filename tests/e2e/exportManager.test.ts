@@ -5,7 +5,15 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { QueueState } from '@shared/export'
 import { fixture, streams } from '../engine/helpers'
-import { blurInputs, importVideo, launchApp, screenshotDir, stubOpenDialog, type AppHandle } from './app'
+import {
+  blurInputs,
+  importVideo,
+  launchApp,
+  screenshotDir,
+  setCanvas,
+  stubOpenDialog,
+  type AppHandle,
+} from './app'
 
 let h: AppHandle
 let page: Page
@@ -16,6 +24,8 @@ beforeAll(async () => {
   h = await launchApp()
   page = h.page
   await importVideo(h, fixture('burned_1080p2997.mp4'), '899')
+  await setCanvas(page, '9:16')
+  await page.getByTestId('safe-area-toggle').check()
   // Three 10 s parts and a per-part title.
   await page.getByTestId('auto-split-button').click()
   await page.getByTestId('auto-split-seconds').fill('10')
@@ -111,7 +121,8 @@ describe('Phase 6: export manager drawer', () => {
   it('exports a subset at 720×1280, keeping the part numbers', async () => {
     await page.keyboard.press('Control+e')
     await page.getByTestId('export-part-check').nth(1).uncheck()
-    await page.getByRole('button', { name: '720 × 1280' }).click()
+    await page.getByRole('button', { name: '66.7%' }).click()
+    await expect.poll(() => page.getByTestId('output-size').textContent()).toBe('720 × 1280')
     await expect.poll(() => page.getByTestId('export-start').textContent()).toBe('Export 2 parts')
     await page.getByTestId('checks-ok').waitFor()
     const before = (await queue()).batchId
@@ -137,7 +148,7 @@ describe('Phase 6: export manager drawer', () => {
 
   it('cancels a running batch and leaves no partial files', async () => {
     await page.getByTestId('export-part-check').nth(1).check()
-    await page.getByRole('button', { name: '1080 × 1920' }).click()
+    await page.getByRole('button', { name: '100%' }).click()
     await page.getByRole('button', { name: 'High' }).click()
     await page.getByTestId('filename-pattern').fill('{name}_cancel{n}')
     await page.getByTestId('checks-ok').waitFor()

@@ -64,6 +64,31 @@ numbers, frames 300–599:
 
 ---
 
+
+### Revision 3 (after v1 shipped): the user decides the frame
+The user asked that nothing about the layout be fixed: *"main feature of this application will be the
+split video… do not restrict a same frame or size"*. So:
+- **Canvas:** any even size from 64 to 4096. Presets: Original (the video's own size), 9:16, 16:9, 1:1, 4:5,
+  or custom. New projects use **Original**, so importing and splitting needs no design step.
+- **Video:** a free rect (`videoFrame: {x, y, width, height}` in canvas px, locked to the source's aspect
+  ratio). You drag it on the canvas and resize it from its corners. Presets: Fit, Fill, 1:1, Centre. It may
+  extend past the canvas, and the export crops it (the crop-before-pad path in `buildFfmpegArgs`).
+- **Overlays:** optional. New layers are anchored to the canvas. "Above/below the video" anchors still exist,
+  but nothing requires them.
+- **Safe area:** an opt-in guide (`canvas.safeAreaEnabled`, off by default). Pre-flight checks it only when it's on.
+- **Export size:** canvas size × `outputScale` (100 / 75 / 66.7 / 50 %). This replaces the fixed
+  1080×1920 / 720×1280 choice, and main accepts any even output size.
+- **Templates** carry their own canvas. The built-ins are 9:16 designs with the safe area on, and applying
+  one sets the canvas and fits the video.
+- **Formats:** project format v2. `migrateProject()` converts v1 files to the identical layout
+  (a 9:16 canvas and the v1 video rect), and v1 templates are upgraded on load.
+- **Verified:**
+  - 170 unit tests, including the migration and fit modes;
+  - `tests/e2e/canvas.test.ts`: presets, a custom 1200×802 canvas, dragging and resizing the video,
+    an export at the custom size with the video exactly where it was placed, and a video hanging off a
+    1:1 canvas (export shows the centre crop);
+  - every earlier E2E test still passes on a 9:16 canvas.
+
 ## 1. Goal
 
 Import one landscape video, then:

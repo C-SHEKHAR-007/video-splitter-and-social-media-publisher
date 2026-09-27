@@ -30,6 +30,7 @@ export function LayerPanel() {
   const addLayer = useEditorStore((s) => s.addLayer)
   const select = useUiStore((s) => s.select)
   const layout = useDesignLayout()
+  const canvas = useEditorStore((s) => s.project.canvas)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
@@ -40,7 +41,7 @@ export function LayerPanel() {
   }
 
   const addText = () => {
-    const layer = createTextLayer(layout)
+    const layer = createTextLayer(canvas, layout)
     addLayer(layer)
     select({ kind: 'layer', id: layer.id })
   }
@@ -50,7 +51,7 @@ export function LayerPanel() {
       const file = await pickImageFile()
       if (!file) return
       const { asset, warning } = await fileToAsset(file)
-      const layer = createImageLayer(asset, layout, { kind })
+      const layer = createImageLayer(asset, canvas, { kind })
       addLayer(layer, asset)
       select({ kind: 'layer', id: layer.id })
       setMessage(warning)
@@ -84,13 +85,36 @@ export function LayerPanel() {
         )}
       </PanelSection>
       <PanelSection title={`Layers${layers.length ? ` · ${layers.length}` : ''}`}>
-        {layers.length === 0 ? (
-          <p className="text-faint">No layers yet. Text and images you add appear here, topmost first.</p>
+        {layers.length > 0 && <LayerList layers={layers} />}
+        {hasSource ? (
+          <VideoRow />
         ) : (
-          <LayerList layers={layers} />
+          <p className="text-faint">Import a video; text and images you add appear here, topmost first.</p>
         )}
       </PanelSection>
     </aside>
+  )
+}
+
+/** The video itself: below every layer. Selecting it shows its position and size. */
+function VideoRow() {
+  const selected = useUiStore((s) => s.selection.kind === 'video')
+  const select = useUiStore((s) => s.select)
+  const vf = useEditorStore((s) => s.project.videoFrame)
+  return (
+    <button
+      type="button"
+      data-testid="video-row"
+      data-selected={selected}
+      onClick={() => select({ kind: 'video' })}
+      className={`-mx-1 mt-0.5 flex h-8 w-[calc(100%+0.5rem)] items-center gap-1.5 rounded-md px-1.5 text-left ${selected ? 'bg-sky-400/15 text-fg' : 'hover:bg-raised'}`}
+    >
+      <Film size={14} className="text-sky-400" />
+      <span className="flex-1">Video</span>
+      <span className="font-mono text-[11px] text-faint">
+        {vf.width}×{vf.height}
+      </span>
+    </button>
   )
 }
 

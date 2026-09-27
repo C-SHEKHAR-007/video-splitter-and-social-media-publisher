@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AlertCircle, CheckCircle2, FolderOpen, Loader2, TriangleAlert, X, XCircle } from 'lucide-react'
 import type { Encoder, JobState } from '@shared/export'
-import type { ExportSettings } from '@/models/export'
+import { OUTPUT_SCALES, type ExportSettings } from '@/models/export'
+import { outputSize } from '@/layout/computeLayout'
 import { platform } from '@/platform'
 import { runExport, ensureOutputDir } from '@/services/exportActions'
 import { planJobs } from '@/services/exportService'
@@ -31,6 +32,7 @@ export function ExportDrawer() {
   const [checks, setChecks] = useState<Check[] | null>(null)
   const [deselected, setDeselected] = useState<Set<number>>(new Set())
   const settings = project.export
+  const out = outputSize(project)
   const source = project.source
 
   const parts = useMemo(
@@ -159,15 +161,20 @@ export function ExportDrawer() {
           </Section>
 
           <Section title="Settings">
-            <Field label="Resolution">
-              <Segmented
-                value={settings.resolution}
-                onChange={(resolution) => set({ resolution })}
-                options={[
-                  { value: '1080x1920', label: '1080 × 1920' },
-                  { value: '720x1280', label: '720 × 1280' },
-                ]}
-              />
+            <Field label="Size">
+              <div className="w-full">
+                <Segmented
+                  value={String(
+                    OUTPUT_SCALES.find((o) => Math.abs(o.value - settings.outputScale) < 1e-6)?.value ?? 1,
+                  )}
+                  onChange={(v) => set({ outputScale: Number(v) })}
+                  options={OUTPUT_SCALES.map((o) => ({ value: String(o.value), label: o.label }))}
+                />
+                <p className="mt-1 font-mono text-[11px] text-faint" data-testid="output-size">
+                  {out.width} × {out.height}
+                  {settings.outputScale === 1 ? ' (canvas size)' : ''}
+                </p>
+              </div>
             </Field>
             <Field label="Frame rate">
               <Segmented
@@ -297,7 +304,7 @@ export function ExportDrawer() {
         <footer className="flex items-center gap-3 border-t border-line px-4 py-3">
           <span className="text-[12px] text-faint" data-testid="export-estimate">
             {jobs.length
-              ? `${formatDuration(seconds)} of video · ≈ ${formatBytes(estimateBytes(settings, seconds))}`
+              ? `${formatDuration(seconds)} of video · ≈ ${formatBytes(estimateBytes(settings, seconds, project.canvas))}`
               : ''}
           </span>
           <button

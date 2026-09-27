@@ -5,7 +5,15 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { QueueState } from '@shared/export'
 import { audioPeakDb, fixture, frameRaw, mse, pixel, streams } from '../engine/helpers'
-import { blurInputs, importVideo, launchApp, screenshotDir, stubOpenDialog, type AppHandle } from './app'
+import {
+  blurInputs,
+  importVideo,
+  launchApp,
+  screenshotDir,
+  setCanvas,
+  stubOpenDialog,
+  type AppHandle,
+} from './app'
 
 const SOURCE = fixture('burned_1080p2997.mp4')
 let h: AppHandle
@@ -17,6 +25,7 @@ beforeAll(async () => {
   h = await launchApp()
   page = h.page
   await importVideo(h, SOURCE, '899')
+  await setCanvas(page, '9:16')
 })
 afterAll(async () => {
   await h?.close()
@@ -93,7 +102,7 @@ describe('Phase 5: exporting a part through the real app', () => {
     // The 1 kHz tone fades in over 10 ms: the first 2 ms are much quieter than the steady tone.
     expect(audioPeakDb(file, 0, 0.002)).toBeLessThan(audioPeakDb(file, 1, 0.05) - 6)
     // The logo (gold) and the title box (#FF2D6F) are in the exported frame.
-    const [r, g, b] = pixel(file, 0, 780, 1264 + 228 + 100)
+    const [r, g, b] = pixel(file, 0, 920, 1760)
     expect(r).toBeGreaterThan(235)
     expect(Math.abs(g - 196)).toBeLessThan(12)
     expect(b).toBeLessThan(25)

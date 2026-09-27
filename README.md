@@ -1,8 +1,9 @@
 # Reel Studio
 
-A local-only desktop app. It takes a landscape video, puts it on a 9:16 Reel canvas with text, images
-and a logo above and below it, splits it into parts, and exports every part as an MP4 with the same
-design. Rendering uses the ffmpeg on your computer, and nothing is uploaded.
+A local-only desktop app for **splitting a video into parts**. You decide the output frame (the video's
+own size, 9:16, 16:9, 1:1, 4:5, or any custom size) and where and how big the video sits in it. You can
+add text, emoji, images or a logo anywhere, and every part is exported as an MP4 with the same design.
+Rendering uses the ffmpeg on your computer, and nothing is uploaded.
 
 - Spec and build log: [`plan/PLAN.md`](plan/PLAN.md) (§0 lists every design decision and the fixes)
 - Rules for contributors and Claude: [`CLAUDE.md`](CLAUDE.md)
@@ -21,22 +22,27 @@ The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set
 
 ## Workflow
 
-1. **Import video**: the source is streamed from disk, never copied.
-2. **Design**:
-   - Add **Text**, **Image** or **Logo**, or start from **Templates** (Drama, Comedy, Minimal, or your own).
-   - Drag to move, use the handles to resize and rotate, and snap to the centre, zones, safe area and other layers.
+1. **Import video**: the source is streamed from disk, never copied. The canvas starts at the video's own
+   size, so you can go straight to splitting.
+2. **Canvas and video (optional)**:
+   - Pick a canvas preset or type a custom size.
+   - Click the video to drag it anywhere and resize it from a corner. The aspect ratio is kept, and parts
+     hanging off the canvas are cropped.
+   - Use the Video panel for exact X/Y/W, or Fit, Fill, 1:1 and Centre.
+3. **Extras (optional)**:
+   - Add **Text**, **Image** or **Logo** anywhere, or start from **Templates** (9:16 Reel designs, or your own).
    - Text supports `{part}` `{total}` `{name}` `{start}` `{end}`, and `{part:02}` zero-pads.
-   - The shaded **safe area** marks what the Reels UI covers.
-3. **Split**:
+   - Turn on the **safe area** guide if you're making Reels.
+4. **Split**:
    - Press **S** at the playhead, drag markers, or use **Auto-split** (every N seconds).
    - Parts snap to exact frames. Exclude a part with its eye icon; numbering skips excluded parts.
-4. **Check**: **Test frame** renders the current frame through the real export pipeline and compares it
+5. **Check**: **Test frame** renders the current frame through the real export pipeline and compares it
    with the preview.
-5. **Export** (Ctrl+E):
-   - Choose the parts, resolution (1080×1920 or 720×1280), frame rate, quality, and encoder. NVENC is offered if your GPU passes a test encode.
+6. **Export** (Ctrl+E):
+   - Choose the parts, size (100 / 75 / 66.7 / 50 % of the canvas), frame rate, quality, and encoder. NVENC is offered if your GPU passes a test encode.
    - Set the file names and folder. Pre-flight warns about text that doesn't fit, layers in the safe area, and disk space.
    - Export runs in the background, one part at a time, with progress and cancel.
-6. **Save** (Ctrl+S): work is also autosaved, and restored if the app closes unexpectedly.
+7. **Save** (Ctrl+S): work is also autosaved, and restored if the app closes unexpectedly.
 
 ### Shortcuts
 

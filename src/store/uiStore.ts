@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
-export type Selection = { kind: 'none' } | { kind: 'layer'; id: string } | { kind: 'split'; frame: number }
+export type Selection =
+  { kind: 'none' } | { kind: 'layer'; id: string } | { kind: 'video' } | { kind: 'split'; frame: number }
 
 interface UiState {
   selection: Selection
@@ -26,7 +27,7 @@ interface UiState {
 export const useUiStore = create<UiState>()((set) => ({
   selection: { kind: 'none' },
   showSafeArea: true,
-  showZoneGuides: true,
+  showZoneGuides: false,
   select: (selection) => set({ selection }),
   toggleSafeArea: () => set((s) => ({ showSafeArea: !s.showSafeArea })),
   toggleZoneGuides: () => set((s) => ({ showZoneGuides: !s.showZoneGuides })),

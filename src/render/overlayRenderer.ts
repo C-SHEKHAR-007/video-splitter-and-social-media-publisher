@@ -1,6 +1,6 @@
 import { layerRect } from '@/layout/anchors'
 import type { Layout } from '@/layout/computeLayout'
-import { DESIGN_HEIGHT, DESIGN_WIDTH, type Rect } from '@/models/geometry'
+import type { Rect } from '@/models/geometry'
 import type { ImageLayer, Layer, TextLayer } from '@/models/layer'
 import type { Project } from '@/models/project'
 import { cssFont } from './fontCatalog'
@@ -11,11 +11,11 @@ type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
 export interface RenderInput {
   project: Project
-  /** Layout computed at 1080×1920 (design space); anchors resolve against it. */
+  /** Layout computed at canvas size (design space); anchors resolve against it. */
   designLayout: Layout | null
   images: Map<string, ImageBitmap>
   tokens: TokenContext
-  /** Design px → output px (1 for the preview, 2/3 for 720×1280). */
+  /** Canvas px → output px (1 for the preview, e.g. 0.5 for a half-size export). */
   scale: number
 }
 
@@ -25,8 +25,8 @@ export interface RenderInput {
 
 export function drawBackground(ctx: Ctx, { project, images, scale }: RenderInput): void {
   const bg = project.canvas.background
-  const w = DESIGN_WIDTH
-  const h = DESIGN_HEIGHT
+  const w = project.canvas.width
+  const h = project.canvas.height
   ctx.save()
   ctx.setTransform(scale, 0, 0, scale, 0, 0)
   if (bg.type === 'color') {
@@ -58,7 +58,7 @@ export function drawLayers(ctx: Ctx, input: RenderInput): Map<string, TextLayout
     if (!layer.visible) continue
     ctx.save()
     ctx.setTransform(input.scale, 0, 0, input.scale, 0, 0)
-    const rect = layerRect(layer, input.designLayout)
+    const rect = layerRect(layer, input.designLayout, input.project.canvas)
     applyLayerTransform(ctx, layer, rect)
     if (layer.type === 'text') results.set(layer.id, drawText(ctx, layer, rect, input.tokens))
     else drawImage(ctx, layer, rect, input.images)

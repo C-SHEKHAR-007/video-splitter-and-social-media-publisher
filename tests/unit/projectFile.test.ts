@@ -30,12 +30,12 @@ function fullProject(): Project {
   }
   p.assets = { a1: asset }
   p.layers = [
-    createTextLayer(null, {
+    createTextLayer(p.canvas, null, {
       text: 'नया 🔥 {part}',
       stroke: { color: '#000000', width: 4 },
       box: { color: '#FF2D6FCC', padding: 20, radius: 12 },
     }),
-    createImageLayer(asset, null, { kind: 'logo' }),
+    createImageLayer(asset, p.canvas, { kind: 'logo' }),
   ]
   p.canvas.background = { type: 'gradient', from: '#111111', to: '#222222', angle: 45 }
   p.splits = [300, 600]
@@ -62,7 +62,7 @@ describe('project files', () => {
   })
 
   it('refuses files from a newer version', () => {
-    const p = { ...fullProject(), schemaVersion: 2 }
+    const p = { ...fullProject(), schemaVersion: 3 }
     expect(() => migrateProject(p)).toThrow(ProjectFormatError)
     expect(() => migrateProject(p)).toThrow(/newer Reel Studio/)
   })
@@ -71,6 +71,22 @@ describe('project files', () => {
     const p = fullProject()
     p.splits = [600, 300, 300, 5000]
     expect(migrateProject(JSON.parse(JSON.stringify(p))).splits).toEqual([300, 600])
+  })
+
+  it('migrates a v1 file (fixed 9:16 canvas) to the same layout in v2', () => {
+    const v1 = JSON.parse(JSON.stringify(fullProject())) as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+    v1.schemaVersion = 1
+    v1.canvas = { width: 1080, height: 1920, background: v1.canvas.background, safeArea: v1.canvas.safeArea }
+    v1.videoFrame = { scale: 1, offsetX: 0, offsetY: -130 }
+    v1.export = { ...v1.export, resolution: '720x1280' }
+    delete v1.export.outputScale
+    const p = migrateProject(v1)
+    expect(p.schemaVersion).toBe(2)
+    expect(p.canvas).toMatchObject({ width: 1080, height: 1920, preset: '9:16', safeAreaEnabled: true })
+    // v1 put a 1920×1080 video at y = (1920 − 608)/2 − 130 = 526.
+    expect(p.videoFrame).toEqual({ x: 0, y: 526, width: 1080, height: 608 })
+    expect(p.export.outputScale).toBeCloseTo(2 / 3)
+    expect(p.export).not.toHaveProperty('resolution')
   })
 
   it('suggests a safe file name', () => {

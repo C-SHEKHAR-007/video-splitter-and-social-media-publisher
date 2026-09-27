@@ -22,7 +22,7 @@ export async function rasterizeFrame(
   outWidth: number,
   outHeight: number,
 ): Promise<RasterizedFrame> {
-  const designLayout = computeLayout(project, 1080, 1920)
+  const designLayout = computeLayout(project, project.canvas.width, project.canvas.height)
   const outLayout = computeLayout(project, outWidth, outHeight)
   if (!designLayout || !outLayout) throw new Error('Import a video first')
 
@@ -34,7 +34,7 @@ export async function rasterizeFrame(
 
   const results = drawExportFrame(
     ctx,
-    { project, designLayout, images, tokens, scale: outWidth / 1080 },
+    { project, designLayout, images, tokens, scale: outWidth / project.canvas.width },
     outLayout.video,
   )
   const blob = await canvas.convertToBlob({ type: 'image/png' })
