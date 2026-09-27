@@ -72,6 +72,7 @@ export class ExportQueue {
           height: info.height,
           colorSpace: info.colorSpace,
           hasAudio: info.hasAudio,
+          hdr: info.hdr,
         },
         startFrame: job.startFrame,
         endFrame: Math.min(job.endFrame, info.frameCount),

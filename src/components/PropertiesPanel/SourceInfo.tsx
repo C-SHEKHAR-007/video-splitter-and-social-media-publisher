@@ -57,8 +57,16 @@ export function SourceInfo({ source }: { source: SourceVideo }) {
           constant frame rate.
         </Warning>
       )}
-      {source.colorSpace === 'bt2020' && (
-        <Warning>HDR (BT.2020) source: colors may look washed out in v1.</Warning>
+      {source.hdr && (
+        <p className="mt-2 rounded-md border border-line bg-raised p-2 text-muted" data-testid="hdr-note">
+          HDR ({source.hdr.toUpperCase()}) video: converted to standard colour for the preview and every
+          export, so it looks right on phones and social apps.
+        </p>
+      )}
+      {source.colorSpace === 'bt2020' && !source.hdr && (
+        <Warning>
+          Wide-gamut (BT.2020) video: colours are converted as BT.709 and may look slightly off.
+        </Warning>
       )}
     </div>
   )

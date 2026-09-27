@@ -18,6 +18,7 @@ function fullProject(): Project {
     videoCodec: 'h264',
     colorSpace: 'bt709',
     colorRange: 'tv',
+    hdr: null,
     sizeBytes: 123,
   }
   const asset = {

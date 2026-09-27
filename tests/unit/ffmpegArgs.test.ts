@@ -130,6 +130,23 @@ describe('buildFfmpegArgs', () => {
     expect(() => buildFfmpegArgs({ ...base, encoder: 'h264_vaapi' })).toThrow(/not supported/)
   })
 
+  it('tone-maps HDR sources to BT.709 before scaling', () => {
+    const graph = arg(
+      buildFfmpegArgs({ ...base, source: { ...base.source, colorSpace: 'bt2020', hdr: 'hlg' } }),
+      '-filter_complex',
+    )!
+    expect(graph.startsWith('[0:v]zscale=tin=arib-std-b67:pin=bt2020:min=bt2020nc')).toBe(true)
+    expect(graph).toContain('tonemap=tonemap=mobius:param=0.5:desat=0')
+    // Once tone-mapped the video is BT.709, not BT.2020.
+    expect(graph).toContain('in_color_matrix=bt709:out_color_matrix=bt709')
+    const pq = arg(buildFfmpegArgs({ ...base, source: { ...base.source, hdr: 'pq' } }), '-filter_complex')!
+    expect(pq).toContain('zscale=tin=smpte2084')
+  })
+
+  it('leaves SDR sources without tone mapping', () => {
+    expect(arg(buildFfmpegArgs(base), '-filter_complex')).not.toContain('tonemap')
+  })
+
   it('rejects an empty part', () => {
     expect(() => buildFfmpegArgs({ ...base, endFrame: 300 })).toThrow()
   })

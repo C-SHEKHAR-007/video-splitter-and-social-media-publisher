@@ -7,6 +7,9 @@ export interface FpsFraction {
 export type ColorSpace = 'bt709' | 'bt601' | 'bt2020' | 'unknown'
 export type ColorRange = 'tv' | 'pc' | 'unknown'
 
+/** HDR transfer: HLG (iPhone, most phones) or PQ (HDR10). Null for SDR. */
+export type Hdr = 'hlg' | 'pq' | null
+
 /** Result of probing a media file with ffprobe (PLAN §5). */
 export interface MediaInfo {
   width: number // display dims (after rotation + SAR)
@@ -19,5 +22,6 @@ export interface MediaInfo {
   videoCodec: string
   colorSpace: ColorSpace
   colorRange: ColorRange
+  hdr: Hdr
   sizeBytes: number
 }

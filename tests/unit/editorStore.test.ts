@@ -104,6 +104,7 @@ describe('editorStore splits', () => {
     videoCodec: 'h264',
     colorSpace: 'bt709' as const,
     colorRange: 'tv' as const,
+    hdr: null,
     sizeBytes: 1,
   }
 
@@ -166,6 +167,7 @@ describe('editorStore canvas and video', () => {
     videoCodec: 'h264',
     colorSpace: 'bt709' as const,
     colorRange: 'tv' as const,
+    hdr: null,
     sizeBytes: 1,
   }
 

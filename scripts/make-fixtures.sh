@@ -35,6 +35,20 @@ ff -f lavfi -i "testsrc2=s=1920x1080:r=30:d=4" "${X264[@]}" "${BT709[@]}" -an "$
 ff -display_rotation 90 -i "$OUT/.rot_src.mp4" -c copy "$OUT/rotated_phone.mp4"
 rm -f "$OUT/.rot_src.mp4"
 
+# Phone-style clip: HEVC (hvc1), 29.97 fps, 44.1 kHz AAC, rotated 90° by metadata → displays 1080×1920.
+# Frame numbers are burned in so preview-copy frame accuracy can be checked.
+ff -f lavfi -i "testsrc2=s=1920x1080:r=30000/1001:d=6" -f lavfi -i "sine=f=500:r=44100:d=6" \
+  -vf "drawtext=text='%{frame_num}':fontsize=200:fontcolor=white:box=1:boxcolor=black:x=60:y=60" \
+  -c:v libx265 -x265-params log-level=error -tag:v hvc1 -pix_fmt yuv420p "${BT709[@]}" -c:a aac -ar 44100 -shortest "$OUT/.phone_src.mp4"
+ff -display_rotation 90 -i "$OUT/.phone_src.mp4" -c copy "$OUT/phone_hevc.mp4"
+rm -f "$OUT/.phone_src.mp4"
+
+# iPhone-style HDR: 10-bit HEVC, BT.2020 + HLG, made from SMPTE bars so colours can be checked after tone mapping.
+ff -f lavfi -i "smptehdbars=s=1920x1080:r=30:d=3" \
+  -vf "zscale=tin=bt709:pin=bt709:min=bt709:rin=tv:t=linear:npl=100:m=gbr:p=bt709,format=gbrpf32le,zscale=tin=linear:pin=bt709:min=gbr:t=arib-std-b67:p=bt2020:m=2020_ncl:r=tv:npl=100,format=yuv420p10le" \
+  -c:v libx265 -x265-params log-level=error -tag:v hvc1 -pix_fmt yuv420p10le \
+  -colorspace bt2020nc -color_primaries bt2020 -color_trc arib-std-b67 -color_range tv -an "$OUT/hdr_hlg.mp4"
+
 # Logo: 512×512 RGBA PNG, a gold disc on transparency.
 ff -f lavfi -i "color=c=black@0:s=512x512,format=rgba" \
   -vf "geq=r='255':g='196':b='0':a='if(lt(hypot(X-256\,Y-256)\,240)\,255\,0)'" -frames:v 1 "$OUT/logo.png"

@@ -20,6 +20,7 @@ describe('parseProbe', () => {
       videoCodec: 'h264',
       colorSpace: 'bt709',
       colorRange: 'tv',
+      hdr: null,
     })
     expect(info.duration).toBeCloseTo(29.996, 3)
     expect(info.sizeBytes).toBeGreaterThan(0)
@@ -63,6 +64,28 @@ describe('parseProbe', () => {
     const json = sample('p720_25')
     delete json.streams!.find((s) => s.codec_type === 'video')!.nb_frames
     expect(parseProbe(json, 0).frameCount).toBe(250)
+  })
+
+  it('reads a rotated HEVC phone clip', () => {
+    expect(parseProbe(sample('phone_hevc'), 0)).toMatchObject({
+      width: 1080,
+      height: 1920,
+      videoCodec: 'hevc',
+      frameCount: 179,
+      hdr: null,
+    })
+  })
+
+  it('detects HLG HDR (iPhone style)', () => {
+    expect(parseProbe(sample('hdr_hlg'), 0)).toMatchObject({
+      videoCodec: 'hevc',
+      colorSpace: 'bt2020',
+      hdr: 'hlg',
+    })
+  })
+
+  it('reports SDR sources as hdr: null', () => {
+    expect(parseProbe(sample('burned_1080p2997'), 0).hdr).toBeNull()
   })
 
   it('rejects files without video', () => {

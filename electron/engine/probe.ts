@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { stat } from 'node:fs/promises'
-import type { ColorRange, ColorSpace, FpsFraction, MediaInfo } from '@shared/media'
+import type { ColorRange, ColorSpace, FpsFraction, Hdr, MediaInfo } from '@shared/media'
 import { binaryPath } from './binaries'
 
 interface FfprobeStream {
@@ -15,6 +15,7 @@ interface FfprobeStream {
   nb_frames?: string
   color_space?: string
   color_range?: string
+  color_transfer?: string
   side_data_list?: { side_data_type?: string; rotation?: number }[]
   tags?: { rotate?: string }
 }
@@ -60,6 +61,12 @@ function colorSpaceOf(value: string | undefined): ColorSpace {
   }
 }
 
+function hdrOf(transfer: string | undefined): Hdr {
+  if (transfer === 'arib-std-b67') return 'hlg'
+  if (transfer === 'smpte2084') return 'pq'
+  return null
+}
+
 function colorRangeOf(value: string | undefined): ColorRange {
   return value === 'tv' || value === 'pc' ? value : 'unknown'
 }
@@ -99,6 +106,7 @@ export function parseProbe(json: FfprobeOutput, sizeBytes: number): MediaInfo {
     videoCodec: video.codec_name ?? 'unknown',
     colorSpace: colorSpaceOf(video.color_space),
     colorRange: colorRangeOf(video.color_range),
+    hdr: hdrOf(video.color_transfer),
     sizeBytes: Number(json.format?.size ?? sizeBytes) || sizeBytes,
   }
 }

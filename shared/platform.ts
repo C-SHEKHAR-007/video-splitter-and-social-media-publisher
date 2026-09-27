@@ -46,6 +46,11 @@ export interface Platform {
   pickEngineBinary(kind: 'ffmpeg' | 'ffprobe'): Promise<EngineStatus>
   /** Project files the app was asked to open (command line, file manager), now and later. */
   onOpenFiles(cb: (paths: string[]) => void): () => void
+  /** Whether the preview needs a copy of this video (HEVC, HDR…) and whether one already exists. */
+  previewStatus(path: string): Promise<PreviewStatus>
+  /** Makes the preview copy; progress 0..1. Resolves with its path (or an error/cancel). */
+  createPreview(path: string, onProgress: (fraction: number) => void): Promise<PreviewResult>
+  cancelPreview(path: string): Promise<void>
   recentProjects(): Promise<string[]>
   addRecentProject(path: string): Promise<void>
   /** Encoders that passed a real test encode on this machine (libx264 first). */
@@ -60,6 +65,20 @@ export interface Platform {
   openFolder(path: string): Promise<void>
   /** One frame through the real export pipeline, as a PNG data URL (PLAN §7.5). */
   renderTestFrame(req: TestFrameRequest): Promise<string>
+}
+
+export interface PreviewStatus {
+  needed: boolean
+  /** Existing preview copy, if any. */
+  proxyPath: string | null
+  reason: string | null
+}
+
+export interface PreviewResult {
+  ok: boolean
+  proxyPath: string | null
+  cancelled?: boolean
+  error?: string
 }
 
 export const MEDIA_SCHEME = 'reel-media'

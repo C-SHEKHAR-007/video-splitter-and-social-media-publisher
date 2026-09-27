@@ -34,6 +34,7 @@ async function exportPart(
       height: info.height,
       colorSpace: info.colorSpace,
       hasAudio: info.hasAudio,
+      hdr: info.hdr,
     },
     startFrame,
     endFrame,
@@ -123,6 +124,36 @@ describe('export color accuracy on SMPTE bars', () => {
         VIDEO.y + Math.round((200 * 608) / 1080),
       )
       for (let i = 0; i < 3; i++) expect(Math.abs(got[i]! - expected[i]!)).toBeLessThanOrEqual(3)
+    }
+  })
+})
+
+describe('HDR sources', () => {
+  it('tone-maps iPhone-style HLG to BT.709 with SDR colours kept (±16)', async () => {
+    const { result, outputPath } = await exportPart(fixture('hdr_hlg.mp4'), 30, 60)
+    expect(result.ok, result.stderrTail).toBe(true)
+    expect(streams(outputPath).find((s) => s.codec_type === 'video')!.color_space).toBe('bt709')
+    // The HLG fixture was made from SMPTE HD bars; these are the true 75 % bar colours in BT.709
+    // (measured straight from ffmpeg's smptehdbars through an explicit BT.709 conversion).
+    const BARS: Record<number, [number, number, number]> = {
+      300: [190, 190, 190],
+      540: [190, 188, 0],
+      780: [0, 189, 190],
+      1020: [0, 189, 0],
+      1260: [190, 0, 191],
+    }
+    for (const sx of [300, 540, 780, 1020, 1260]) {
+      const expected = BARS[sx]!
+      const got = pixel(
+        outputPath,
+        0,
+        Math.round((sx * 1080) / 1920),
+        VIDEO.y + Math.round((200 * 608) / 1080),
+      )
+      for (let i = 0; i < 3; i++)
+        expect(Math.abs(got[i]! - expected[i]!), `bar at ${sx}: ${got} vs ${expected}`).toBeLessThanOrEqual(
+          16,
+        )
     }
   })
 })

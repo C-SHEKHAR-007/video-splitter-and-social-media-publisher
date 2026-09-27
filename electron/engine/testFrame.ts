@@ -31,6 +31,7 @@ export async function renderTestFrame(req: TestFrameRequest): Promise<string> {
           height: info.height,
           colorSpace: info.colorSpace,
           hasAudio: info.hasAudio,
+          hdr: info.hdr,
         },
         startFrame: frame,
         endFrame: frame + 1,

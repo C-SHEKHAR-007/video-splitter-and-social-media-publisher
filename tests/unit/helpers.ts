@@ -14,6 +14,7 @@ export function source(width: number, height: number, patch: Partial<SourceVideo
     videoCodec: 'h264',
     colorSpace: 'bt709',
     colorRange: 'tv',
+    hdr: null,
     sizeBytes: 1,
     ...patch,
   }

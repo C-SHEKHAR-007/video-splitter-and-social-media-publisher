@@ -11,6 +11,8 @@ export interface AppHandle {
   app: ElectronApplication
   page: Page
   home: string
+  /** Lines the main process printed (e.g. "[reel] sleep blocked (export)"). */
+  logs: string[]
   close: () => Promise<void>
 }
 
@@ -25,12 +27,15 @@ export async function launchApp(opts: { home?: string } = {}): Promise<AppHandle
     args: [ROOT],
     env: { ...cleanSnapEnv(process.env), REEL_HOME: home } as Record<string, string>,
   })
+  const logs: string[] = []
+  app.process().stdout?.on('data', (d: Buffer) => logs.push(...d.toString().split('\n').filter(Boolean)))
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   return {
     app,
     page,
     home,
+    logs,
     close: async () => {
       await app.close()
       if (!opts.home) rmSync(home, { recursive: true, force: true })

@@ -6,6 +6,9 @@ import { IPC } from '@shared/ipc'
 import { appDir } from './engine/appDirs'
 import { availableEncoders, outputInfo } from './engine/capabilities'
 import { probe } from './engine/probe'
+import { createProxy, findProxy, needsProxy } from './engine/proxy'
+import { busy, setBusy } from './powerSave'
+import { notifyExportDone } from './notify'
 import { ExportQueue } from './engine/queue'
 import { renderTestFrame } from './engine/testFrame'
 import { updateConfig } from './engine/config'
@@ -52,6 +55,8 @@ export const exportQueue = new ExportQueue()
 export function registerIpc(): void {
   // Broadcast queue changes to every window, so a reloaded window can pick up where it was (fix A2).
   exportQueue.onChange((state, done) => {
+    setBusy('export', state.running)
+    if (done) notifyExportDone(state)
     for (const win of BrowserWindow.getAllWindows()) {
       win.webContents.send(
         IPC.exportEvent,
@@ -143,6 +148,44 @@ export function registerIpc(): void {
   })
 
   handle(IPC.pendingFiles, async () => takePendingFiles())
+
+  const previewJobs = new Map<string, AbortController>()
+
+  handle(IPC.previewStatus, async (_event, raw) => {
+    const path = probeSchema.parse(raw)
+    if (!isMediaPathAllowed(path)) throw new Error('This file was not opened through the file dialog')
+    const info = await probe(path)
+    const proxyPath = await findProxy(path)
+    if (proxyPath) allowMediaPath(proxyPath)
+    const reason = info.hdr
+      ? `HDR (${info.hdr.toUpperCase()})`
+      : needsProxy(info)
+        ? info.videoCodec.toUpperCase()
+        : null
+    return { needed: needsProxy(info), proxyPath, reason }
+  })
+
+  handle(IPC.previewCreate, async (event, raw) => {
+    const path = probeSchema.parse(raw)
+    if (!isMediaPathAllowed(path)) throw new Error('This file was not opened through the file dialog')
+    previewJobs.get(path)?.abort()
+    const controller = new AbortController()
+    previewJobs.set(path, controller)
+    const info = await probe(path)
+    const result = await busy('preview', () =>
+      createProxy(path, info, {
+        signal: controller.signal,
+        onProgress: (p) => event.sender.send(IPC.previewProgress, { path, fraction: p.fraction }),
+      }),
+    )
+    previewJobs.delete(path)
+    if (result.path) allowMediaPath(result.path)
+    return { ok: result.ok, proxyPath: result.path, cancelled: result.cancelled, error: result.error }
+  })
+
+  handle(IPC.previewCancel, async (_event, raw) => {
+    previewJobs.get(probeSchema.parse(raw))?.abort()
+  })
 
   handle(IPC.recentList, async () => {
     const list = await listRecent()

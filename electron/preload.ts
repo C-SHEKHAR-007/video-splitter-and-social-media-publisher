@@ -3,7 +3,13 @@ import type { Encoder, QueueEvent, QueueState } from '@shared/export'
 import { IPC } from '@shared/ipc'
 import type { EngineStatus } from '@shared/engine'
 import type { MediaInfo } from '@shared/media'
-import { mediaUrlFor, type DirEntry, type Platform } from '@shared/platform'
+import {
+  mediaUrlFor,
+  type DirEntry,
+  type Platform,
+  type PreviewResult,
+  type PreviewStatus,
+} from '@shared/platform'
 
 const isDev = process.argv.includes('--reel-dev')
 
@@ -40,6 +46,18 @@ const api: Platform = {
     )
     return () => ipcRenderer.removeListener(IPC.openFiles, listener)
   },
+  previewStatus: (path) => ipcRenderer.invoke(IPC.previewStatus, path) as Promise<PreviewStatus>,
+  createPreview: async (path, onProgress) => {
+    const listener = (_e: unknown, p: { path: string; fraction: number }) =>
+      p.path === path && onProgress(p.fraction)
+    ipcRenderer.on(IPC.previewProgress, listener)
+    try {
+      return (await ipcRenderer.invoke(IPC.previewCreate, path)) as PreviewResult
+    } finally {
+      ipcRenderer.removeListener(IPC.previewProgress, listener)
+    }
+  },
+  cancelPreview: (path) => ipcRenderer.invoke(IPC.previewCancel, path) as Promise<void>,
   recentProjects: () => ipcRenderer.invoke(IPC.recentList) as Promise<string[]>,
   addRecentProject: (path) => ipcRenderer.invoke(IPC.recentAdd, path) as Promise<void>,
   encoders: () => ipcRenderer.invoke(IPC.encoders) as Promise<Encoder[]>,

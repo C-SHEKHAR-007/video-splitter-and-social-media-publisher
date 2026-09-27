@@ -105,6 +105,7 @@ const sourceSchema = z.object({
   videoCodec: z.string(),
   colorSpace: z.enum(['bt709', 'bt601', 'bt2020', 'unknown']),
   colorRange: z.enum(['tv', 'pc', 'unknown']),
+  hdr: z.enum(['hlg', 'pq']).nullable().default(null),
   sizeBytes: z.number().nonnegative(),
 })
 

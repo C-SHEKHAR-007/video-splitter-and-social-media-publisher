@@ -1,10 +1,17 @@
 import type { Encoder, Quality } from '@shared/export'
-import type { ColorSpace, FpsFraction } from '@shared/media'
+import type { ColorSpace, FpsFraction, Hdr } from '@shared/media'
 
 export type { Quality }
 
 export interface RenderJobInput {
-  source: { path: string; fps: FpsFraction; height: number; colorSpace: ColorSpace; hasAudio: boolean }
+  source: {
+    path: string
+    fps: FpsFraction
+    height: number
+    colorSpace: ColorSpace
+    hasAudio: boolean
+    hdr?: Hdr
+  }
   startFrame: number
   /** Exclusive. */
   endFrame: number
@@ -72,6 +79,18 @@ function fraction(fps: FpsFraction): string {
   return `${fps.num}/${fps.den}`
 }
 
+/**
+ * HDR (HLG/PQ, BT.2020) → SDR BT.709 before anything else. Mobius with a 0.5 knee keeps SDR-range
+ * colours exact (measured: SMPTE bars 190 → 190) and rolls off brighter highlights smoothly.
+ */
+export function toneMapFilter(hdr: Exclude<Hdr, null>): string {
+  const tin = hdr === 'hlg' ? 'arib-std-b67' : 'smpte2084'
+  return (
+    `zscale=tin=${tin}:pin=bt2020:min=bt2020nc:rin=tv:t=linear:npl=100,format=gbrpf32le,` +
+    `zscale=p=bt709,tonemap=tonemap=mobius:param=0.5:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p`
+  )
+}
+
 /** Untagged sources: assume HD is BT.709 and SD is BT.601 (PLAN §7.2). */
 export function sourceMatrix(colorSpace: ColorSpace, height: number): 'bt709' | 'bt601' | 'bt2020' {
   if (colorSpace !== 'unknown') return colorSpace
@@ -88,7 +107,9 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
   const duration = seconds(frames, source.fps)
   const outFps = output.fps ?? source.fps
   const outFrames = Math.max(1, Math.round(duration * (outFps.num / outFps.den)))
-  const matrix = sourceMatrix(source.colorSpace, source.height)
+  // After tone mapping an HDR source it is BT.709.
+  const matrix = source.hdr ? 'bt709' : sourceMatrix(source.colorSpace, source.height)
+  const toneMap = source.hdr ? `${toneMapFilter(source.hdr)},` : ''
   const withAudio = job.includeAudio
 
   // A zoomed video can extend past the canvas; crop to the visible part before padding (PLAN §7.2).
@@ -103,7 +124,7 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
       : ''
 
   const video = [
-    `[0:v]fps=${fraction(outFps)},` +
+    `[0:v]${toneMap}fps=${fraction(outFps)},` +
       `scale=${v.width}:${v.height}:flags=lanczos:in_color_matrix=${matrix}:out_color_matrix=bt709:out_range=tv,` +
       `${crop}setsar=1,format=yuv420p,pad=${output.width}:${output.height}:${left}:${top}:black[vid]`,
     `[1:v]format=rgba,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[ov]`,

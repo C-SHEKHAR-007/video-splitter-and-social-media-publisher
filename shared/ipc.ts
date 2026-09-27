@@ -25,4 +25,8 @@ export const IPC = {
   enginePick: 'engine:pick',
   pendingFiles: 'app:pending-files',
   openFiles: 'app:open-files',
+  previewStatus: 'preview:status',
+  previewCreate: 'preview:create',
+  previewCancel: 'preview:cancel',
+  previewProgress: 'preview:progress',
 } as const
