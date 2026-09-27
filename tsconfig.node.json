@@ -31,7 +31,13 @@
     "src/services/project/projectFile.ts",
     "src/services/templates/templateData.ts",
     "src/services/templates/builtins.ts",
-    "src/services/fastSplitRules.ts"
+    "src/services/fastSplitRules.ts",
+    "src/services/quietCuts.ts"
   ],
-  "exclude": ["src/store/exportStore.ts", "src/store/previewStore.ts", "src/store/keyframeStore.ts"]
+  "exclude": [
+    "src/store/exportStore.ts",
+    "src/store/previewStore.ts",
+    "src/store/keyframeStore.ts",
+    "src/store/audioStore.ts"
+  ]
 }

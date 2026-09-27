@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlertCircle, CheckCircle2, FolderOpen, Loader2, TriangleAlert, X, XCircle } from 'lucide-react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  FolderOpen,
+  Loader2,
+  RotateCcw,
+  TriangleAlert,
+  X,
+  XCircle,
+} from 'lucide-react'
 import type { Encoder, JobState } from '@shared/export'
 import { OUTPUT_SCALES, type ExportSettings } from '@/models/export'
 import { outputSize } from '@/layout/computeLayout'
@@ -389,6 +398,7 @@ function QueueView() {
     0,
   )
   const eta = speed ? remaining / speed : null
+  const retryable = queue.jobs.filter((j) => j.status === 'error' || j.status === 'cancelled')
   const counts = {
     done: queue.jobs.filter((j) => j.status === 'done').length,
     failed: queue.jobs.filter((j) => j.status === 'error').length,
@@ -425,16 +435,37 @@ function QueueView() {
             Cancel all
           </button>
         ) : (
-          queue.outputDir && (
-            <button
-              type="button"
-              data-testid="open-output"
-              className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2 text-[12px]"
-              onClick={() => void platform.openFolder(queue.outputDir!)}
-            >
-              <FolderOpen size={13} /> Open folder
-            </button>
-          )
+          <>
+            {queue.outputDir && (
+              <button
+                type="button"
+                data-testid="open-output"
+                className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2 text-[12px]"
+                onClick={() => void platform.openFolder(queue.outputDir!)}
+              >
+                <FolderOpen size={13} /> Open folder
+              </button>
+            )}
+            {retryable.length > 0 && (
+              <button
+                type="button"
+                data-testid="retry-failed"
+                className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2 text-[12px]"
+                onClick={() => {
+                  // Re-run only the parts that failed or were cancelled, with the current settings.
+                  const project = useEditorStore.getState().project
+                  void runExport(
+                    planJobs(
+                      project,
+                      retryable.map((j) => j.partIndex),
+                    ),
+                  )
+                }}
+              >
+                <RotateCcw size={13} /> Retry {retryable.length} part{retryable.length === 1 ? '' : 's'}
+              </button>
+            )}
+          </>
         )}
       </div>
       {lastError && <p className="mt-2 text-red-400">{lastError}</p>}

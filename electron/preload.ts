@@ -1,6 +1,7 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { Encoder, KeyframeInfo, QueueEvent, QueueState } from '@shared/export'
 import { IPC } from '@shared/ipc'
+import type { AudioLevels } from '@shared/audio'
 import type { EngineStatus } from '@shared/engine'
 import type { MediaInfo } from '@shared/media'
 import {
@@ -45,6 +46,24 @@ const api: Platform = {
       (paths) => paths.length && cb(paths),
     )
     return () => ipcRenderer.removeListener(IPC.openFiles, listener)
+  },
+  dropFile: async (file) => {
+    const path = webUtils.getPathForFile(file)
+    if (!path) throw new Error('Only files from disk can be dropped')
+    return (await ipcRenderer.invoke(IPC.dropFile, path)) as {
+      path: string
+      kind: 'video' | 'project' | 'image' | 'other'
+    }
+  },
+  audioLevels: async (path, onProgress) => {
+    const listener = (_e: unknown, p: { path: string; fraction: number }) =>
+      p.path === path && onProgress(p.fraction)
+    ipcRenderer.on(IPC.audioProgress, listener)
+    try {
+      return (await ipcRenderer.invoke(IPC.audioLevels, path)) as AudioLevels | null
+    } finally {
+      ipcRenderer.removeListener(IPC.audioProgress, listener)
+    }
   },
   keyframes: (path) => ipcRenderer.invoke(IPC.keyframes, path) as Promise<KeyframeInfo>,
   previewStatus: (path) => ipcRenderer.invoke(IPC.previewStatus, path) as Promise<PreviewStatus>,

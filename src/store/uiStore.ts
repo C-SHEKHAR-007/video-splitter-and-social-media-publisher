@@ -19,6 +19,8 @@ interface UiState {
   exportOpen: boolean
   setExportOpen: (open: boolean) => void
   templatesOpen: boolean
+  shortcutsOpen: boolean
+  setShortcutsOpen: (open: boolean) => void
   setTemplatesOpen: (open: boolean) => void
   notice: { id: number; text: string; tone: 'info' | 'warn' } | null
   notify: (text: string, tone?: 'info' | 'warn') => void
@@ -38,6 +40,8 @@ export const useUiStore = create<UiState>()((set) => ({
   exportOpen: false,
   setExportOpen: (exportOpen) => set({ exportOpen }),
   templatesOpen: false,
+  shortcutsOpen: false,
+  setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   setTemplatesOpen: (templatesOpen) => set({ templatesOpen }),
   notice: null,
   notify: (text, tone = 'info') => set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, text, tone } })),

@@ -8,6 +8,8 @@ import { useDocumentStore } from './store/documentStore'
 import { useEditorStore } from './store/editorStore'
 import { ConfirmDialog } from './components/ui/ConfirmDialog'
 import { ExportDrawer } from './components/Export/ExportDrawer'
+import { DropZone } from './components/ui/DropZone'
+import { ShortcutsOverlay } from './components/ui/ShortcutsOverlay'
 import { LayerPanel } from './components/LayerPanel/LayerPanel'
 import { PartList } from './components/PartList/PartList'
 import { PropertiesPanel } from './components/PropertiesPanel/PropertiesPanel'
@@ -53,6 +55,8 @@ export function App() {
       <ExportDrawer />
       <Toast />
       <ConfirmDialog />
+      <ShortcutsOverlay />
+      <DropZone />
     </div>
   )
 }

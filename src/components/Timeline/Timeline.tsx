@@ -20,6 +20,9 @@ import { frameToSeconds, secondsToFrame } from '@/utils/time'
 import { AutoSplitButton } from './AutoSplit'
 import { tickLabel, tickStep } from './ticks'
 import { snapCut, splitAtPlayhead } from './timelineActions'
+import { Filmstrip } from './Filmstrip'
+import { Waveform } from './Waveform'
+import { ensureAudio } from '@/store/audioStore'
 import { useKeyframeStore } from '@/store/keyframeStore'
 
 const PAD = 12 // px each side of the track
@@ -31,7 +34,7 @@ export function Timeline() {
   if (!source) {
     return (
       <div
-        className="flex h-[104px] items-center justify-center border-b border-line bg-app text-faint"
+        className="flex h-[140px] items-center justify-center border-b border-line bg-app text-faint"
         data-testid="timeline"
       >
         No video loaded
@@ -55,6 +58,7 @@ function Track() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const pendingScroll = useRef<number | null>(null)
+  useEffect(() => void ensureAudio(source.path), [source.path])
   const fastMode = useEditorStore((s) => s.project.export.mode === 'copy')
   const keyframes = useKeyframeStore((s) => (fastMode ? s.byPath[source.path]?.info?.keyframes : undefined))
   const [scrollLeft, setScrollLeft] = useState(0)
@@ -223,7 +227,7 @@ function Track() {
       </div>
       <div
         ref={scrollRef}
-        className="relative h-[72px] overflow-x-auto overflow-y-hidden"
+        className="relative h-[108px] overflow-x-auto overflow-y-hidden"
         data-testid="timeline-track"
         onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
       >
@@ -254,8 +258,12 @@ function Track() {
               ))}
             </div>
           )}
-          {/* Parts */}
-          <div className="absolute inset-x-0 top-7 h-9">
+          {/* Filmstrip */}
+          <div className="absolute inset-x-0 top-[26px] h-9">
+            <Filmstrip path={source.path} duration={duration} xOf={xOf} height={36} />
+          </div>
+          {/* Parts, with the audio waveform over them */}
+          <div className="absolute inset-x-0 top-[66px] h-9">
             {parts.map((p) => {
               const over = maxPart !== null && p.duration > maxPart + 1e-6
               const left = frameX(p.startFrame)
@@ -285,6 +293,14 @@ function Track() {
                 </div>
               )
             })}
+            <Waveform
+              path={source.path}
+              pps={pps}
+              pad={PAD}
+              scrollLeft={scrollLeft}
+              width={width}
+              height={36}
+            />
           </div>
           {/* Split markers */}
           {splits.map((f) => {

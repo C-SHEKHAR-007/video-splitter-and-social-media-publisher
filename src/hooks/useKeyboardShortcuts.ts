@@ -60,6 +60,8 @@ export function useKeyboardShortcuts(): void {
         const sel = useUiStore.getState().selection
         if (sel.kind === 'split') editor.removeSplit(sel.frame)
         useUiStore.getState().select({ kind: 'none' })
+      } else if (e.key === '?') {
+        useUiStore.getState().setShortcutsOpen(true)
       } else if (key === 's') {
         splitAtPlayhead()
       } else if (e.key === '[') {

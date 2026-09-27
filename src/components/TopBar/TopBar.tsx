@@ -4,6 +4,7 @@ import {
   Download,
   FilePlus2,
   FolderOpen,
+  Keyboard,
   LayoutTemplate,
   Redo2,
   Save,
@@ -97,6 +98,13 @@ export function TopBar() {
           icon={<Undo2 size={15} />}
           disabled={!canUndo}
           onClick={undo}
+        />
+        <Button
+          variant="ghost"
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+          icon={<Keyboard size={15} />}
+          onClick={() => useUiStore.getState().setShortcutsOpen(true)}
         />
         <Button
           variant="ghost"

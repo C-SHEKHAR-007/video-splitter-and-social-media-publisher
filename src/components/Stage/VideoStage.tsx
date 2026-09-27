@@ -53,6 +53,12 @@ export function VideoStage() {
             <OverlayCanvas input={input} />
             {showZoneGuides && <ZoneGuides layout={designLayout} scale={scale} width={width} />}
             {safeAreaEnabled && <SafeAreaOverlay />}
+          </div>
+          {/* Not clipped: selection handles may overhang the canvas edge (e.g. a video that fills it). */}
+          <div
+            className="absolute left-0 top-0 origin-top-left"
+            style={{ width, height, transform: `scale(${scale})` }}
+          >
             <InteractionLayer layout={designLayout} scale={scale} />
           </div>
         </div>

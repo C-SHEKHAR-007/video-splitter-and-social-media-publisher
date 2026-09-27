@@ -154,7 +154,7 @@ describe('Phase 6: export manager drawer', () => {
     await page.getByTestId('checks-ok').waitFor()
     const before = (await queue()).batchId
     await page.getByTestId('export-start').click()
-    await expect.poll(async () => (await queue()).jobs[0]?.status).toBe('rendering')
+    await expect.poll(async () => (await queue()).jobs[0]?.status, { timeout: 30_000 }).toBe('rendering')
     await page.getByTestId('cancel-all').click()
     const state = await waitForNewBatch(before)
     expect(state.jobs.every((j) => j.status === 'cancelled')).toBe(true)

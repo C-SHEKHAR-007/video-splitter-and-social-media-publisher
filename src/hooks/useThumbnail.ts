@@ -3,10 +3,11 @@ import { platform } from '@/platform'
 
 const cache = new Map<string, Promise<string>>()
 let active = 0
-const queue: (() => void)[] = []
+const high: (() => void)[] = []
+const low: (() => void)[] = []
 
-/** At most two ffmpeg thumbnail jobs at once. */
-function limited<T>(task: () => Promise<T>): Promise<T> {
+/** At most three ffmpeg thumbnail jobs at once; part cards (high) go before filmstrip tiles (low). */
+function limited<T>(task: () => Promise<T>, priority: 'high' | 'low'): Promise<T> {
   return new Promise((resolve, reject) => {
     const run = () => {
       active++
@@ -14,15 +15,20 @@ function limited<T>(task: () => Promise<T>): Promise<T> {
         .then(resolve, reject)
         .finally(() => {
           active--
-          queue.shift()?.()
+          ;(high.shift() ?? low.shift())?.()
         })
     }
-    if (active < 2) run()
-    else queue.push(run)
+    if (active < 3) run()
+    else (priority === 'high' ? high : low).push(run)
   })
 }
 
-export function useThumbnail(path: string, timeSec: number, width = 160): string | null {
+export function useThumbnail(
+  path: string,
+  timeSec: number,
+  width = 160,
+  priority: 'high' | 'low' = 'high',
+): string | null {
   const key = `${path}|${timeSec.toFixed(2)}|${width}`
   const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null)
 
@@ -30,7 +36,7 @@ export function useThumbnail(path: string, timeSec: number, width = 160): string
     let live = true
     let pending = cache.get(key)
     if (!pending) {
-      pending = limited(() => platform.thumbnail(path, timeSec, width))
+      pending = limited(() => platform.thumbnail(path, timeSec, width), priority)
       cache.set(key, pending)
       pending.catch(() => cache.delete(key))
     }
@@ -38,7 +44,7 @@ export function useThumbnail(path: string, timeSec: number, width = 160): string
     return () => {
       live = false
     }
-  }, [key, path, timeSec, width])
+  }, [key, path, timeSec, width, priority])
 
   return loaded?.key === key ? loaded.url : null
 }

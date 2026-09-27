@@ -1,4 +1,5 @@
 import type { Encoder, ExportBatch, KeyframeInfo, QueueEvent, QueueState, TestFrameRequest } from './export'
+import type { AudioLevels } from './audio'
 import type { EngineStatus } from './engine'
 import type { MediaInfo } from './media'
 
@@ -48,6 +49,13 @@ export interface Platform {
   onOpenFiles(cb: (paths: string[]) => void): () => void
   /** Keyframes of the source and whether it can be split without re-encoding (cached). */
   keyframes(path: string): Promise<KeyframeInfo>
+  /**
+   * A file dropped on the window: its path is taken from the File object in the preload (the page can't
+   * invent a path), then authorised by kind.
+   */
+  dropFile(file: File): Promise<{ path: string; kind: 'video' | 'project' | 'image' | 'other' }>
+  /** Loudness of the source audio (50 per second), decoded once and cached; null without audio. */
+  audioLevels(path: string, onProgress: (fraction: number) => void): Promise<AudioLevels | null>
   /** Whether the preview needs a copy of this video (HEVC, HDR…) and whether one already exists. */
   previewStatus(path: string): Promise<PreviewStatus>
   /** Makes the preview copy; progress 0..1. Resolves with its path (or an error/cancel). */

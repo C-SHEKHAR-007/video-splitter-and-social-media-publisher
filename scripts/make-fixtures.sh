@@ -54,6 +54,11 @@ ff -f lavfi -i "smptehdbars=s=1920x1080:r=30:d=3" \
 ff -f lavfi -i "testsrc2=s=640x360:r=30000/1001:d=10" -f lavfi -i "sine=f=1000:r=48000:d=10" \
   -c:v libx265 -x265-params "log-level=error:keyint=60:min-keyint=60:scenecut=0" -tag:v hvc1 -c:a aac -shortest "$OUT/hevc_open_gop.mp4"
 
+# 30 s with pauses in the audio at 12–13 s and 21.5–22 s (for "cut at the quietest moment").
+ff -f lavfi -i "testsrc2=s=640x360:r=30:d=30" -f lavfi -i "sine=f=300:r=48000:d=30" \
+  -af "volume='if(between(t,12,13)+between(t,21.5,22),0,1)':eval=frame" \
+  -c:v libx264 -preset veryfast -g 30 -pix_fmt yuv420p -c:a aac -shortest "$OUT/pauses_30s.mp4"
+
 # Logo: 512×512 RGBA PNG, a gold disc on transparency.
 ff -f lavfi -i "color=c=black@0:s=512x512,format=rgba" \
   -vf "geq=r='255':g='196':b='0':a='if(lt(hypot(X-256\,Y-256)\,240)\,255\,0)'" -frames:v 1 "$OUT/logo.png"

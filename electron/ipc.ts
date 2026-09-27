@@ -5,6 +5,7 @@ import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from '
 import { IPC } from '@shared/ipc'
 import { appDir } from './engine/appDirs'
 import { availableEncoders, outputInfo } from './engine/capabilities'
+import { analyseAudio } from './engine/audioAnalysis'
 import { analyseKeyframes } from './engine/fastSplit'
 import { probe } from './engine/probe'
 import { createProxy, findProxy, needsProxy } from './engine/proxy'
@@ -149,6 +150,37 @@ export function registerIpc(): void {
   })
 
   handle(IPC.pendingFiles, async () => takePendingFiles())
+
+  handle(IPC.dropFile, async (_event, raw) => {
+    const path = probeSchema.parse(raw)
+    const ext = path.toLowerCase().split('.').pop() ?? ''
+    if (['mp4', 'm4v', 'mov', 'webm', 'mkv'].includes(ext)) {
+      allowMediaPath(path)
+      return { path, kind: 'video' }
+    }
+    if (ext === 'reelproj' || path.toLowerCase().endsWith('.reelproj.json')) {
+      allowFilePath(path)
+      return { path, kind: 'project' }
+    }
+    if (['png', 'jpg', 'jpeg', 'webp', 'svg'].includes(ext)) return { path, kind: 'image' }
+    return { path, kind: 'other' }
+  })
+
+  const audioJobs = new Map<string, ReturnType<typeof analyseAudio>>()
+  handle(IPC.audioLevels, async (event, raw) => {
+    const path = probeSchema.parse(raw)
+    if (!isMediaPathAllowed(path)) throw new Error('This file was not opened through the file dialog')
+    // Several callers (waveform, auto-split) share one decode.
+    let job = audioJobs.get(path)
+    if (!job) {
+      job = probe(path).then((info) =>
+        analyseAudio(path, info, (f) => event.sender.send(IPC.audioProgress, { path, fraction: f })),
+      )
+      audioJobs.set(path, job)
+      void job.finally(() => audioJobs.delete(path)).catch(() => {})
+    }
+    return job
+  })
 
   handle(IPC.keyframes, async (_event, raw) => {
     const path = probeSchema.parse(raw)
