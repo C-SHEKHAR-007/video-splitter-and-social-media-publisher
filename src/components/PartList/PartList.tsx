@@ -93,7 +93,10 @@ function PartCard({
               defaultValue={part.name}
               onClick={(e) => e.stopPropagation()}
               onBlur={(e) => {
-                setPartMeta(part.startFrame, { name: e.target.value })
+                // Unchanged (or the default "Part N"): don't freeze the default name as a custom one.
+                const name = e.target.value.trim()
+                const isDefault = name === '' || name === `Part ${part.index + 1}`
+                if (name !== part.name) setPartMeta(part.startFrame, { name: isDefault ? '' : name })
                 setRenaming(false)
               }}
               onKeyDown={(e) => {

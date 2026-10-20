@@ -172,9 +172,12 @@ function drawText(ctx: Ctx, layer: TextLayer, rect: Rect, tokens: TokenContext):
     const y = top + i * result.lineHeightPx + (result.lineHeightPx - glyphHeight) / 2 + result.ascent
     if (layer.shadow) {
       ctx.shadowColor = layer.shadow.color
-      ctx.shadowBlur = layer.shadow.blur
-      ctx.shadowOffsetX = layer.shadow.offsetX
-      ctx.shadowOffsetY = layer.shadow.offsetY
+      // Canvas shadows ignore the transform, so scale them to the output like everything else.
+      const m = ctx.getTransform()
+      const k = Math.hypot(m.a, m.b)
+      ctx.shadowBlur = layer.shadow.blur * k
+      ctx.shadowOffsetX = layer.shadow.offsetX * k
+      ctx.shadowOffsetY = layer.shadow.offsetY * k
     }
     if (layer.stroke && layer.stroke.width > 0) {
       ctx.strokeStyle = layer.stroke.color

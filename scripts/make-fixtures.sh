@@ -59,6 +59,12 @@ ff -f lavfi -i "testsrc2=s=640x360:r=30:d=30" -f lavfi -i "sine=f=300:r=48000:d=
   -af "volume='if(between(t,12,13)+between(t,21.5,22),0,1)':eval=frame" \
   -c:v libx264 -preset veryfast -g 30 -pix_fmt yuv420p -c:a aac -shortest "$OUT/pauses_30s.mp4"
 
+# MKV whose audio (7 s) is longer than its video (5 s, 150 frames): the timeline must show 150 frames.
+ff -f lavfi -i "testsrc2=s=320x240:r=30:d=5" -f lavfi -i "sine=d=7" -c:v libx264 -c:a aac "$OUT/mkv_long_audio.mkv"
+
+# WebM written as a stream (like a browser screen recording): no duration in the metadata at all.
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=320x240:r=30:d=4" -c:v libvpx -deadline realtime -f webm pipe:1 > "$OUT/streamed.webm"
+
 # Logo: 512×512 RGBA PNG, a gold disc on transparency.
 ff -f lavfi -i "color=c=black@0:s=512x512,format=rgba" \
   -vf "geq=r='255':g='196':b='0':a='if(lt(hypot(X-256\,Y-256)\,240)\,255\,0)'" -frames:v 1 "$OUT/logo.png"

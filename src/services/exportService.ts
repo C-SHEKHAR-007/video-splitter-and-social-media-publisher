@@ -3,42 +3,12 @@ import { computeLayout, outputSize } from '@/layout/computeLayout'
 import type { Project } from '@/models/project'
 import type { Part } from '@/models/timeline'
 import { frameKey, rasterizeFrame } from '@/render/rasterize'
-import type { TokenContext } from '@/render/tokens'
 import { platform } from '@/platform'
 import { createId } from '@/utils/ids'
-import { formatFilename, uniqueFilenames } from './filename'
 import { computeParts, includedCount } from './parts'
+import { planJobs, tokensFor, type PlannedJob } from './planJobs'
 
-export { outputSize }
-
-export function tokensFor(project: Project, part: Part, total: number): TokenContext {
-  return { part: part.exportNumber ?? 0, total, name: project.name, start: part.start, end: part.end }
-}
-
-export interface PlannedJob {
-  part: Part
-  fileName: string
-}
-
-/** Included parts (optionally a subset by index), with their final unique file names. */
-export function planJobs(project: Project, only?: number[]): PlannedJob[] {
-  const source = project.source
-  if (!source) return []
-  const parts = computeParts(project.splits, source.frameCount, source.fps, project.partMeta)
-  const total = includedCount(parts)
-  const chosen = parts.filter((p) => !p.excluded && (!only || only.includes(p.index)))
-  const names = uniqueFilenames(
-    chosen.map((p) =>
-      formatFilename(project.export.filenamePattern, {
-        name: project.name,
-        n: p.exportNumber!,
-        total,
-        part: p.name,
-      }),
-    ),
-  )
-  return chosen.map((part, i) => ({ part, fileName: names[i]! }))
-}
+export { outputSize, planJobs, tokensFor, type PlannedJob }
 
 export interface BuiltBatch {
   batch: ExportBatch

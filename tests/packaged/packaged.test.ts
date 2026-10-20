@@ -19,7 +19,7 @@ async function launchPackaged(
   homes.push(home)
   const app = await electron.launch({
     args: [ASAR],
-    env: { ...cleanSnapEnv(process.env), REEL_HOME: home, ...env } as Record<string, string>,
+    env: { ...cleanSnapEnv(process.env), REEL_HOME: home, REEL_QUIT_WITHOUT_ASKING: '1', ...env } as Record<string, string>,
   })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -105,7 +105,7 @@ describe.skipIf(!existsSync(ASAR))('packaged app (app.asar)', () => {
     await app.close()
     const second = await electron.launch({
       args: [ASAR],
-      env: { ...cleanSnapEnv(process.env), REEL_HOME: home } as Record<string, string>,
+      env: { ...cleanSnapEnv(process.env), REEL_HOME: home, REEL_QUIT_WITHOUT_ASKING: '1' } as Record<string, string>,
     })
     try {
       await second.firstWindow()

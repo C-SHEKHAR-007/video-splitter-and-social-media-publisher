@@ -25,6 +25,13 @@ export function commitTransaction(): void {
   temporal.setState({ pastStates: trimmed, futureStates: [] })
 }
 
+/** Drops an open transaction without recording it (the project is being replaced: open/new/restore). */
+export function discardTransaction(): void {
+  if (!before) return
+  before = null
+  useEditorStore.temporal.getState().resume()
+}
+
 export function inTransaction(): boolean {
   return before !== null
 }

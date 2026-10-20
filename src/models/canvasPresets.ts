@@ -11,9 +11,10 @@ export const CANVAS_PRESETS: { id: CanvasPreset; label: string; size: Size | nul
   { id: '4:5', label: '4:5', size: { width: 1080, height: 1350 } },
 ]
 
-/** Clamps and rounds to even so every canvas is encodable. */
+/** Even sizes within limits. Oversized frames (e.g. 5.3K video) shrink proportionally, keeping the aspect ratio. */
 export function normalizeCanvasSize(size: Size): Size {
-  const clamp = (v: number) => Math.min(MAX_CANVAS, Math.max(MIN_CANVAS, even(v)))
+  const shrink = Math.min(1, MAX_CANVAS / Math.max(size.width, size.height))
+  const clamp = (v: number) => Math.min(MAX_CANVAS, Math.max(MIN_CANVAS, even(v * shrink)))
   return { width: clamp(size.width), height: clamp(size.height) }
 }
 

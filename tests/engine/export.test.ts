@@ -255,6 +255,20 @@ describe('hardware encoding', async () => {
   })
 })
 
+describe('probe: containers without per-stream frame counts', () => {
+  it('counts an MKV video by its own frames, not the longer audio', async () => {
+    const info = await probe(fixture('mkv_long_audio.mkv'))
+    expect(info.frameCount).toBe(150)
+    expect(info.duration).toBeCloseTo(5, 1)
+  })
+
+  it('imports a streamed WebM that has no duration in its metadata', async () => {
+    const info = await probe(fixture('streamed.webm'))
+    expect(info.frameCount).toBe(120)
+    expect(info.duration).toBeCloseTo(4, 1)
+  })
+})
+
 describe('probe against real files', () => {
   it('matches ffprobe for every fixture', async () => {
     const expected: Record<string, [number, number, number]> = {

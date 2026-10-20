@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { LEVELS_PER_SECOND, type AudioLevels } from '@shared/audio'
 import type { MediaInfo } from '@shared/media'
 import { appDir } from './appDirs'
+import { touch, writeAtomic } from './cacheFiles'
 import { binaryPath } from './binaries'
 
 const RATE = 4000 // Hz: keeps the speech band's energy, small enough to stream a 2-hour file quickly
@@ -35,7 +36,9 @@ export async function analyseAudio(
   const key = createHash('sha1').update(`${path}|${mtimeMs}|${size}|lv1`).digest('hex')
   const cache = join(await appDir('analysis'), `${key}.levels`)
   try {
-    return { levels: new Uint8Array(await readFile(cache)), perSecond: LEVELS_PER_SECOND }
+    const levels = new Uint8Array(await readFile(cache))
+    void touch(cache)
+    return { levels, perSecond: LEVELS_PER_SECOND }
   } catch {
     /* not analysed yet */
   }
@@ -98,6 +101,6 @@ export async function analyseAudio(
       resolve(out)
     })
   })
-  await writeFile(cache, levels)
+  await writeAtomic(cache, levels)
   return { levels, perSecond: LEVELS_PER_SECOND }
 }

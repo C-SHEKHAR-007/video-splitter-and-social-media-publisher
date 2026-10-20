@@ -141,11 +141,15 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
       inputs.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')
       audioIn = '[2:a]'
     }
+    // Audio must end where the video ends. With a frame-rate change the output is outFrames at outFps,
+    // which can be shorter than the source range (300 frames at 30 fps = 10.000 s vs 10.010 s at 29.97);
+    // trimming to the source length let the muxer cut the fade-out off, leaving a click.
+    const audioDur = output.fps ? (outFrames * outFps.den) / outFps.num : duration
     const fades =
-      job.audioFades && duration > FADE * 2
-        ? `,afade=t=in:d=${FADE},afade=t=out:st=${num(duration - FADE)}:d=${FADE}`
+      job.audioFades && audioDur > FADE * 2
+        ? `,afade=t=in:d=${FADE},afade=t=out:st=${num(audioDur - FADE)}:d=${FADE}`
         : ''
-    filters.push(`${audioIn}atrim=duration=${num(duration)}${fades},asetpts=N/SR/TB[aout]`)
+    filters.push(`${audioIn}atrim=duration=${num(audioDur)}${fades},asetpts=N/SR/TB[aout]`)
     maps.push('-map', '[aout]')
   }
 

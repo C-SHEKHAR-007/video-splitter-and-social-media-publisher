@@ -1,5 +1,7 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
+import { evictStale } from './engine/cacheFiles'
 import { cleanStaleTemp } from './engine/queue'
+import { killAllFfmpeg, liveFfmpegCount } from './engine/runner'
 import { registerIpc } from './ipc'
 import { logAppLifecycle } from './lifecycleLog'
 import { handleMediaProtocol, registerMediaScheme } from './mediaProtocol'
@@ -35,12 +37,37 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     handleMediaProtocol()
     void cleanStaleTemp()
+    // Caches unused for 60 days (preview copies of long videos are hundreds of MB).
+    void evictStale(['proxies', 'thumbs', 'analysis']).catch(() => {})
     registerIpc()
     createMainWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
     })
   })
+
+  // Quitting while ffmpeg runs: ask, then stop it and delete its partial output (it would outlive the app).
+  let quitConfirmed = false
+  app.on('before-quit', (event) => {
+    // Automated runs (tests) quit without asking; a modal would block app.close() forever.
+    if (quitConfirmed || liveFfmpegCount() === 0 || process.env['REEL_QUIT_WITHOUT_ASKING']) return
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const options = {
+      type: 'warning' as const,
+      buttons: ['Keep working', 'Quit and stop'],
+      defaultId: 0,
+      cancelId: 0,
+      message: 'Reel Studio is still working',
+      detail: 'An export or preview copy is running. Quitting stops it; finished parts are kept.',
+    }
+    const choice = win ? dialog.showMessageBoxSync(win, options) : dialog.showMessageBoxSync(options)
+    if (choice === 0) {
+      event.preventDefault()
+      return
+    }
+    quitConfirmed = true
+  })
+  app.on('will-quit', () => killAllFfmpeg())
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()

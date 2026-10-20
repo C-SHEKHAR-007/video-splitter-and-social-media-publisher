@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { appDir } from './appDirs'
+import { touch, writeAtomic } from './cacheFiles'
 import { binaryPath } from './binaries'
 
 /** A cached JPEG thumbnail at a time, as a data URL (PLAN §8 part cards). */
@@ -15,9 +16,10 @@ export async function thumbnail(path: string, timeSec: number, width: number): P
   let jpeg: Buffer
   try {
     jpeg = await readFile(file)
+    void touch(file)
   } catch {
     jpeg = await render(path, timeSec, width)
-    await writeFile(file, jpeg)
+    await writeAtomic(file, jpeg)
   }
   return `data:image/jpeg;base64,${jpeg.toString('base64')}`
 }

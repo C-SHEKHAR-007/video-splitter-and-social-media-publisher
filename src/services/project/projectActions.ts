@@ -4,6 +4,7 @@ import { platform } from '@/platform'
 import { askConfirm } from '@/store/confirmStore'
 import { isDirty, useDocumentStore } from '@/store/documentStore'
 import { useEditorStore } from '@/store/editorStore'
+import { discardTransaction } from '@/store/transactions'
 import { useUiStore } from '@/store/uiStore'
 import { VIDEO_FILTERS } from '../importVideo'
 import { clearAutosave } from './autosave'
@@ -29,6 +30,7 @@ export async function newProject(): Promise<void> {
   if (!(await confirmDiscard())) return
   await clearAutosave(useEditorStore.getState().project.id)
   const project = createEmptyProject()
+  discardTransaction()
   useEditorStore.getState().loadProject(project)
   useDocumentStore.getState().markNew(project)
   useUiStore.getState().select({ kind: 'none' })
@@ -72,6 +74,7 @@ export async function openProject(knownPath?: string): Promise<void> {
   try {
     const project = parseProjectFile(await platform.readText(path))
     await clearAutosave(useEditorStore.getState().project.id)
+    discardTransaction()
     useEditorStore.getState().loadProject(project)
     useDocumentStore.getState().markSaved(path, project)
     useUiStore.getState().select({ kind: 'none' })
@@ -94,6 +97,8 @@ export async function checkSource(): Promise<void> {
       info.fps.num * source.fps.den !== source.fps.num * info.fps.den
     ) {
       useEditorStore.getState().relinkSource({ ...info, path: source.path })
+      // Part of loading: undo must not bring the stale video back.
+      useEditorStore.temporal.getState().clear()
       useUiStore
         .getState()
         .notify('The video changed since the project was saved; splits past its end were removed.', 'warn')
@@ -116,6 +121,7 @@ export async function checkSource(): Promise<void> {
       Math.abs(info.duration - source.duration) > 0.05 ||
       info.fps.num * source.fps.den !== source.fps.num * info.fps.den
     useEditorStore.getState().relinkSource({ ...info, path })
+    useEditorStore.temporal.getState().clear()
     if (changed) {
       useUiStore
         .getState()

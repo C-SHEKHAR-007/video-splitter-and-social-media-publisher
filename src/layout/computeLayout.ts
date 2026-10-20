@@ -24,7 +24,9 @@ export function containRect(srcWidth: number, srcHeight: number, box: Rect): Rec
 /** Output size for the project's canvas and export scale (even numbers). */
 export function outputSize(project: Pick<Project, 'canvas' | 'export'>): Size {
   const s = project.export.outputScale
-  return { width: even(project.canvas.width * s), height: even(project.canvas.height * s) }
+  const width = even(project.canvas.width * s)
+  // Height follows the width's actual scale, so layers and video land at the same relative position.
+  return { width, height: even((project.canvas.height * width) / project.canvas.width) }
 }
 
 /**

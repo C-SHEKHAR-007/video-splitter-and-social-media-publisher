@@ -10,10 +10,13 @@ export function estimateBytes(
   settings: ExportSettings,
   seconds: number,
   canvas: { width: number; height: number },
+  /** Source frame rate, used when the export keeps it (settings.fps === 'source'). */
+  sourceFps?: number,
 ): number {
   // Bitrate grows roughly with pixel count.
   const scale = (canvas.width * canvas.height * settings.outputScale ** 2) / (1080 * 1920)
-  const fpsScale = settings.fps === 60 ? 1.5 : 1
+  const fps = settings.fps === 'source' ? (sourceFps ?? 30) : settings.fps
+  const fpsScale = fps > 40 ? 1.5 : 1
   const video = MBPS[settings.quality] * scale * fpsScale
   const audio = settings.includeAudio ? 0.128 : 0
   return Math.round(((video + audio) * 1e6 * seconds) / 8)
@@ -42,4 +45,11 @@ export function safeAreaIntrusions(project: Project): string[] {
       )
     })
     .map((l) => l.name)
+}
+
+/** True when no part of the video lands on the canvas (the export would have no picture to place). */
+export function videoOffCanvas(project: Project): boolean {
+  const v = project.videoFrame
+  const { width, height } = project.canvas
+  return v.x >= width || v.y >= height || v.x + v.width <= 0 || v.y + v.height <= 0
 }

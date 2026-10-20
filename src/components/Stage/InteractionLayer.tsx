@@ -12,6 +12,12 @@ import { useUiStore } from '@/store/uiStore'
 import { SnapGuides } from './Guides'
 
 const SNAP_PX = 6 // on screen
+
+/** Moves focus out of a text field so it commits its edit (one undo step) before a stage gesture. */
+function blurFields(): void {
+  const el = document.activeElement
+  if (el instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) el.blur()
+}
 const CORNERS = HANDLES.filter((h) => h.sx !== 0 && h.sy !== 0)
 
 function snapTargets(
@@ -80,6 +86,7 @@ export function InteractionLayer({ layout, scale }: { layout: Layout | null; sca
 
   /** Runs a drag as one undo transaction; `onMove` gets the pointer delta in canvas px. */
   const drag = (e: ReactPointerEvent, onMove: (delta: Point, ev: PointerEvent, at: Point) => void) => {
+    blurFields()
     e.preventDefault()
     e.stopPropagation()
     const start = toDesign(e)
@@ -170,6 +177,7 @@ export function InteractionLayer({ layout, scale }: { layout: Layout | null; sca
     [...layers].reverse().find((l) => l.visible && hitTest(p, layerRect(l, layout, canvas), l.rotation))
 
   const onPointerDown = (e: ReactPointerEvent) => {
+    blurFields()
     if (e.button !== 0) return
     const p = toDesign(e)
     const hit = hitLayer(p)

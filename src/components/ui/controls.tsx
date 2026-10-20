@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { beginTransaction, commitTransaction } from '@/store/transactions'
 
 // Continuous edits (typing, dragging a slider, picking a colour) are grouped into one undo step:
@@ -6,6 +6,14 @@ import { beginTransaction, commitTransaction } from '@/store/transactions'
 const txn = {
   onFocus: beginTransaction,
   onBlur: commitTransaction,
+}
+
+/**
+ * React doesn't fire onBlur when a focused field is removed (e.g. another layer is selected), so a field
+ * that may still own an open transaction commits it when it unmounts.
+ */
+function useCommitOnUnmount(): void {
+  useEffect(() => () => commitTransaction(), [])
 }
 
 const inputClass =
@@ -30,6 +38,7 @@ export function NumberInput(props: {
   label?: string
   testId?: string
 }) {
+  useCommitOnUnmount()
   const { value, onChange, min, max, step = 1 } = props
   const [draft, setDraft] = useState<string | null>(null)
   const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n))
@@ -69,6 +78,7 @@ export function Slider(props: {
   step?: number
   testId?: string
 }) {
+  useCommitOnUnmount()
   return (
     <input
       type="range"
@@ -95,6 +105,7 @@ export function ColorInput({
   onChange: (v: string) => void
   testId?: string
 }) {
+  useCommitOnUnmount()
   const [draft, setDraft] = useState<string | null>(null)
   const hex6 = /^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'
   return (
@@ -207,8 +218,13 @@ export function TextArea(props: {
   focusSignal?: number
 }) {
   const [el, setEl] = useState<HTMLTextAreaElement | null>(null)
+  // Only a focus request made after this field appeared counts; an old one must not steal focus.
+  const handled = useRef(props.focusSignal ?? 0)
+  useCommitOnUnmount()
   useEffect(() => {
-    if (props.focusSignal && el) {
+    const signal = props.focusSignal ?? 0
+    if (el && signal !== handled.current) {
+      handled.current = signal
       el.focus()
       el.select()
     }

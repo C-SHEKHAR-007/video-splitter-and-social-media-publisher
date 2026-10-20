@@ -4,5 +4,7 @@ dist/
 *.log
 .DS_Store
 tests/fixtures/*.mp4
+tests/fixtures/*.mkv
+tests/fixtures/*.webm
 tests/fixtures/*.png
 dist/

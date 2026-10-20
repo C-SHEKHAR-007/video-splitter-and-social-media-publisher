@@ -158,7 +158,13 @@ function LayerList({ layers }: { layers: Layer[] }) {
           }}
           onDrop={(e) => {
             e.preventDefault()
-            if (dragId) moveLayer(dragId, layers.length - 1 - row)
+            if (dragId) {
+              // The drop indicator means "above this row". Moving down the list (to a lower z), the dragged
+              // layer's own removal shifts indexes, so it lands right above the target.
+              const from = layers.findIndex((l) => l.id === dragId)
+              const target = layers.length - 1 - row
+              moveLayer(dragId, from > target ? target + 1 : target)
+            }
             setDragId(null)
             setOverIndex(null)
           }}
@@ -210,7 +216,9 @@ function LayerRow({ layer, zIndex, count }: { layer: Layer; zIndex: number; coun
           className={`min-w-0 flex-1 truncate ${layer.visible ? '' : 'text-faint line-through'}`}
           onDoubleClick={() => setRenaming(true)}
         >
-          {layer.type === 'text' ? layer.text.split('\n')[0] || layer.name : layer.name}
+          {layer.type === 'text' && layer.name === 'Text'
+            ? layer.text.split('\n')[0] || layer.name
+            : layer.name}
         </span>
       )}
       <div className={`flex items-center ${selected ? '' : 'opacity-0 group-hover:opacity-100'}`}>

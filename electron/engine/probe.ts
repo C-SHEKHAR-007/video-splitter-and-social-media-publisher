@@ -111,10 +111,8 @@ export function parseProbe(json: FfprobeOutput, sizeBytes: number): MediaInfo {
   }
 }
 
-export async function probe(path: string): Promise<MediaInfo> {
-  const { size } = await stat(path)
-  const args = ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path]
-  const stdout = await new Promise<string>((resolve, reject) => {
+function ffprobe(args: string[]): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
     const child = spawn(binaryPath('ffprobe'), args)
     let out = ''
     let err = ''
@@ -125,5 +123,48 @@ export async function probe(path: string): Promise<MediaInfo> {
       code === 0 ? resolve(out) : reject(new ProbeError(err.trim() || `ffprobe exited with ${code}`)),
     )
   })
-  return parseProbe(JSON.parse(stdout) as FfprobeOutput, size)
+}
+
+/** Pure: frame count and duration from `packet=pts_time,duration_time` CSV of the video stream. */
+export function packetStats(csv: string): { frames: number; duration: number } | null {
+  const rows = csv
+    .split('\n')
+    .map((l) => l.trim().split(','))
+    .filter((r) => r[0] && r[0] !== 'N/A')
+  if (!rows.length) return null
+  const pts = rows.map((r) => Number(r[0]))
+  const last = rows.reduce((best, r) => (Number(r[0]) > Number(best[0]) ? r : best))
+  const lastDur = Number(last[1])
+  const duration = Math.max(...pts) - Math.min(...pts) + (Number.isFinite(lastDur) ? lastDur : 0)
+  return { frames: rows.length, duration }
+}
+
+export async function probe(path: string): Promise<MediaInfo> {
+  const { size } = await stat(path)
+  const json = JSON.parse(
+    await ffprobe(['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path]),
+  ) as FfprobeOutput
+  // Containers without a per-stream frame count (MKV, WebM — and streamed WebM with no duration at all):
+  // count the video packets. MKV's format duration is the longest stream, which can be the audio.
+  const video = json.streams?.find((s) => s.codec_type === 'video' && s.width && s.height)
+  if (video && !(Number(video.nb_frames) > 0)) {
+    const stats = packetStats(
+      await ffprobe([
+        '-v',
+        'error',
+        '-select_streams',
+        'v:0',
+        '-show_entries',
+        'packet=pts_time,duration_time',
+        '-of',
+        'csv=p=0',
+        path,
+      ]),
+    )
+    if (stats) {
+      video.nb_frames = String(stats.frames)
+      video.duration = String(stats.duration)
+    }
+  }
+  return parseProbe(json, size)
 }

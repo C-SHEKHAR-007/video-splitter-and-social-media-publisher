@@ -4,6 +4,7 @@ import { platform } from '@/platform'
 import { askConfirm } from '@/store/confirmStore'
 import { isDirty, useDocumentStore } from '@/store/documentStore'
 import { useEditorStore } from '@/store/editorStore'
+import { discardTransaction } from '@/store/transactions'
 
 interface AutosaveFile {
   format: 'reel-studio-autosave'
@@ -21,7 +22,11 @@ function isEmpty(p: Project): boolean {
 
 export async function writeAutosave(): Promise<void> {
   const project = useEditorStore.getState().project
-  if (isEmpty(project) || !isDirty()) return
+  if (isEmpty(project)) return
+  if (!isDirty()) {
+    await clearAutosave(project.id) // e.g. undone back to the saved state
+    return
+  }
   const file: AutosaveFile = {
     format: 'reel-studio-autosave',
     autosavedAt: new Date().toISOString(),
@@ -75,6 +80,7 @@ export async function offerRestore(): Promise<boolean> {
     await Promise.all(entries.map((e) => platform.deleteAppFile('autosave', e.name)))
     return false
   }
+  discardTransaction()
   useEditorStore.getState().loadProject(file.project)
   // Restored work is unsaved by definition: remember where it belongs, but keep it dirty.
   useDocumentStore.setState({ filePath: file.filePath, savedProject: null })

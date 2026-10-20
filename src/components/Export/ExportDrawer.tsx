@@ -361,7 +361,7 @@ export function ExportDrawer() {
               ? `${formatDuration(seconds)} of video · ≈ ${formatBytes(
                   fast && source
                     ? (source.sizeBytes * seconds) / source.duration
-                    : estimateBytes(settings, seconds, project.canvas),
+                    : estimateBytes(settings, seconds, project.canvas, source ? source.fps.num / source.fps.den : undefined),
                 )}${fast ? ' · no re-encoding' : ''}${
                   !fast && speeds[settings.encoder]
                     ? ` · about ${formatDuration(seconds / ((speeds[settings.encoder]! * (1080 * 1920)) / Math.max(1, out.width * out.height)))}`

@@ -4,6 +4,7 @@ import { rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { MediaInfo } from '@shared/media'
 import { appDir } from './appDirs'
+import { touch } from './cacheFiles'
 import { toneMapFilter } from './ffmpegArgs'
 import { runFfmpeg, type RunProgress } from './runner'
 
@@ -23,7 +24,9 @@ async function proxyPath(source: string): Promise<string> {
 /** An existing, complete preview copy for this exact file, if one was made before. */
 export async function findProxy(source: string): Promise<string | null> {
   const path = await proxyPath(source)
-  return existsSync(path) ? path : null
+  if (!existsSync(path)) return null
+  void touch(path) // used: keep it through cache eviction
+  return path
 }
 
 /** Pure: ffmpeg args for a preview copy. Same frames and timestamps as the source, so frame numbers line up. */
@@ -86,7 +89,8 @@ export async function createProxy(
 ): Promise<{ ok: boolean; path: string | null; error?: string; cancelled?: boolean }> {
   const final = await proxyPath(source)
   if (existsSync(final)) return { ok: true, path: final }
-  const partial = final.replace(/\.mp4$/, '.part.mp4')
+  // A partial name per run: an aborted run's cleanup must never delete a newer run's file.
+  const partial = final.replace(/\.mp4$/, `.part-${process.pid}-${Date.now()}.mp4`)
   const result = await runFfmpeg(proxyArgs(source, info, partial), {
     durationSec: info.duration,
     outputPath: partial,

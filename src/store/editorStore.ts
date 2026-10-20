@@ -38,7 +38,8 @@ interface EditorState {
   /** Moves a layer to a new z-index (0 = bottom). */
   moveLayer: (id: string, toIndex: number) => void
   addAsset: (asset: ImageAsset) => void
-  setBackground: (background: Background) => void
+  /** Sets the background; an image asset passed along is added in the same undo step. */
+  setBackground: (background: Background, asset?: ImageAsset) => void
   setVideoFrame: (frame: Partial<VideoFrame>) => void
   /** Places the video by a fit mode (fit / fill / 1:1 pixels), centred. */
   fitVideoFrame: (mode: VideoFitMode) => void
@@ -148,8 +149,9 @@ export const useEditorStore = create<EditorState>()(
         set((s) => {
           s.project.assets[asset.id] = asset
         }),
-      setBackground: (background) =>
+      setBackground: (background, asset) =>
         set((s) => {
+          if (asset) s.project.assets[asset.id] = asset
           s.project.canvas.background = background
           pruneAssets(s.project)
         }),
@@ -193,6 +195,7 @@ export const useEditorStore = create<EditorState>()(
       },
       removeSplit: (frame) =>
         set((s) => {
+          if (!s.project.splits.includes(frame)) return // no-op: no undo step
           s.project.splits = s.project.splits.filter((f) => f !== frame)
           s.project.partMeta = remapMeta(s.project.partMeta, s.project.splits)
         }),
@@ -216,6 +219,11 @@ export const useEditorStore = create<EditorState>()(
       setPartMeta: (startFrame, patch) =>
         set((s) => {
           const key = String(startFrame)
+          const current = s.project.partMeta[key] ?? {}
+          const changed = Object.entries(patch).some(
+            ([k, v]) => (current as Record<string, unknown>)[k] !== (v || undefined),
+          )
+          if (!changed) return // no-op: no undo step
           s.project.partMeta[key] = { ...s.project.partMeta[key], ...patch }
           s.project.partMeta = remapMeta(s.project.partMeta, s.project.splits)
         }),

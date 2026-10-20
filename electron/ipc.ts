@@ -188,7 +188,8 @@ export function registerIpc(): void {
     return analyseKeyframes(path, await probe(path))
   })
 
-  const previewJobs = new Map<string, AbortController>()
+  // One preview-copy run per source; a restart aborts the old run and waits for it to stop first.
+  const previewJobs = new Map<string, { controller: AbortController; done: Promise<unknown> }>()
 
   handle(IPC.previewStatus, async (_event, raw) => {
     const path = probeSchema.parse(raw)
@@ -207,23 +208,32 @@ export function registerIpc(): void {
   handle(IPC.previewCreate, async (event, raw) => {
     const path = probeSchema.parse(raw)
     if (!isMediaPathAllowed(path)) throw new Error('This file was not opened through the file dialog')
-    previewJobs.get(path)?.abort()
+    const previous = previewJobs.get(path)
     const controller = new AbortController()
-    previewJobs.set(path, controller)
-    const info = await probe(path)
-    const result = await busy('preview', () =>
-      createProxy(path, info, {
-        signal: controller.signal,
-        onProgress: (p) => event.sender.send(IPC.previewProgress, { path, fraction: p.fraction }),
-      }),
-    )
-    previewJobs.delete(path)
+    const run = (async () => {
+      if (previous) {
+        previous.controller.abort()
+        await previous.done.catch(() => {})
+      }
+      const info = await probe(path)
+      return busy('preview', () =>
+        createProxy(path, info, {
+          signal: controller.signal,
+          onProgress: (p) => event.sender.send(IPC.previewProgress, { path, fraction: p.fraction }),
+        }),
+      )
+    })()
+    previewJobs.set(path, { controller, done: run })
+    const result = await run.finally(() => {
+      // Only remove our own entry; a newer run may have replaced it.
+      if (previewJobs.get(path)?.controller === controller) previewJobs.delete(path)
+    })
     if (result.path) allowMediaPath(result.path)
     return { ok: result.ok, proxyPath: result.path, cancelled: result.cancelled, error: result.error }
   })
 
   handle(IPC.previewCancel, async (_event, raw) => {
-    previewJobs.get(probeSchema.parse(raw))?.abort()
+    previewJobs.get(probeSchema.parse(raw))?.controller.abort()
   })
 
   handle(IPC.recentList, async () => {

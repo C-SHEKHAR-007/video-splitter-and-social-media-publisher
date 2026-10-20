@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FpsFraction, MediaInfo } from '@shared/media'
 import type { KeyframeInfo } from '@shared/export'
 import { appDir } from './appDirs'
+import { writeAtomic } from './cacheFiles'
 import { binaryPath } from './binaries'
 import { runFfmpeg } from './runner'
 
@@ -166,7 +167,7 @@ export async function analyseKeyframes(path: string, info: MediaInfo): Promise<K
       await rm(dir, { recursive: true, force: true })
     }
   }
-  await writeFile(cache, JSON.stringify(result))
+  await writeAtomic(cache, JSON.stringify(result))
   return result
 }
 

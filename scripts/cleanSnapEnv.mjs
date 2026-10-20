@@ -24,6 +24,8 @@ export function cleanSnapEnv(input) {
   ]) {
     if (env[name] && isSnapPath(env[name])) delete env[name]
   }
+  // Set by VS Code's extension host (and tools launched from it): Electron would start as plain Node and crash.
+  delete env.ELECTRON_RUN_AS_NODE
   if (env.XDG_DATA_DIRS) {
     const dirs = env.XDG_DATA_DIRS.split(':').filter((d) => d && !isSnapPath(d))
     if (dirs.length) env.XDG_DATA_DIRS = dirs.join(':')

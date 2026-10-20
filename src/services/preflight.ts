@@ -3,9 +3,9 @@ import { ensureFonts } from '@/render/fonts'
 import { layoutTextLayer } from '@/render/overlayRenderer'
 import { computeParts, includedCount } from './parts'
 import { tokensFor, type PlannedJob } from './exportService'
-import { estimateBytes, formatBytes, safeAreaIntrusions } from './preflightChecks'
+import { estimateBytes, formatBytes, safeAreaIntrusions, videoOffCanvas } from './preflightChecks'
 
-export { estimateBytes, formatBytes, safeAreaIntrusions }
+export { estimateBytes, formatBytes, safeAreaIntrusions, videoOffCanvas }
 
 export interface Check {
   id: string
@@ -45,7 +45,7 @@ export async function runPreflight(
   const copy = project.export.mode === 'copy'
   const needed = copy
     ? Math.round((source.sizeBytes * seconds) / source.duration)
-    : estimateBytes(project.export, seconds, project.canvas)
+    : estimateBytes(project.export, seconds, project.canvas, source.fps.num / source.fps.den)
   const free = folder.info?.freeBytes
   if (free != null && needed > free) {
     checks.push({
@@ -56,6 +56,13 @@ export async function runPreflight(
   }
 
   if (copy) return checks // fast split: the picture is untouched, nothing else to check
+
+  if (videoOffCanvas(project))
+    checks.push({
+      id: 'offcanvas',
+      level: 'error',
+      message: 'The video is entirely outside the canvas. Drag it back or use Fit.',
+    })
 
   // Overflow: lay out each text layer with each part's tokens.
   const parts = computeParts(project.splits, source.frameCount, source.fps, project.partMeta)
@@ -68,9 +75,16 @@ export async function runPreflight(
   const ctx = new OffscreenCanvas(8, 8).getContext('2d')!
   for (const layer of project.layers) {
     if (layer.type !== 'text' || !layer.visible) continue
-    const overflowing = contexts
-      .filter((c) => layoutTextLayer(ctx, layer, c.tokens).overflow)
-      .map((c) => c.part.name)
+    const results = contexts.map((c) => ({ c, r: layoutTextLayer(ctx, layer, c.tokens) }))
+    const overflowing = results.filter(({ r }) => r.overflow).map(({ c }) => c.part.name)
+    const shrunk = results.filter(({ r }) => !r.overflow && r.fitRatio < 0.6).map(({ c }) => c.part.name)
+    if (shrunk.length) {
+      checks.push({
+        id: `shrunk-${layer.id}`,
+        level: 'warning',
+        message: `“${layer.name}” text is shrunk below 60% to fit in ${shrunk.length === jobs.length ? 'every part' : shrunk.join(', ')}.`,
+      })
+    }
     if (overflowing.length) {
       checks.push({
         id: `overflow-${layer.id}`,

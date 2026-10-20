@@ -13,6 +13,7 @@ import { FONT_FAMILIES, familyInfo } from '@/render/fontCatalog'
 import { fileToAsset, pickImageFile } from '@/services/importImage'
 import { useDesignLayout } from '@/hooks/useRenderInput'
 import { useEditorStore } from '@/store/editorStore'
+import { beginTransaction, commitTransaction } from '@/store/transactions'
 import { useRenderStore } from '@/store/renderStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
@@ -42,6 +43,8 @@ export function LayerProps({ layer }: { layer: Layer }) {
           <input
             className="h-7 w-full rounded-md border border-line bg-app px-2 text-[12px] focus:border-faint focus:outline-none"
             value={layer.name}
+            onFocus={beginTransaction}
+            onBlur={commitTransaction}
             onChange={(e) => set({ name: e.target.value })}
           />
         </Row>

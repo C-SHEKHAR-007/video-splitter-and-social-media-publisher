@@ -10,6 +10,8 @@ import { Button } from '../ui/Button'
 import { PanelSection } from '../ui/Panel'
 import { ColorInput, NumberInput, Row, Segmented, Slider, Toggle } from '../ui/controls'
 
+const MAX_VIDEO_SIDE = 16384
+
 export function CanvasProps() {
   const canvas = useEditorStore((s) => s.project.canvas)
   const source = useEditorStore((s) => s.project.source)
@@ -26,7 +28,13 @@ export function CanvasProps() {
   const applyCustom = () => {
     const width = Number(w)
     const height = Number(h)
-    if (width > 0 && height > 0) setCanvasSize('custom', { width, height })
+    // Only a real change: focusing and leaving a field must not reset the video or add an undo step.
+    if (width > 0 && height > 0 && (width !== canvas.width || height !== canvas.height)) {
+      setCanvasSize('custom', { width, height })
+    } else {
+      setW(String(canvas.width))
+      setH(String(canvas.height))
+    }
   }
 
   return (
@@ -113,6 +121,8 @@ export function VideoProps() {
           testId="video-w"
           value={vf.width}
           min={32}
+          // Keeps the scaled video within what the encoder can handle (both sides ≤ 4× an 8K frame).
+          max={Math.floor(MAX_VIDEO_SIDE / Math.max(1, aspect))}
           onChange={(width) => {
             // Resize around the centre, keeping the video's aspect ratio.
             const w2 = Math.round(width)
@@ -173,7 +183,6 @@ export function VideoProps() {
 export function BackgroundProps() {
   const bg = useEditorStore((s) => s.project.canvas.background)
   const setBackground = useEditorStore((s) => s.setBackground)
-  const addAsset = useEditorStore((s) => s.addAsset)
   const assets = useEditorStore((s) => s.project.assets)
 
   const switchTo = async (type: Background['type']) => {
@@ -187,9 +196,13 @@ export function BackgroundProps() {
   const pickBackgroundImage = async () => {
     const file = await pickImageFile()
     if (!file) return
-    const { asset } = await fileToAsset(file)
-    addAsset(asset)
-    setBackground({ type: 'image', assetId: asset.id, fit: 'cover' })
+    try {
+      const { asset, warning } = await fileToAsset(file)
+      setBackground({ type: 'image', assetId: asset.id, fit: 'cover' }, asset)
+      if (warning) useUiStore.getState().notify(warning, 'warn')
+    } catch (err) {
+      useUiStore.getState().notify(err instanceof Error ? err.message : String(err), 'warn')
+    }
   }
 
   return (

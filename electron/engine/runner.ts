@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { rmSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { binaryPath } from './binaries'
 
@@ -46,6 +47,25 @@ const STDERR_LINES = 40
  * Runs ffmpeg with an args array (never a shell). On abort: SIGTERM, SIGKILL after 3 s,
  * and the partial output file is deleted (PLAN §7.3).
  */
+/** Every ffmpeg the app has started and not yet seen exit, with the file it is writing. */
+const live = new Map<ChildProcess, string>()
+
+export function liveFfmpegCount(): number {
+  return live.size
+}
+
+/**
+ * Quitting: stop every ffmpeg now and delete what it was writing. Without this the children outlive the app
+ * (measured: about 60 s), still using CPU and leaving half-written files.
+ */
+export function killAllFfmpeg(): void {
+  for (const [child, outputPath] of live) {
+    child.kill('SIGKILL')
+    rmSync(outputPath, { force: true })
+  }
+  live.clear()
+}
+
 export function runFfmpeg(
   args: string[],
   opts: {
@@ -56,8 +76,13 @@ export function runFfmpeg(
   },
 ): Promise<RunResult> {
   const startedAt = Date.now()
+  // Cancelled before it started (e.g. while probing): don't start at all.
+  if (opts.signal?.aborted) {
+    return Promise.resolve({ ok: false, cancelled: true, exitCode: null, stderrTail: '', elapsedMs: 0 })
+  }
   return new Promise((resolve) => {
     const child = spawn(binaryPath('ffmpeg'), args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    live.set(child, opts.outputPath)
     let stderr = ''
     let cancelled = false
     let killTimer: NodeJS.Timeout | undefined
@@ -78,6 +103,7 @@ export function runFfmpeg(
     opts.signal?.addEventListener('abort', onAbort, { once: true })
 
     const finish = async (exitCode: number | null, spawnError?: Error) => {
+      live.delete(child)
       clearTimeout(killTimer)
       opts.signal?.removeEventListener('abort', onAbort)
       const ok = !cancelled && exitCode === 0

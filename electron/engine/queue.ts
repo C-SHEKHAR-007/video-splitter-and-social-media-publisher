@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ExportBatch, JobState, QueueState } from '@shared/export'
+import type { MediaInfo } from '@shared/media'
 import { appDir } from './appDirs'
 import { analyseKeyframes, buildCopyArgs } from './fastSplit'
 import { buildFfmpegArgs, jobDuration, type RenderJobInput } from './ffmpegArgs'
@@ -43,8 +44,20 @@ export class ExportQueue {
     return batch.jobs.map((j) => join(batch.outputDir, j.fileName)).filter((p) => existsSync(p))
   }
 
+  private submitting = false
+
+  /** Accepts one batch at a time. The guard is set before any await, so a double submit is refused. */
   async submit(batch: ExportBatch): Promise<string> {
-    if (this.state.running) throw new Error('An export is already running')
+    if (this.state.running || this.submitting) throw new Error('An export is already running')
+    this.submitting = true
+    try {
+      return await this.setup(batch)
+    } finally {
+      this.submitting = false
+    }
+  }
+
+  private async setup(batch: ExportBatch): Promise<string> {
     const dirInfo = await stat(batch.outputDir).catch(() => null)
     if (!dirInfo?.isDirectory()) throw new Error(`Output folder not found: ${batch.outputDir}`)
     if (!batch.overwrite) {
@@ -56,6 +69,15 @@ export class ExportQueue {
     const batchId = randomUUID()
     const tmp = join(await appDir('tmp'), batchId)
     await mkdir(tmp, { recursive: true })
+    try {
+      return await this.start(batch, info, batchId, tmp)
+    } catch (err) {
+      await rm(tmp, { recursive: true, force: true }) // e.g. "not on a keyframe": don't leave PNGs behind
+      throw err
+    }
+  }
+
+  private async start(batch: ExportBatch, info: MediaInfo, batchId: string, tmp: string): Promise<string> {
     const pngPaths = await Promise.all(
       batch.pngs.map(async (png, i) => {
         const p = join(tmp, `frame_${String(i).padStart(3, '0')}.png`)
@@ -206,4 +228,8 @@ export class ExportQueue {
 export async function cleanStaleTemp(): Promise<void> {
   await rm(await appDir('tmp'), { recursive: true, force: true })
   await appDir('tmp')
+  // Preview copies interrupted by a crash or quit leave a partial file that nothing would reuse.
+  const proxies = await appDir('proxies')
+  for (const name of await readdir(proxies))
+    if (name.includes('.part')) await rm(join(proxies, name), { force: true })
 }
