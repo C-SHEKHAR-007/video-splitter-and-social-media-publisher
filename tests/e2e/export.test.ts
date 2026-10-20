@@ -1,27 +1,18 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { existsSync, readdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { QueueState } from '@shared/export'
 import { audioPeakDb, fixture, frameRaw, mse, pixel, streams } from '../engine/helpers'
-import {
-  blurInputs,
-  importVideo,
-  launchApp,
-  screenshotDir,
-  setCanvas,
-  stubOpenDialog,
-  type AppHandle,
-} from './app'
+import { blurInputs, importVideo, launchApp, screenshotDir, setCanvas, type AppHandle } from './app'
 
 const SOURCE = fixture('burned_1080p2997.mp4')
 let h: AppHandle
 let page: Page
+/** The last export's run folder. */
 let out: string
 
 beforeAll(async () => {
-  out = mkdtempSync(join(tmpdir(), 'reel-e2e-out-'))
   h = await launchApp()
   page = h.page
   await importVideo(h, SOURCE, '899')
@@ -29,7 +20,6 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await h?.close()
-  rmSync(out, { recursive: true, force: true })
 })
 
 const queue = () =>
@@ -54,7 +44,9 @@ async function waitForNewBatch(previous: string | null, timeout = 120_000): Prom
       { timeout },
     )
     .toBe(true)
-  return queue()
+  const state = await queue()
+  out = state.runDir!
+  return state
 }
 
 /** Which source frame best matches an output frame's video area (1080×608 at y=656). */
@@ -86,11 +78,12 @@ describe('Phase 5: exporting a part through the real app', () => {
 
   it('exports the part under the playhead: frame-exact, 1080×1920, with audio fades', async () => {
     await goToFrame(450)
-    await stubOpenDialog(h.app, out)
     const before = (await queue()).batchId
     await page.getByTestId('export-part-button').click()
     const state = await waitForNewBatch(before)
     expect(state.jobs.map((j) => [j.label, j.status])).toEqual([['Part 2', 'done']])
+    // Into the project's workspace folder: <workspace>/projects/<name>/exports/<date time>/
+    expect(dirname(out)).toBe(join(h.home, 'workspace', 'projects', 'burned_1080p2997', 'exports'))
     const file = join(out, 'burned_1080p2997_part_02.mp4')
     expect(existsSync(file)).toBe(true)
 
@@ -126,14 +119,16 @@ describe('Phase 5: exporting a part through the real app', () => {
     expect(videoMatch).toBeGreaterThan(0.9)
   })
 
-  it('asks before replacing an existing file', async () => {
+  it('never overwrites: exporting again makes a new dated folder', async () => {
+    const first = out
     const before = (await queue()).batchId
+    await new Promise((r) => setTimeout(r, 1100)) // folder names have one-second resolution
     await page.getByTestId('export-part-button').click()
-    await page.getByTestId('confirm-dialog').waitFor()
-    expect(await page.getByTestId('confirm-dialog').textContent()).toContain('burned_1080p2997_part_02.mp4')
-    await page.getByTestId('confirm-ok').click()
     const state = await waitForNewBatch(before)
     expect(state.jobs[0]!.status).toBe('done')
+    expect(out).not.toBe(first)
+    expect(existsSync(join(first, 'burned_1080p2997_part_02.mp4'))).toBe(true)
+    expect(readdirSync(out).filter((n) => n.endsWith('.mp4'))).toEqual(['burned_1080p2997_part_02.mp4'])
   })
 
   it('refuses to export an excluded part', async () => {

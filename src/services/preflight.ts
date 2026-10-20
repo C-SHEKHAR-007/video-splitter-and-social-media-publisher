@@ -31,8 +31,10 @@ export async function runPreflight(
   if (!jobs.length)
     checks.push({ id: 'none', level: 'error', message: 'Select at least one part to export.' })
 
-  if (!folder.dir) checks.push({ id: 'folder', level: 'error', message: 'Choose an export folder.' })
-  else if (folder.info && !folder.info.exists)
+  // No folder yet: the project's workspace folder is created on export.
+  if (!folder.dir) {
+    /* nothing to check */
+  } else if (folder.info && !folder.info.exists)
     checks.push({
       id: 'folder',
       level: 'error',

@@ -40,12 +40,11 @@ const fileName = z
   .regex(/^[^/\\\0]+\.mp4$/, 'Invalid file name')
   .refine((n) => n !== '..' && !n.startsWith('.'), 'Invalid file name')
 
-export const pickFolderSchema = z.object({ title: z.string().max(200) })
-
 export const exportBatchSchema = z
   .object({
     sourcePath: z.string().min(1).max(4096),
-    outputDir: z.string().min(1).max(4096),
+    projectDir: z.string().min(1).max(4096),
+    projectName: z.string().max(500),
     output: z.object({ width: z.number().int(), height: z.number().int(), fps: fps.nullable() }),
     videoRect: rect,
     quality: z.enum(['fast', 'balanced', 'high']),
@@ -53,7 +52,6 @@ export const exportBatchSchema = z
     mode: z.enum(['reencode', 'copy']),
     includeAudio: z.boolean(),
     audioFades: z.boolean(),
-    overwrite: z.boolean(),
     jobs: z
       .array(
         z.object({
@@ -81,11 +79,6 @@ export const exportBatchSchema = z
     (b) => new Set(b.jobs.map((j) => j.fileName)).size === b.jobs.length,
     'Two parts would get the same file name',
   )
-
-export const existingSchema = z.object({
-  outputDir: z.string().min(1).max(4096),
-  fileNames: z.array(fileName).max(1000),
-})
 
 export const cancelSchema = z.object({
   batchId: z.string().min(1).max(100),
@@ -131,4 +124,14 @@ export const appFileSchema = z.object({
     .min(6)
     .max(200)
     .regex(/^[^/\\\0]+\.json$/, 'Invalid file name'),
+})
+
+export const createProjectSchema = z.object({
+  name: z.string().max(500),
+  importedFrom: z.string().max(4096).optional(),
+})
+
+export const copySourceSchema = z.object({
+  projectDir: z.string().min(1).max(4096),
+  path: z.string().min(1).max(4096),
 })

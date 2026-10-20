@@ -1,26 +1,17 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { QueueState } from '@shared/export'
 import { fixture, streams } from '../engine/helpers'
-import {
-  blurInputs,
-  importVideo,
-  launchApp,
-  screenshotDir,
-  setCanvas,
-  stubOpenDialog,
-  type AppHandle,
-} from './app'
+import { blurInputs, importVideo, launchApp, screenshotDir, setCanvas, type AppHandle } from './app'
 
 let h: AppHandle
 let page: Page
+/** The last export's run folder. */
 let out: string
 
 beforeAll(async () => {
-  out = mkdtempSync(join(tmpdir(), 'reel-e2e-drawer-'))
   h = await launchApp()
   page = h.page
   await importVideo(h, fixture('burned_1080p2997.mp4'), '899')
@@ -37,7 +28,6 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await h?.close()
-  rmSync(out, { recursive: true, force: true })
 })
 
 const queue = () =>
@@ -54,22 +44,19 @@ async function waitForNewBatch(previous: string | null, timeout = 180_000): Prom
       { timeout },
     )
     .toBe(true)
-  return queue()
+  const state = await queue()
+  out = state.runDir!
+  return state
 }
 
 describe('Phase 6: export manager drawer', () => {
-  it('opens with Ctrl+E and blocks export until a folder is chosen', async () => {
+  it('opens with Ctrl+E, ready to export into the project folder', async () => {
     await page.keyboard.press('Control+e')
     await page.getByTestId('export-drawer').waitFor()
-    await expect.poll(checks).toContain('Choose an export folder.')
-    expect(await page.getByTestId('export-start').isDisabled()).toBe(true)
     expect(await page.getByTestId('export-part-check').count()).toBe(3)
-  })
-
-  it('is ready once a folder is chosen', async () => {
-    await stubOpenDialog(h.app, out)
-    await page.getByRole('button', { name: 'Change…' }).click()
-    await expect.poll(() => page.getByTestId('output-dir').textContent()).toBe(out)
+    expect(await page.getByTestId('output-dir').textContent()).toBe(
+      '…/burned_1080p2997/exports/‹date and time›/',
+    )
     await page.getByTestId('checks-ok').waitFor()
     expect(await page.getByTestId('export-start').textContent()).toBe('Export 3 parts')
     expect(await page.getByTestId('export-estimate').textContent()).toMatch(/30s of video · ≈ \d+ MB/)
@@ -159,6 +146,53 @@ describe('Phase 6: export manager drawer', () => {
     const state = await waitForNewBatch(before)
     expect(state.jobs.every((j) => j.status === 'cancelled')).toBe(true)
     for (const n of [1, 2, 3]) expect(existsSync(join(out, `burned_1080p2997_cancel${n}.mp4`))).toBe(false)
+  })
+
+  it('resumes the cancelled parts with the same names, even after the design changed', async () => {
+    const cancelledRun = out
+    // Editing after the fact must not change what a retry produces.
+    await page.getByTestId('filename-pattern').fill('{name}_changed{n}')
+    const before = (await queue()).batchId
+    await page.getByTestId('retry-failed').click()
+    const state = await waitForNewBatch(before)
+    expect(out).toBe(cancelledRun)
+    expect(state.jobs.map((j) => j.status)).toEqual(['done', 'done', 'done'])
+    for (const n of [1, 2, 3]) expect(existsSync(join(out, `burned_1080p2997_cancel${n}.mp4`))).toBe(true)
+    expect(existsSync(join(out, 'burned_1080p2997_changed1.mp4'))).toBe(false)
+  }, 240_000)
+
+  it('lists every export in History', async () => {
+    await page
+      .getByTestId('export-drawer')
+      .locator('div.bg-black\\/40')
+      .click({ position: { x: 10, y: 10 } })
+    await page.getByTestId('history-button').click()
+    await page.getByTestId('history-dialog').waitFor()
+    await expect.poll(() => page.getByTestId('history-run').count()).toBe(2)
+    expect(
+      await page
+        .getByTestId('history-run')
+        .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-status'))),
+    ).toEqual(['done', 'done'])
+    const events = await page
+      .getByTestId('history-events')
+      .locator('li')
+      .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-type')))
+    expect(events).toEqual([
+      'export-finished',
+      'export-retried',
+      'export-finished',
+      'export-started',
+      'export-finished',
+      'export-started',
+      'source-imported',
+      'created',
+    ])
+    expect(await page.getByTestId('history-retry').count()).toBe(0)
+    const dir = screenshotDir()
+    if (dir) await page.screenshot({ path: join(dir, 'history.png') })
+    await page.getByRole('button', { name: 'Close history' }).click()
+    await page.keyboard.press('Control+e')
   })
 
   it('offers NVENC when this machine can use it, and exports with it', async () => {

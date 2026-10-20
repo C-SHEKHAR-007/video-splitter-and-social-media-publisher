@@ -5,6 +5,7 @@ import { askConfirm } from '@/store/confirmStore'
 import { isDirty, useDocumentStore } from '@/store/documentStore'
 import { useEditorStore } from '@/store/editorStore'
 import { discardTransaction } from '@/store/transactions'
+import { saveToWorkspace, workspaceProjectDir, workspaceReady } from '../workspace'
 
 interface AutosaveFile {
   format: 'reel-studio-autosave'
@@ -20,8 +21,16 @@ function isEmpty(p: Project): boolean {
   return !p.source && p.layers.length === 0
 }
 
+/**
+ * Workspace projects are saved straight into their folder (continuous save). A project without a folder yet
+ * (nothing imported or saved) gets a crash-recovery copy in ~/.reel-studio/autosave instead.
+ */
 export async function writeAutosave(): Promise<void> {
   const project = useEditorStore.getState().project
+  if (useDocumentStore.getState().projectDir) {
+    if (isDirty()) await saveToWorkspace()
+    return
+  }
   if (isEmpty(project)) return
   if (!isDirty()) {
     await clearAutosave(project.id) // e.g. undone back to the saved state
@@ -41,7 +50,7 @@ export async function clearAutosave(projectId: string): Promise<void> {
   await platform.deleteAppFile('autosave', fileName(projectId)).catch(() => {})
 }
 
-/** Writes an autosave 2 s after the last change (PLAN §12 Phase 7). Returns an unsubscribe. */
+/** Saves 2 s after the last change (PLAN §12 Phase 7, revision 5). Returns an unsubscribe. */
 export function startAutosave(): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null
   const unsubscribe = useEditorStore.subscribe((state, prev) => {
@@ -81,9 +90,14 @@ export async function offerRestore(): Promise<boolean> {
     return false
   }
   discardTransaction()
+  await workspaceReady()
   useEditorStore.getState().loadProject(file.project)
   // Restored work is unsaved by definition: remember where it belongs, but keep it dirty.
-  useDocumentStore.setState({ filePath: file.filePath, savedProject: null })
+  useDocumentStore.setState({
+    filePath: file.filePath,
+    projectDir: file.filePath ? workspaceProjectDir(file.filePath) : null,
+    savedProject: null,
+  })
   await Promise.all(entries.slice(1).map((e) => platform.deleteAppFile('autosave', e.name)))
   return true
 }

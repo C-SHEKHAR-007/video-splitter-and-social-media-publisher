@@ -4,6 +4,7 @@ import { IPC } from '@shared/ipc'
 import type { AudioLevels } from '@shared/audio'
 import type { EngineStatus } from '@shared/engine'
 import type { MediaInfo } from '@shared/media'
+import type { CopyResult, ProjectHistory, WorkspaceInfo, WorkspaceProject } from '@shared/workspace'
 import {
   mediaUrlFor,
   type DirEntry,
@@ -27,7 +28,6 @@ const api: Platform = {
   },
   openFile: (opts) => ipcRenderer.invoke(IPC.openFile, opts) as Promise<string | null>,
   saveFile: (opts) => ipcRenderer.invoke(IPC.saveFile, opts) as Promise<string | null>,
-  pickFolder: (opts) => ipcRenderer.invoke(IPC.pickFolder, opts) as Promise<string | null>,
   mediaUrl: mediaUrlFor,
   probe: (path) => ipcRenderer.invoke(IPC.probe, path) as Promise<MediaInfo>,
   thumbnail: (path, timeSec, width) =>
@@ -80,6 +80,27 @@ const api: Platform = {
   cancelPreview: (path) => ipcRenderer.invoke(IPC.previewCancel, path) as Promise<void>,
   recentProjects: () => ipcRenderer.invoke(IPC.recentList) as Promise<string[]>,
   addRecentProject: (path) => ipcRenderer.invoke(IPC.recentAdd, path) as Promise<void>,
+  workspaceInfo: () => ipcRenderer.invoke(IPC.workspaceInfo) as Promise<WorkspaceInfo>,
+  chooseWorkspace: () => ipcRenderer.invoke(IPC.workspaceChoose) as Promise<WorkspaceInfo | null>,
+  workspaceProjects: () => ipcRenderer.invoke(IPC.workspaceProjects) as Promise<WorkspaceProject[]>,
+  createWorkspaceProject: (name, importedFrom) =>
+    ipcRenderer.invoke(IPC.workspaceCreate, { name, importedFrom }) as Promise<{
+      dir: string
+      projectPath: string
+    }>,
+  copyIntoProject: async (projectDir, path, onProgress) => {
+    const listener = (_e: unknown, p: { path: string; fraction: number }) =>
+      p.path === path && onProgress(p.fraction)
+    ipcRenderer.on(IPC.workspaceCopyProgress, listener)
+    try {
+      return (await ipcRenderer.invoke(IPC.workspaceCopy, { projectDir, path })) as CopyResult
+    } finally {
+      ipcRenderer.removeListener(IPC.workspaceCopyProgress, listener)
+    }
+  },
+  cancelCopy: () => ipcRenderer.invoke(IPC.workspaceCopyCancel) as Promise<void>,
+  projectHistory: (projectDir) =>
+    ipcRenderer.invoke(IPC.workspaceHistory, projectDir) as Promise<ProjectHistory>,
   encoders: () => ipcRenderer.invoke(IPC.encoders) as Promise<Encoder[]>,
   encoderSpeeds: () => ipcRenderer.invoke(IPC.encoderSpeeds) as Promise<Partial<Record<Encoder, number>>>,
   outputInfo: (dir) =>
@@ -88,9 +109,8 @@ const api: Platform = {
       writable: boolean
       freeBytes: number | null
     }>,
-  existingOutputs: (outputDir, fileNames) =>
-    ipcRenderer.invoke(IPC.exportExisting, { outputDir, fileNames }) as Promise<string[]>,
   submitExport: (batch) => ipcRenderer.invoke(IPC.exportSubmit, batch) as Promise<{ batchId: string }>,
+  retryRun: (runDir) => ipcRenderer.invoke(IPC.exportRetry, runDir) as Promise<{ batchId: string }>,
   cancelExport: (batchId, jobId) => ipcRenderer.invoke(IPC.exportCancel, { batchId, jobId }) as Promise<void>,
   getQueueState: () => ipcRenderer.invoke(IPC.exportState) as Promise<QueueState>,
   onQueueEvent: (cb) => {

@@ -6,6 +6,9 @@ import { platform } from './platform'
 import { offerRestore, startAutosave } from './services/project/autosave'
 import { useDocumentStore } from './store/documentStore'
 import { useEditorStore } from './store/editorStore'
+import { loadWorkspaceInfo } from './services/workspace'
+import { CopyProgress } from './components/Workspace/CopyProgress'
+import { HistoryDialog } from './components/Workspace/HistoryDialog'
 import { ConfirmDialog } from './components/ui/ConfirmDialog'
 import { ExportDrawer } from './components/Export/ExportDrawer'
 import { DropZone } from './components/ui/DropZone'
@@ -22,6 +25,7 @@ import { Toast } from './components/ui/Toast'
 export function App() {
   useKeyboardShortcuts()
   useEffect(() => connectExportQueue(), [])
+  useEffect(() => void loadWorkspaceInfo().catch(() => {}), [])
   // Project files opened from the file manager or command line.
   useEffect(() => platform.onOpenFiles((paths) => paths[0] && void openProject(paths[0])), [])
   useEffect(() => {
@@ -56,6 +60,8 @@ export function App() {
       <Toast />
       <ConfirmDialog />
       <ShortcutsOverlay />
+      <HistoryDialog />
+      <CopyProgress />
       <DropZone />
     </div>
   )

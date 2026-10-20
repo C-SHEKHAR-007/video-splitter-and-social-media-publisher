@@ -5,18 +5,27 @@ import { useEditorStore } from './editorStore'
 interface DocumentState {
   /** Where the project was last saved or opened from; null for a new project. */
   filePath: string | null
+  /** The project's workspace folder (holds filePath, source/, exports/); null until it has one. */
+  projectDir: string | null
   /** The project object as last saved (identity comparison: immer shares unchanged objects). */
   savedProject: Project | null
-  markSaved: (filePath: string, project: Project) => void
+  /** `projectDir` defaults to the current one. */
+  markSaved: (filePath: string, project: Project, projectDir?: string | null) => void
   markNew: (project: Project) => void
 }
 
 /** File-level state: not undoable, not part of the project (PLAN §11). */
 export const useDocumentStore = create<DocumentState>()((set) => ({
   filePath: null,
+  projectDir: null,
   savedProject: null,
-  markSaved: (filePath, project) => set({ filePath, savedProject: project }),
-  markNew: (project) => set({ filePath: null, savedProject: project }),
+  markSaved: (filePath, project, projectDir) =>
+    set((s) => ({
+      filePath,
+      savedProject: project,
+      projectDir: projectDir === undefined ? s.projectDir : projectDir,
+    })),
+  markNew: (project) => set({ filePath: null, projectDir: null, savedProject: project }),
 }))
 
 export function isDirty(): boolean {

@@ -23,7 +23,7 @@ export interface ExportJobSpec {
   startFrame: number
   /** Exclusive. */
   endFrame: number
-  /** File name only (no directory); main joins it with the batch's outputDir. */
+  /** File name only (no directory); main joins it with the run folder. */
   fileName: string
   /** Index into ExportBatch.pngs for this part's composited frame PNG. */
   pngIndex: number
@@ -31,7 +31,9 @@ export interface ExportJobSpec {
 
 export interface ExportBatch {
   sourcePath: string
-  outputDir: string
+  /** The workspace project folder; main creates a new run folder in its exports/ for every batch. */
+  projectDir: string
+  projectName: string
   output: { width: number; height: number; fps: FpsFraction | null }
   /** Where the video goes, in output px (from computeLayout at the output size). */
   videoRect: { x: number; y: number; width: number; height: number }
@@ -41,8 +43,6 @@ export interface ExportBatch {
   mode: ExportMode
   includeAudio: boolean
   audioFades: boolean
-  /** Replace files that already exist. */
-  overwrite: boolean
   jobs: ExportJobSpec[]
   pngs: Uint8Array[]
   /** Immutable project snapshot taken at submit time (serialized Project), kept for the record. */
@@ -60,12 +60,17 @@ export interface JobState {
   progress: number // 0..1
   etaSeconds: number | null
   durationSec: number
+  /** 1-based ffmpeg attempt; failures are retried automatically up to MAX_ATTEMPTS. */
+  attempt: number
   error?: string
 }
 
+export const MAX_ATTEMPTS = 3
+
 export interface QueueState {
   batchId: string | null
-  outputDir: string | null
+  /** The run folder the parts are written to. */
+  runDir: string | null
   running: boolean
   jobs: JobState[]
 }

@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { QueueState } from '@shared/export'
 import { fixture, frameRaw, mse, streams } from '../engine/helpers'
-import { importVideo, launchApp, stubOpenDialog, type AppHandle } from './app'
+import { importVideo, launchApp, type AppHandle } from './app'
 
 // PLAN §1 definition of done, at full scale. Opt-in: REEL_DOD=1 npx vitest run --project e2e tests/e2e/definitionOfDone.test.ts
 const LONG = fixture('long_15min_1080p2997.mp4')
@@ -54,11 +54,9 @@ beforeAll(() => {
       LONG,
     ])
   }
-  out = mkdtempSync(join(tmpdir(), 'reel-dod-'))
 }, 15 * 60_000) // generating the 15-minute source takes a few minutes
 afterAll(async () => {
   await h?.close()
-  if (out) rmSync(out, { recursive: true, force: true })
 })
 
 const project = () =>
@@ -110,10 +108,7 @@ describe.skipIf(!process.env['REEL_DOD'])('definition of done (15-minute video)'
       expect(splits).toHaveLength(9)
       expect(splits[2]).not.toBe(Math.round(270 * (30000 / 1001)))
       expect(splits[6]).not.toBe(Math.round(630 * (30000 / 1001)))
-
-      await stubOpenDialog(h.app, out)
       await page.keyboard.press('Control+e')
-      await page.getByRole('button', { name: 'Change…' }).click()
       await page.getByTestId('checks-ok').waitFor()
       const started = Date.now()
       await page.getByTestId('export-start').click()
@@ -128,6 +123,7 @@ describe.skipIf(!process.env['REEL_DOD'])('definition of done (15-minute video)'
         .toBe(true)
       const seconds = (Date.now() - started) / 1000
       const state = await queue()
+      out = state.runDir!
       expect(state.jobs.every((j) => j.status === 'done')).toBe(true)
 
       const bounds = [0, ...splits, 26973]

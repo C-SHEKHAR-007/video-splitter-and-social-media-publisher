@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import { appDir, type AppDir } from './appDirs'
 
 /** Writes then renames, so a crash mid-write never leaves a truncated cache file that would be trusted later. */
+let seq = 0
 export async function writeAtomic(path: string, data: string | Uint8Array): Promise<void> {
-  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`
+  const tmp = `${path}.${process.pid}.${Date.now()}.${seq++}.tmp`
   await writeFile(tmp, data)
   await rename(tmp, path)
 }

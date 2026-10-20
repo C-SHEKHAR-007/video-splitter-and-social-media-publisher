@@ -19,7 +19,12 @@ beforeAll(async () => {
   home = mkdtempSync(join(tmpdir(), 'reel-e2e-'))
   app = await electron.launch({
     args: [ROOT],
-    env: { ...cleanSnapEnv(process.env), REEL_HOME: home, REEL_QUIT_WITHOUT_ASKING: '1' } as Record<string, string>,
+    env: {
+      ...cleanSnapEnv(process.env),
+      REEL_HOME: home,
+      REEL_WORKSPACE: join(home, 'workspace'),
+      REEL_QUIT_WITHOUT_ASKING: '1',
+    } as Record<string, string>,
   })
   page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

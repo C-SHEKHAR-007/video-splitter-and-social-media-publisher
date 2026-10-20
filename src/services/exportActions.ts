@@ -1,41 +1,22 @@
 import { platform } from '@/platform'
-import { askConfirm } from '@/store/confirmStore'
 import { useEditorStore } from '@/store/editorStore'
 import { useExportStore } from '@/store/exportStore'
 import { usePlaybackStore } from '@/store/playbackStore'
 import { useUiStore } from '@/store/uiStore'
 import { buildBatch, planJobs, submit, type PlannedJob } from './exportService'
 import { partIndexAt } from './parts'
-import { writeAutosave } from './project/autosave'
+import { ensureProjectDir, saveToWorkspace } from './workspace'
 
-/** Uses the project's output folder, or asks for one and remembers it. */
-export async function ensureOutputDir(forcePick = false): Promise<string | null> {
-  const current = useEditorStore.getState().project.export.outputDir
-  if (current && !forcePick) return current
-  const dir = await platform.pickFolder({ title: 'Choose the export folder' })
-  if (dir) useEditorStore.getState().setExportSettings({ outputDir: dir })
-  return dir
+function errorText(err: unknown): string {
+  return err instanceof Error
+    ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+    : String(err)
 }
 
-/** Checks for files that would be replaced; asks before overwriting. Returns null if the user cancels. */
-export async function confirmOverwrite(outputDir: string, jobs: PlannedJob[]): Promise<boolean | null> {
-  const existing = await platform.existingOutputs(
-    outputDir,
-    jobs.map((j) => j.fileName),
-  )
-  if (!existing.length) return false
-  const list =
-    existing.slice(0, 6).join('\n') + (existing.length > 6 ? `\n…and ${existing.length - 6} more` : '')
-  const ok = await askConfirm({
-    title: `Replace ${existing.length} existing file${existing.length === 1 ? '' : 's'}?`,
-    message: `These already exist in the export folder:\n${list}`,
-    confirmLabel: 'Replace',
-    tone: 'danger',
-  })
-  return ok ? true : null
-}
-
-/** Rasterize → submit. Reports errors through the export store and a toast. */
+/**
+ * Rasterize → submit (revision 5). Parts always go to a new dated folder in the project's exports/, so an
+ * export never overwrites an earlier one. Reports errors through the export store and a toast.
+ */
 export async function runExport(jobs: PlannedJob[]): Promise<void> {
   const exportStore = useExportStore.getState()
   const notify = useUiStore.getState().notify
@@ -47,31 +28,40 @@ export async function runExport(jobs: PlannedJob[]): Promise<void> {
     notify('An export is already running', 'warn')
     return
   }
-  const outputDir = await ensureOutputDir()
-  if (!outputDir) return
-  const overwrite = await confirmOverwrite(outputDir, jobs)
-  if (overwrite === null) return
-
   exportStore.setError(null)
-  await writeAutosave().catch(() => {})
   try {
+    const projectDir = await ensureProjectDir()
+    await saveToWorkspace()
     exportStore.setPreparing(`Preparing frames… 0/${jobs.length}`)
     const project = useEditorStore.getState().project
     const { batch } = await buildBatch(project, jobs, {
-      outputDir,
-      overwrite,
+      projectDir,
       onProgress: (done, total) => exportStore.setPreparing(`Preparing frames… ${done}/${total}`),
     })
     await submit(batch)
   } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-        : String(err)
+    const message = errorText(err)
     exportStore.setError(message)
     notify(message, 'warn')
   } finally {
     exportStore.setPreparing(null)
+  }
+}
+
+/** Re-runs a run's unfinished parts exactly as first asked (frames, names, design). */
+export async function retryRun(runDir: string): Promise<void> {
+  const exportStore = useExportStore.getState()
+  if (exportStore.queue.running) {
+    useUiStore.getState().notify('An export is already running', 'warn')
+    return
+  }
+  exportStore.setError(null)
+  try {
+    await platform.retryRun(runDir)
+    useUiStore.getState().setExportOpen(true)
+  } catch (err) {
+    exportStore.setError(errorText(err))
+    useUiStore.getState().notify(errorText(err), 'warn')
   }
 }
 

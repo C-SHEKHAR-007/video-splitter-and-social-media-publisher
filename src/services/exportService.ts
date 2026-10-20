@@ -19,7 +19,7 @@ export interface BuiltBatch {
 export async function buildBatch(
   project: Project,
   jobs: PlannedJob[],
-  opts: { outputDir: string; overwrite: boolean; onProgress?: (done: number, total: number) => void },
+  opts: { projectDir: string; onProgress?: (done: number, total: number) => void },
 ): Promise<BuiltBatch> {
   const source = project.source
   if (!source) throw new Error('Import a video first')
@@ -61,7 +61,8 @@ export async function buildBatch(
     overflow,
     batch: {
       sourcePath: source.path,
-      outputDir: opts.outputDir,
+      projectDir: opts.projectDir,
+      projectName: project.name,
       output: { width, height, fps },
       videoRect: layout.video,
       quality: settings.quality,
@@ -69,7 +70,6 @@ export async function buildBatch(
       mode: settings.mode,
       includeAudio: settings.includeAudio,
       audioFades: settings.audioFades,
-      overwrite: opts.overwrite,
       jobs: specs,
       pngs,
       snapshot,

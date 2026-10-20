@@ -1,4 +1,13 @@
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, unlinkSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
@@ -31,7 +40,8 @@ let home: string
 let dir: string
 let h: AppHandle
 let page: Page
-const savedPath = () => join(dir, 'drama.reelproj')
+const projectsDir = () => join(home, 'workspace', 'projects')
+const dramaDir = () => join(projectsDir(), 'burned_1080p2997')
 const project = () => page.evaluate(() => (window as unknown as { __reel: Hooks }).__reel.project())
 
 async function goToFrame(f: number): Promise<void> {
@@ -52,11 +62,22 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-describe('Phase 7: projects and templates', () => {
-  it('saves a project and clears the unsaved marker', async () => {
+describe('Phase 7 / revision 5: projects in the workspace, and templates', () => {
+  it('imports a video into its own project folder, leaving the original untouched', async () => {
     h = await launchApp({ home })
     page = h.page
-    await importVideo(h, fixture('burned_1080p2997.mp4'), '899')
+    const original = fixture('burned_1080p2997.mp4')
+    const mtime = statSync(original).mtimeMs
+    await importVideo(h, original, '899')
+    const copy = join(dramaDir(), 'source', 'burned_1080p2997.mp4')
+    expect((await project()).source?.path).toBe(copy)
+    expect(statSync(copy).size).toBe(statSync(original).size)
+    expect(statSync(original).mtimeMs).toBe(mtime)
+    expect(existsSync(join(dramaDir(), 'project.reelproj'))).toBe(true)
+    expect(readdirSync(dramaDir()).sort()).toEqual(['exports', 'history.json', 'project.reelproj', 'source'])
+  })
+
+  it('saves every change into the project folder by itself', async () => {
     await page.getByRole('button', { name: 'Text', exact: true }).click()
     await page.getByTestId('text-input').fill('Part {part}/{total} 🔥')
     await blurInputs(page)
@@ -68,74 +89,74 @@ describe('Phase 7: projects and templates', () => {
     await page.getByTestId('part-exclude').nth(2).click()
     await page.getByTestId('bg-color').fill('#224466')
     await blurInputs(page)
-    await expect.poll(() => page.getByTestId('dirty-dot').count()).toBe(1)
-
-    await stubSaveDialog(h.app, savedPath())
-    await page.keyboard.press('Control+s')
-    await expect.poll(() => existsSync(savedPath())).toBe(true)
-    await expect.poll(() => page.getByTestId('dirty-dot').count()).toBe(0)
-    expect(await page.title()).toBe('burned_1080p2997 — Reel Studio')
-  })
-
-  it('autosaves later changes', async () => {
     await page.getByTestId('project-name').fill('Drama after save')
     await blurInputs(page)
-    await expect.poll(() => page.title()).toBe('• Drama after save — Reel Studio')
-    await expect
-      .poll(() => (existsSync(join(home, 'autosave')) ? readdirSync(join(home, 'autosave')).length : 0), {
-        timeout: 8000,
-      })
-      .toBe(1)
+    // No Save needed: the unsaved marker clears once the project file is written.
+    await expect.poll(() => page.title(), { timeout: 8000 }).toBe('Drama after save — Reel Studio')
+    expect(await page.getByTestId('dirty-dot').count()).toBe(0)
+    const saved = readFileSync(join(dramaDir(), 'project.reelproj'), 'utf8')
+    expect(saved).toContain('#224466')
+    expect(saved).toContain('Drama after save')
+    // Workspace projects need no separate crash copy.
+    expect(existsSync(join(home, 'autosave')) ? readdirSync(join(home, 'autosave')) : []).toEqual([])
     await h.app.close()
   })
 
-  it('offers to restore unsaved work on the next launch, with the video', async () => {
+  it('lists the project on the next launch and reopens it with its video', async () => {
     h = await launchApp({ home })
     page = h.page
-    await page.getByTestId('confirm-dialog').waitFor()
-    expect(await page.getByTestId('confirm-dialog').textContent()).toContain('Drama after save')
-    await page.getByTestId('confirm-ok').click()
+    const item = page.locator('[data-testid=project-item][data-name="Drama after save"]')
+    await item.waitFor()
+    expect(await page.getByTestId('confirm-dialog').count()).toBe(0) // nothing to restore
+    await item.click()
     await expect.poll(() => project().then((p) => p.name)).toBe('Drama after save')
     const p = await project()
     expect(p.splits).toEqual([300, 600])
     expect(p.partMeta).toEqual({ '600': { excluded: true } })
     expect(p.layers.map((l) => l.text)).toEqual(['Part {part}/{total} 🔥'])
     expect(p.canvas.background).toEqual({ type: 'color', color: '#224466' })
-    // The restored video streams (main authorised its path when reading the autosave).
     await page.waitForFunction(
       () => (document.querySelector<HTMLVideoElement>('[data-testid=preview-video]')?.readyState ?? 0) >= 2,
     )
-    expect(await page.getByTestId('dirty-dot').count()).toBe(1)
-  })
-
-  it('reopens the saved version from Recent, asking before discarding changes', async () => {
-    await page.getByTestId('recent-button').click()
-    await page.getByTestId('recent-item').first().click()
-    await page.getByTestId('confirm-ok').click() // discard the restored changes
-    await expect.poll(() => project().then((p) => p.name)).toBe('burned_1080p2997')
     expect(await page.getByTestId('dirty-dot').count()).toBe(0)
     expect(await page.getByTestId('part-card').count()).toBe(3)
   })
 
-  it('relinks a project whose video was moved', async () => {
-    const moved = join(dir, 'moved.mp4')
-    copyFileSync(fixture('burned_1080p2997.mp4'), moved)
-    await stubOpenDialog(h.app, moved)
-    await page.getByRole('button', { name: 'Replace video' }).click()
-    await expect.poll(() => project().then((p) => p.source?.path)).toBe(moved)
-    await goToFrame(450)
-    await page.keyboard.press('s')
-    await stubSaveDialog(h.app, join(dir, 'moved.reelproj'))
+  it('saves a copy of the project file elsewhere on Shift-click', async () => {
+    await stubSaveDialog(h.app, join(dir, 'copy.reelproj'))
     await page.getByTestId('save-button').click({ modifiers: ['Shift'] })
-    await expect.poll(() => existsSync(join(dir, 'moved.reelproj'))).toBe(true)
-    unlinkSync(moved)
+    await expect.poll(() => existsSync(join(dir, 'copy.reelproj'))).toBe(true)
+    expect(useOf(join(dir, 'copy.reelproj')).name).toBe('Drama after save')
+  })
 
-    await stubOpenDialog(h.app, join(dir, 'moved.reelproj'))
+  it('brings a project file from elsewhere into the workspace, copying its video', async () => {
+    const outside = join(dir, 'outside.mp4')
+    copyFileSync(fixture('burned_1080p2997.mp4'), outside)
+    writeLegacy(join(dir, 'legacy.reelproj'), 'Legacy show', outside, [450])
+    await stubOpenDialog(h.app, join(dir, 'legacy.reelproj'))
+    await page.getByTestId('open-button').click()
+    const legacyDir = join(projectsDir(), 'Legacy show')
+    await expect
+      .poll(() => project().then((p) => p.source?.path), { timeout: 15_000 })
+      .toBe(join(legacyDir, 'source', 'outside.mp4'))
+    expect((await project()).splits).toEqual([450])
+    expect(existsSync(outside)).toBe(true) // the original stays where it was
+    await expect.poll(() => existsSync(join(legacyDir, 'project.reelproj'))).toBe(true)
+    const history = readFileSync(join(legacyDir, 'history.json'), 'utf8')
+    expect(history).toContain('project-imported')
+    expect(history).toContain('source-imported')
+  })
+
+  it('relinks a project whose video is missing by copying the located video in', async () => {
+    writeLegacy(join(dir, 'missing.reelproj'), 'Missing video', join(dir, 'gone.mp4'), [450])
+    await stubOpenDialog(h.app, join(dir, 'missing.reelproj'))
     await page.getByTestId('open-button').click()
     await page.getByTestId('confirm-dialog').filter({ hasText: 'Video not found' }).waitFor()
     await stubOpenDialog(h.app, fixture('burned_1080p2997.mp4'))
     await page.getByTestId('confirm-ok').click()
-    await expect.poll(() => project().then((p) => p.source?.path)).toBe(fixture('burned_1080p2997.mp4'))
+    await expect
+      .poll(() => project().then((p) => p.source?.path), { timeout: 15_000 })
+      .toBe(join(projectsDir(), 'Missing video', 'source', 'burned_1080p2997.mp4'))
     expect((await project()).splits).toEqual([450])
     await page.waitForFunction(
       () => (document.querySelector<HTMLVideoElement>('[data-testid=preview-video]')?.readyState ?? 0) >= 2,
@@ -175,4 +196,42 @@ describe('Phase 7: projects and templates', () => {
     expect(readdirSync(join(home, 'templates'))).toHaveLength(0)
     await page.getByRole('button', { name: 'Close templates' }).click()
   })
+
+  it('keeps a crash copy of work that has no project folder yet, and offers it back', async () => {
+    await page.getByRole('button', { name: 'New' }).click()
+    if (await page.getByTestId('confirm-dialog').count()) await page.getByTestId('confirm-ok').click()
+    await page.getByTestId('project-name').fill('Sketch')
+    await blurInputs(page)
+    await page.getByRole('button', { name: 'Text', exact: true }).click()
+    await blurInputs(page)
+    await expect
+      .poll(() => (existsSync(join(home, 'autosave')) ? readdirSync(join(home, 'autosave')).length : 0), {
+        timeout: 8000,
+      })
+      .toBe(1)
+    await h.app.close()
+    h = await launchApp({ home })
+    page = h.page
+    await page.getByTestId('confirm-dialog').filter({ hasText: 'Sketch' }).waitFor()
+    await page.getByTestId('confirm-ok').click()
+    await expect.poll(() => project().then((p) => p.layers.length)).toBe(1)
+    expect(await page.getByTestId('dirty-dot').count()).toBe(1)
+  })
 })
+
+/** A project file as older versions saved it: anywhere, pointing at a video anywhere. */
+function writeLegacy(path: string, name: string, video: string, splits: number[]): void {
+  const file = JSON.parse(readFileSync(join(dramaDir(), 'project.reelproj'), 'utf8')) as {
+    project: { id: string; name: string; splits: number[]; partMeta: unknown; source: { path: string } }
+  }
+  file.project.id = `${name}-id`
+  file.project.name = name
+  file.project.splits = splits
+  file.project.partMeta = {}
+  file.project.source.path = video
+  writeFileSync(path, JSON.stringify(file))
+}
+
+function useOf(path: string): { name: string } {
+  return (JSON.parse(readFileSync(path, 'utf8')) as { project: { name: string } }).project
+}

@@ -6,6 +6,8 @@ import { appRoot } from './appDirs'
 export interface AppConfig {
   ffmpegPath?: string
   ffprobePath?: string
+  /** The workspace folder, when the user moved it from the default. */
+  workspaceRoot?: string
 }
 
 const file = () => join(appRoot(), 'config.json')

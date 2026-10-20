@@ -1,0 +1,98 @@
+import { useEffect, useState } from 'react'
+import { Film, FolderOpen } from 'lucide-react'
+import type { WorkspaceProject } from '@shared/workspace'
+import { platform } from '@/platform'
+import { openProject } from '@/services/project/projectActions'
+import { loadWorkspaceInfo } from '@/services/workspace'
+import { useDocumentStore } from '@/store/documentStore'
+import { useEditorStore } from '@/store/editorStore'
+import { useWorkspaceStore } from '@/store/workspaceStore'
+import { formatWhen } from '@/utils/formatWhen'
+import { RunStatusBadge } from './RunStatusBadge'
+
+/** The workspace's projects (welcome screen), and where the workspace is. */
+export function ProjectList() {
+  const root = useWorkspaceStore((s) => s.root)
+  const [projects, setProjects] = useState<WorkspaceProject[] | null>(null)
+
+  useEffect(() => {
+    if (!root) return
+    let live = true
+    void platform.workspaceProjects().then((list) => live && setProjects(list))
+    return () => {
+      live = false
+    }
+  }, [root])
+
+  const change = async () => {
+    const info = await platform.chooseWorkspace()
+    if (!info) return
+    // The open project (if any) belongs to the old workspace; start fresh in the new one.
+    if (useDocumentStore.getState().projectDir)
+      useDocumentStore.getState().markNew(useEditorStore.getState().project)
+    await loadWorkspaceInfo()
+  }
+
+  return (
+    <div className="w-full max-w-[560px]" data-testid="project-list">
+      <div className="mb-2 flex items-center gap-2">
+        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Projects</h2>
+        <span
+          className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-faint"
+          title={root ?? ''}
+        >
+          {root}
+        </span>
+        <button
+          type="button"
+          className="text-[11px] text-muted underline hover:text-fg"
+          onClick={() => void change()}
+          data-testid="workspace-change"
+        >
+          Change…
+        </button>
+        {root && (
+          <button
+            type="button"
+            aria-label="Open the workspace folder"
+            title="Open the workspace folder"
+            className="text-muted hover:text-fg"
+            onClick={() => void platform.openFolder(root).catch(() => {})}
+          >
+            <FolderOpen size={13} />
+          </button>
+        )}
+      </div>
+      {projects === null ? null : projects.length === 0 ? (
+        <p className="rounded-md border border-dashed border-line px-3 py-4 text-center text-faint">
+          Your projects will appear here. Each one is a folder with a copy of its video and all its exports.
+        </p>
+      ) : (
+        <ul className="max-h-[260px] space-y-1 overflow-y-auto">
+          {projects.map((p) => (
+            <li key={p.dir}>
+              <button
+                type="button"
+                data-testid="project-item"
+                data-name={p.name}
+                title={p.dir}
+                className="flex w-full items-center gap-3 rounded-md border border-line bg-panel px-3 py-2 text-left hover:border-faint"
+                onClick={() => void openProject(p.projectPath)}
+              >
+                <Film size={16} className="shrink-0 text-muted" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{p.name}</span>
+                  <span className="block truncate text-[11px] text-faint">
+                    {p.sourceName ?? 'No video yet'} · {formatWhen(p.modifiedMs)}
+                    {p.runs ? ` · ${p.runs} export${p.runs === 1 ? '' : 's'}` : ''}
+                  </span>
+                </span>
+                {p.lastRun && p.lastRun.status !== 'done' && <RunStatusBadge status={p.lastRun.status} />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

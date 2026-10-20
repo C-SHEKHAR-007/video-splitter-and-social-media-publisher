@@ -2,6 +2,7 @@ import type { Encoder, ExportBatch, KeyframeInfo, QueueEvent, QueueState, TestFr
 import type { AudioLevels } from './audio'
 import type { EngineStatus } from './engine'
 import type { MediaInfo } from './media'
+import type { CopyResult, ProjectHistory, WorkspaceInfo, WorkspaceProject } from './workspace'
 
 export interface FileFilter {
   name: string
@@ -31,7 +32,6 @@ export interface Platform {
   appInfo: AppInfo
   openFile(opts: { title: string; filters: FileFilter[] }): Promise<string | null>
   saveFile(opts: { title: string; defaultName: string; filters: FileFilter[] }): Promise<string | null>
-  pickFolder(opts: { title: string }): Promise<string | null>
   mediaUrl(path: string): string
   probe(path: string): Promise<MediaInfo>
   thumbnail(path: string, timeSec: number, width: number): Promise<string>
@@ -63,17 +63,34 @@ export interface Platform {
   cancelPreview(path: string): Promise<void>
   recentProjects(): Promise<string[]>
   addRecentProject(path: string): Promise<void>
+  workspaceInfo(): Promise<WorkspaceInfo>
+  /** Lets the user pick another workspace folder (new projects go there). Null if cancelled. */
+  chooseWorkspace(): Promise<WorkspaceInfo | null>
+  /** Projects in the workspace, most recently changed first. */
+  workspaceProjects(): Promise<WorkspaceProject[]>
+  /** A new project folder (named after `name`, made unique) with its source/ and exports/ folders. */
+  createWorkspaceProject(name: string, importedFrom?: string): Promise<{ dir: string; projectPath: string }>
+  /** Copies a video into the project's source/ folder; the original is never changed. Progress 0..1. */
+  copyIntoProject(
+    projectDir: string,
+    path: string,
+    onProgress: (fraction: number) => void,
+  ): Promise<CopyResult>
+  cancelCopy(): Promise<void>
+  projectHistory(projectDir: string): Promise<ProjectHistory>
   /** Encoders that passed a real test encode on this machine (libx264 first). */
   encoders(): Promise<Encoder[]>
   /** Measured speed (× realtime) at 1080×1920 Balanced, per working encoder; measured once per session. */
   encoderSpeeds(): Promise<Partial<Record<Encoder, number>>>
+  /** Free space and writability of a workspace folder. */
   outputInfo(dir: string): Promise<{ exists: boolean; writable: boolean; freeBytes: number | null }>
-  /** File names in `outputDir` that already exist. */
-  existingOutputs(outputDir: string, fileNames: string[]): Promise<string[]>
   submitExport(batch: ExportBatch): Promise<{ batchId: string }>
+  /** Re-runs an export run's unfinished parts exactly as they were first asked for. */
+  retryRun(runDir: string): Promise<{ batchId: string }>
   cancelExport(batchId: string, jobId?: string): Promise<void>
   getQueueState(): Promise<QueueState>
   onQueueEvent(cb: (e: QueueEvent) => void): () => void
+  /** Opens a workspace folder in the file manager. */
   openFolder(path: string): Promise<void>
   /** One frame through the real export pipeline, as a PNG data URL (PLAN §7.5). */
   renderTestFrame(req: TestFrameRequest): Promise<string>

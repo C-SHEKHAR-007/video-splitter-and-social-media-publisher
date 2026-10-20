@@ -4,6 +4,7 @@ import {
   Download,
   FilePlus2,
   FolderOpen,
+  History,
   Keyboard,
   LayoutTemplate,
   Redo2,
@@ -15,6 +16,8 @@ import { newProject, openProject, saveProject } from '@/services/project/project
 import { useDocumentStore, useIsDirty } from '@/store/documentStore'
 import { redo, undo, useEditorHistory, useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
+import { useWorkspaceStore } from '@/store/workspaceStore'
+import type { WorkspaceProject } from '@shared/workspace'
 import { ExportStatus } from '../Export/ExportStatus'
 import { TemplatePicker } from '../Templates/TemplatePicker'
 import { AboutDialog } from '../Brand/About'
@@ -26,6 +29,8 @@ export function TopBar() {
   const setProjectName = useEditorStore((s) => s.setProjectName)
   const hasSource = useEditorStore((s) => s.project.source !== null)
   const filePath = useDocumentStore((s) => s.filePath)
+  const projectDir = useDocumentStore((s) => s.projectDir)
+  const setHistoryOpen = useWorkspaceStore((s) => s.setHistoryOpen)
   const dirty = useIsDirty()
   const canUndo = useEditorHistory((h) => h.pastStates.length > 0)
   const canRedo = useEditorHistory((h) => h.futureStates.length > 0)
@@ -51,7 +56,7 @@ export function TopBar() {
         <BrandIcon size={24} />
         <span className="font-semibold tracking-tight">Reel Studio</span>
       </button>
-      <div className="flex items-center" title={filePath ?? 'Not saved yet'}>
+      <div className="flex items-center" title={projectDir ?? filePath ?? 'Not saved yet'}>
         <input
           aria-label="Project name"
           data-testid="project-name"
@@ -77,10 +82,20 @@ export function TopBar() {
           variant="ghost"
           icon={<Save size={15} />}
           onClick={(e) => void saveProject({ saveAs: e.shiftKey })}
-          title="Save (Ctrl+S) · Shift-click: Save as"
+          title="Save into the workspace (Ctrl+S; also saved automatically) · Shift-click: save a copy elsewhere"
           data-testid="save-button"
         >
           Save
+        </Button>
+        <Button
+          variant="ghost"
+          icon={<History size={15} />}
+          disabled={!projectDir}
+          onClick={() => setHistoryOpen(true)}
+          title="Exports and activity of this project; retry or resume unfinished exports"
+          data-testid="history-button"
+        >
+          History
         </Button>
         <Button
           variant="ghost"
@@ -141,12 +156,12 @@ export function TopBar() {
 
 function OpenMenu() {
   const [open, setOpen] = useState(false)
-  const [recent, setRecent] = useState<string[]>([])
+  const [recent, setRecent] = useState<WorkspaceProject[]>([])
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
-    void platform.recentProjects().then(setRecent)
+    void platform.workspaceProjects().then((list) => setRecent(list.slice(0, 10)))
     const close = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
     }
@@ -185,20 +200,20 @@ function OpenMenu() {
           {recent.length === 0 ? (
             <p className="px-2 py-1.5 text-faint">None yet</p>
           ) : (
-            recent.map((path) => (
+            recent.map((p) => (
               <button
-                key={path}
+                key={p.dir}
                 type="button"
                 data-testid="recent-item"
-                title={path}
+                title={p.dir}
                 className="block w-full truncate rounded px-2 py-1.5 text-left hover:bg-panel"
                 onClick={() => {
                   setOpen(false)
-                  void openProject(path)
+                  void openProject(p.projectPath)
                 }}
               >
-                <span className="font-medium">{path.split('/').pop()}</span>
-                <span className="ml-2 text-[11px] text-faint">{path.split('/').slice(0, -1).join('/')}</span>
+                <span className="font-medium">{p.name}</span>
+                <span className="ml-2 text-[11px] text-faint">{p.sourceName ?? ''}</span>
               </button>
             ))
           )}

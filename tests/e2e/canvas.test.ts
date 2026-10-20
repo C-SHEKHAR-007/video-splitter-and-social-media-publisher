@@ -1,5 +1,3 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -12,7 +10,6 @@ import {
   screenshotDir,
   setCanvas,
   stageScale,
-  stubOpenDialog,
   type AppHandle,
 } from './app'
 
@@ -31,21 +28,17 @@ const queue = () =>
   page.evaluate(() => (window as unknown as { __reel: { queue: () => QueueState } }).__reel.queue())
 
 beforeAll(async () => {
-  out = mkdtempSync(join(tmpdir(), 'reel-e2e-canvas-'))
   h = await launchApp()
   page = h.page
   await importVideo(h, SOURCE, '899')
 })
 afterAll(async () => {
   await h?.close()
-  rmSync(out, { recursive: true, force: true })
 })
 
 async function exportCurrentPart(): Promise<QueueState> {
   const before = (await queue()).batchId
-  await stubOpenDialog(h.app, out)
   await page.getByTestId('export-part-button').click()
-  if (await page.getByTestId('confirm-dialog').count()) await page.getByTestId('confirm-ok').click()
   await expect
     .poll(
       async () => {
@@ -55,7 +48,9 @@ async function exportCurrentPart(): Promise<QueueState> {
       { timeout: 120_000 },
     )
     .toBe(true)
-  return queue()
+  const state = await queue()
+  out = state.runDir!
+  return state
 }
 
 describe('free canvas and video placement', () => {

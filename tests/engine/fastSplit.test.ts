@@ -11,21 +11,23 @@ import {
 } from '../../electron/engine/fastSplit'
 import { probe } from '../../electron/engine/probe'
 import { ExportQueue } from '../../electron/engine/queue'
+import { createProject } from '../../electron/engine/workspace'
 import { ensureFixtures, fixture, frameRaw, mse, streams } from './helpers'
 
 const SRC = fixture('burned_1080p2997.mp4')
 let home: string
+let projectDir: string
 let out: string
 
-beforeAll(() => {
+beforeAll(async () => {
   ensureFixtures()
   home = mkdtempSync(join(tmpdir(), 'reel-fast-home-'))
-  out = mkdtempSync(join(tmpdir(), 'reel-fast-out-'))
   process.env['REEL_HOME'] = home
+  process.env['REEL_WORKSPACE'] = join(home, 'workspace')
+  projectDir = (await createProject('Fast')).dir
 })
 afterAll(() => {
   rmSync(home, { recursive: true, force: true })
-  rmSync(out, { recursive: true, force: true })
 })
 
 function whenDone(queue: ExportQueue): Promise<QueueState> {
@@ -42,7 +44,8 @@ function whenDone(queue: ExportQueue): Promise<QueueState> {
 function batch(parts: [number, number][], patch: Partial<ExportBatch> = {}): ExportBatch {
   return {
     sourcePath: SRC,
-    outputDir: out,
+    projectDir,
+    projectName: 'Fast',
     output: { width: 1920, height: 1080, fps: null },
     videoRect: { x: 0, y: 0, width: 1920, height: 1080 },
     quality: 'balanced',
@@ -50,7 +53,6 @@ function batch(parts: [number, number][], patch: Partial<ExportBatch> = {}): Exp
     mode: 'copy',
     includeAudio: true,
     audioFades: false,
-    overwrite: true,
     jobs: parts.map(([startFrame, endFrame], i) => ({
       id: `j${i}`,
       partIndex: i,
@@ -136,6 +138,7 @@ describe('fast split (stream copy)', () => {
     )
     const state = await done
     const seconds = (Date.now() - started) / 1000
+    out = state.runDir!
     expect(state.jobs.map((j) => j.status)).toEqual(['done', 'done', 'done'])
     const expected: [number, number, number][] = [
       [0, 250, 1],

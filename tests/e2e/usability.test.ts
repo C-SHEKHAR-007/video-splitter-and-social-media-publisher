@@ -1,15 +1,12 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { QueueState } from '@shared/export'
 import { fixture, streams } from '../engine/helpers'
-import { importVideo, launchApp, screenshotDir, stubOpenDialog, type AppHandle } from './app'
+import { importVideo, launchApp, screenshotDir, type AppHandle } from './app'
 
 let h: AppHandle
 let page: Page
-let out: string
 
 interface P {
   splits: number[]
@@ -53,14 +50,12 @@ async function autoSplit(seconds: number, quiet: boolean): Promise<void> {
 }
 
 beforeAll(async () => {
-  out = mkdtempSync(join(tmpdir(), 'reel-e2e-usability-'))
   h = await launchApp()
   page = h.page
   await importVideo(h, fixture('pauses_30s.mp4'), '900')
 })
 afterAll(async () => {
   await h?.close()
-  rmSync(out, { recursive: true, force: true })
 })
 
 describe('smarter cuts', () => {
@@ -95,7 +90,10 @@ describe('usability', () => {
   it('opens a video dropped on the window', async () => {
     await dropFile(fixture('burned_1080p2997.mp4'))
     await page.getByTestId('source-frames').filter({ hasText: '899' }).waitFor({ timeout: 15_000 })
-    expect((await project()).source?.path).toBe(fixture('burned_1080p2997.mp4'))
+    // Copied into the open project's folder, like any import.
+    expect((await project()).source?.path).toBe(
+      join(h.home, 'workspace', 'projects', 'pauses_30s', 'source', 'burned_1080p2997.mp4'),
+    )
   })
 
   it('adds a dropped image as a layer', async () => {
@@ -115,9 +113,7 @@ describe('usability', () => {
 
   it('retries parts that were cancelled', async () => {
     await autoSplit(10, false)
-    await stubOpenDialog(h.app, out)
     await page.keyboard.press('Control+e')
-    await page.getByRole('button', { name: 'Change…' }).click()
     await page.getByRole('button', { name: 'High' }).click()
     await page.getByTestId('checks-ok').waitFor()
     const first = (await queue()).batchId
@@ -140,7 +136,6 @@ describe('usability', () => {
     await page.getByRole('button', { name: 'Fast', exact: true }).click()
     const second = (await queue()).batchId
     await page.getByTestId('retry-failed').click()
-    if (await page.getByTestId('confirm-dialog').count()) await page.getByTestId('confirm-ok').click()
     await expect
       .poll(
         async () => {

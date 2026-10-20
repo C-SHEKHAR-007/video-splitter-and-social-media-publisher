@@ -1,5 +1,3 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -10,7 +8,6 @@ import { blurInputs, launchApp, screenshotDir, stubOpenDialog, type AppHandle } 
 const PHONE = fixture('phone_hevc.mp4')
 let h: AppHandle
 let page: Page
-let out: string
 
 const queue = () =>
   page.evaluate(() => (window as unknown as { __reel: { queue: () => QueueState } }).__reel.queue())
@@ -43,13 +40,11 @@ async function thumb(frame: number): Promise<Buffer> {
 }
 
 beforeAll(async () => {
-  out = mkdtempSync(join(tmpdir(), 'reel-e2e-phone-'))
   h = await launchApp()
   page = h.page
 })
 afterAll(async () => {
   await h?.close()
-  rmSync(out, { recursive: true, force: true })
 })
 
 describe('real-world footage', () => {
@@ -84,7 +79,6 @@ describe('real-world footage', () => {
 
   it('exports from the original (full resolution) and keeps the computer awake meanwhile', async () => {
     const before = (await queue()).batchId
-    await stubOpenDialog(h.app, out)
     await page.getByTestId('export-part-button').click()
     await expect
       .poll(
@@ -95,7 +89,7 @@ describe('real-world footage', () => {
         { timeout: 120_000 },
       )
       .toBe(true)
-    const file = join(out, 'phone_hevc_part_01.mp4')
+    const file = join((await queue()).runDir!, 'phone_hevc_part_01.mp4')
     const v = streams(file).find((s) => s.codec_type === 'video')!
     expect([v.width, v.height, v.nb_frames]).toEqual([1080, 1920, '179'])
     const outFrame = frameRaw(file, 90, { scale: [135, 240], gray: true })

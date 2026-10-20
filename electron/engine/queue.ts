@@ -1,25 +1,42 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import type { ExportBatch, JobState, QueueState } from '@shared/export'
+import { readdir, rm, stat } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
+import { MAX_ATTEMPTS, type ExportBatch, type JobState, type QueueState } from '@shared/export'
 import type { MediaInfo } from '@shared/media'
+import type { RunJob, RunManifest } from '@shared/workspace'
 import { appDir } from './appDirs'
+import { writeAtomic } from './cacheFiles'
 import { analyseKeyframes, buildCopyArgs } from './fastSplit'
 import { buildFfmpegArgs, jobDuration, type RenderJobInput } from './ffmpegArgs'
 import { probe } from './probe'
 import { runFfmpeg } from './runner'
+import { appendHistory, createRunDir, readManifest, runStatus, summarize, writeManifest } from './workspace'
 
 type Listener = (state: QueueState, done: boolean) => void
+type Run = { job: RunJob; args: string[]; outputPath: string }
+
+/** Waits before an automatic retry: 2 s, then 6 s. */
+export const RETRY_DELAYS_MS = [2000, 6000]
+
+/** Errors a retry can't fix: retrying would only waste time. */
+const PERMANENT = /No space left|Permission denied|Read-only file system|No such file/i
+
+const projectDirOfRun = (runDir: string) => dirname(dirname(runDir))
+const pngName = (i: number) => `frame_${String(i).padStart(3, '0')}.png`
 
 /**
- * Runs export jobs one at a time in the main process (PLAN §7.4). It owns an immutable copy of the batch,
- * so edits in the window and window reloads don't affect a running export.
+ * Runs export jobs one at a time in the main process (PLAN §7.4, revision 5). Every batch gets its own run
+ * folder in the project's exports/. Its manifest (.reel/run.json) records exactly what was asked for —
+ * frames, file names, settings, composited frame PNGs — and what happened, so failed or interrupted parts
+ * can be re-run later, even after a restart. A failed part is retried automatically before it counts as failed.
  */
 export class ExportQueue {
-  private state: QueueState = { batchId: null, outputDir: null, running: false, jobs: [] }
+  private state: QueueState = { batchId: null, runDir: null, running: false, jobs: [] }
   private controllers = new Map<string, AbortController>()
   private listeners = new Set<Listener>()
+  private submitting = false
+  private stopping = false
 
   onChange(listener: Listener): () => void {
     this.listeners.add(listener)
@@ -39,176 +56,253 @@ export class ExportQueue {
     this.state.jobs = this.state.jobs.map((j) => (j.id === id ? { ...j, ...patch } : j))
   }
 
-  /** Returns the output paths of the batch that already exist. */
-  static existing(batch: Pick<ExportBatch, 'outputDir' | 'jobs'>): string[] {
-    return batch.jobs.map((j) => join(batch.outputDir, j.fileName)).filter((p) => existsSync(p))
-  }
-
-  private submitting = false
-
-  /** Accepts one batch at a time. The guard is set before any await, so a double submit is refused. */
-  async submit(batch: ExportBatch): Promise<string> {
+  /** One batch at a time. The guard is set before any await, so a double submit is refused. */
+  private async exclusive<T>(fn: () => Promise<T>): Promise<T> {
     if (this.state.running || this.submitting) throw new Error('An export is already running')
     this.submitting = true
     try {
-      return await this.setup(batch)
+      return await fn()
     } finally {
       this.submitting = false
     }
   }
 
-  private async setup(batch: ExportBatch): Promise<string> {
-    const dirInfo = await stat(batch.outputDir).catch(() => null)
-    if (!dirInfo?.isDirectory()) throw new Error(`Output folder not found: ${batch.outputDir}`)
-    if (!batch.overwrite) {
-      const clash = ExportQueue.existing(batch)
-      if (clash.length) throw new Error(`Files already exist: ${clash.join(', ')}`)
-    }
+  /** Starts a new run of `batch`. Returns its id. */
+  submit(batch: ExportBatch): Promise<string> {
+    return this.exclusive(async () => {
+      const dirInfo = await stat(batch.projectDir).catch(() => null)
+      if (!dirInfo?.isDirectory()) throw new Error(`Project folder not found: ${batch.projectDir}`)
+      const info = await probe(batch.sourcePath)
+      if (batch.mode === 'copy') await assertOnKeyframes(batch.sourcePath, info, batch.jobs)
 
-    const info = await probe(batch.sourcePath)
-    const batchId = randomUUID()
-    const tmp = join(await appDir('tmp'), batchId)
-    await mkdir(tmp, { recursive: true })
-    try {
-      return await this.start(batch, info, batchId, tmp)
-    } catch (err) {
-      await rm(tmp, { recursive: true, force: true }) // e.g. "not on a keyframe": don't leave PNGs behind
-      throw err
-    }
-  }
-
-  private async start(batch: ExportBatch, info: MediaInfo, batchId: string, tmp: string): Promise<string> {
-    const pngPaths = await Promise.all(
-      batch.pngs.map(async (png, i) => {
-        const p = join(tmp, `frame_${String(i).padStart(3, '0')}.png`)
-        await writeFile(p, png)
-        return p
-      }),
-    )
-
-    type Run = { args: string[]; outputPath: string; durationSec: number }
-    let runs: [string, Run][]
-    if (batch.mode === 'copy') {
-      // Fast split: every cut must be on a keyframe of a file verified to copy without losing frames.
-      const kf = await analyseKeyframes(batch.sourcePath, info)
-      if (!kf.copyable) throw new Error(kf.reason ?? 'This video cannot be split without re-encoding')
-      const allowed = new Set([...kf.keyframes, info.frameCount])
-      const off = batch.jobs.filter(
-        (j) => !allowed.has(j.startFrame) || !allowed.has(Math.min(j.endFrame, info.frameCount)),
-      )
-      if (off.length)
-        throw new Error(
-          `Not on a keyframe: ${off.map((j) => j.label).join(', ')}. Snap the cuts to keyframes first.`,
-        )
-      runs = batch.jobs.map((job) => {
-        const outputPath = join(batch.outputDir, job.fileName)
-        const endFrame = Math.min(job.endFrame, info.frameCount)
-        const args = buildCopyArgs({
+      const runDir = await createRunDir(batch.projectDir)
+      try {
+        const reel = join(runDir, '.reel')
+        await Promise.all(batch.pngs.map((png, i) => writeAtomic(join(reel, pngName(i)), png)))
+        await writeAtomic(join(reel, 'project.json'), JSON.stringify(batch.snapshot))
+        const manifest: RunManifest = {
+          format: 'reel-studio-run',
+          version: 1,
+          id: randomUUID(),
+          createdAt: new Date().toISOString(),
+          finishedAt: null,
+          status: 'running',
+          projectName: batch.projectName,
           sourcePath: batch.sourcePath,
-          fps: info.fps,
-          startFrame: job.startFrame,
-          endFrame,
-          includeAudio: batch.includeAudio,
-          outputPath,
-        })
-        return [
-          job.id,
-          { args, outputPath, durationSec: ((endFrame - job.startFrame) * info.fps.den) / info.fps.num },
-        ]
-      })
-    } else {
-      runs = batch.jobs.map((job) => {
-        const input: RenderJobInput = {
-          source: {
-            path: batch.sourcePath,
-            fps: info.fps,
-            height: info.height,
-            colorSpace: info.colorSpace,
-            hasAudio: info.hasAudio,
-            hdr: info.hdr,
-          },
-          startFrame: job.startFrame,
-          endFrame: Math.min(job.endFrame, info.frameCount),
+          mode: batch.mode,
           output: batch.output,
           videoRect: batch.videoRect,
-          framePngPath: pngPaths[job.pngIndex]!,
-          outputPath: join(batch.outputDir, job.fileName),
           quality: batch.quality,
+          encoder: batch.encoder,
           includeAudio: batch.includeAudio,
           audioFades: batch.audioFades,
-          encoder: batch.encoder,
+          jobs: batch.jobs.map((j) => {
+            const endFrame = Math.min(j.endFrame, info.frameCount)
+            return {
+              id: j.id,
+              partIndex: j.partIndex,
+              label: j.label,
+              startFrame: j.startFrame,
+              endFrame,
+              fileName: j.fileName,
+              frameFile: batch.mode === 'copy' ? null : pngName(j.pngIndex),
+              status: 'waiting',
+              attempts: 0,
+              durationSec: ((endFrame - j.startFrame) * info.fps.den) / info.fps.num,
+            }
+          }),
         }
-        return [
-          job.id,
-          { args: buildFfmpegArgs(input), outputPath: input.outputPath, durationSec: jobDuration(input) },
-        ]
-      })
-    }
+        await writeManifest(runDir, manifest)
+        await appendHistory(batch.projectDir, {
+          type: 'export-started',
+          message: `Export started: ${manifest.jobs.length} part(s), ${describe(manifest)}`,
+          run: runDir,
+        })
+        return this.begin(runDir, manifest, info, manifest.jobs)
+      } catch (err) {
+        await rm(runDir, { recursive: true, force: true }) // nothing was exported; leave no empty run behind
+        throw err
+      }
+    })
+  }
 
+  /**
+   * Re-runs a run's unfinished parts (failed, cancelled, interrupted) with exactly the frames, names and
+   * settings it was started with — into the same folder. Works for any past run, after a restart too.
+   */
+  retry(runDir: string): Promise<string> {
+    return this.exclusive(async () => {
+      const manifest = await readManifest(runDir)
+      const todo = manifest.jobs.filter((j) => j.status !== 'done')
+      if (!todo.length) throw new Error('Every part of this export is already done')
+      if (!existsSync(manifest.sourcePath))
+        throw new Error(`The video for this export is missing: ${manifest.sourcePath}`)
+      const info = await probe(manifest.sourcePath)
+      if (manifest.mode === 'copy') await assertOnKeyframes(manifest.sourcePath, info, todo)
+      for (const job of todo) {
+        if (job.frameFile && !existsSync(join(runDir, '.reel', job.frameFile)))
+          throw new Error(`The saved design frame for ${job.label} is missing; export it again instead.`)
+        job.status = 'waiting'
+        delete job.error
+      }
+      manifest.status = 'running'
+      manifest.finishedAt = null
+      await writeManifest(runDir, manifest)
+      await appendHistory(projectDirOfRun(runDir), {
+        type: 'export-retried',
+        message: `Retrying ${todo.length} part(s): ${todo.map((j) => j.label).join(', ')}`,
+        run: runDir,
+      })
+      return this.begin(runDir, manifest, info, todo)
+    })
+  }
+
+  private begin(runDir: string, manifest: RunManifest, info: MediaInfo, jobs: RunJob[]): string {
+    const runs: Run[] = jobs.map((job) => {
+      const outputPath = join(runDir, job.fileName)
+      if (manifest.mode === 'copy') {
+        const args = buildCopyArgs({
+          sourcePath: manifest.sourcePath,
+          fps: info.fps,
+          startFrame: job.startFrame,
+          endFrame: job.endFrame,
+          includeAudio: manifest.includeAudio,
+          outputPath,
+        })
+        return { job, args, outputPath }
+      }
+      const input: RenderJobInput = {
+        source: {
+          path: manifest.sourcePath,
+          fps: info.fps,
+          height: info.height,
+          colorSpace: info.colorSpace,
+          hasAudio: info.hasAudio,
+          hdr: info.hdr,
+        },
+        startFrame: job.startFrame,
+        endFrame: job.endFrame,
+        output: manifest.output,
+        videoRect: manifest.videoRect,
+        framePngPath: join(runDir, '.reel', job.frameFile!),
+        outputPath,
+        quality: manifest.quality,
+        includeAudio: manifest.includeAudio,
+        audioFades: manifest.audioFades,
+        encoder: manifest.encoder,
+      }
+      job.durationSec = jobDuration(input)
+      return { job, args: buildFfmpegArgs(input), outputPath }
+    })
+
+    const batchId = randomUUID()
     this.state = {
       batchId,
-      outputDir: batch.outputDir,
+      runDir,
       running: true,
-      jobs: batch.jobs.map((j, i) => ({
-        id: j.id,
-        partIndex: j.partIndex,
-        label: j.label,
-        outputPath: runs[i]![1].outputPath,
+      jobs: runs.map(({ job, outputPath }) => ({
+        id: job.id,
+        partIndex: job.partIndex,
+        label: job.label,
+        outputPath,
         status: 'waiting',
         progress: 0,
         etaSeconds: null,
-        durationSec: runs[i]![1].durationSec,
+        durationSec: job.durationSec,
+        attempt: 0,
       })),
     }
     this.emit()
-    void this.run(batchId, runs, tmp)
+    void this.run(batchId, runDir, manifest, runs)
     return batchId
   }
 
-  private async run(
-    batchId: string,
-    runs: [string, { args: string[]; outputPath: string }][],
-    tmp: string,
-  ): Promise<void> {
-    for (const [id, input] of runs) {
-      if (this.state.batchId !== batchId) return
-      const job = this.state.jobs.find((j) => j.id === id)
-      if (!job || job.status !== 'waiting') continue
+  private async run(batchId: string, runDir: string, manifest: RunManifest, runs: Run[]): Promise<void> {
+    const save = () => (this.stopping ? Promise.resolve() : writeManifest(runDir, manifest).catch(() => {}))
+    for (const { job, args, outputPath } of runs) {
+      if (this.state.batchId !== batchId || this.stopping) return
+      const state = this.state.jobs.find((j) => j.id === job.id)
+      if (!state || state.status !== 'waiting') {
+        job.status = state?.status ?? 'cancelled'
+        await save()
+        continue
+      }
 
       const controller = new AbortController()
-      this.controllers.set(id, controller)
-      this.patchJob(id, { status: 'rendering', progress: 0 })
-      this.emit()
+      this.controllers.set(job.id, controller)
+      for (let attempt = 1; ; attempt++) {
+        job.attempts++
+        job.status = 'rendering'
+        this.patchJob(job.id, { status: 'rendering', progress: 0, attempt, error: undefined })
+        this.emit()
+        await save()
 
-      let lastEmit = 0
-      const result = await runFfmpeg(input.args, {
-        durationSec: job.durationSec,
-        outputPath: input.outputPath,
-        signal: controller.signal,
-        onProgress: (p) => {
-          const eta = p.speed && p.speed > 0 ? ((1 - p.fraction) * job.durationSec) / p.speed : null
-          this.patchJob(id, { progress: p.fraction, etaSeconds: eta })
-          const now = Date.now()
-          if (now - lastEmit > 150) {
-            lastEmit = now
-            this.emit()
-          }
-        },
-      })
-      this.controllers.delete(id)
-
-      if (result.ok) this.patchJob(id, { status: 'done', progress: 1, etaSeconds: 0 })
-      else if (result.cancelled) this.patchJob(id, { status: 'cancelled', etaSeconds: null })
-      else
-        this.patchJob(id, {
-          status: 'error',
-          etaSeconds: null,
-          error: result.stderrTail || `ffmpeg exited with ${result.exitCode}`,
+        let lastEmit = 0
+        const result = await runFfmpeg(args, {
+          durationSec: job.durationSec,
+          outputPath,
+          signal: controller.signal,
+          onProgress: (p) => {
+            const eta = p.speed && p.speed > 0 ? ((1 - p.fraction) * job.durationSec) / p.speed : null
+            this.patchJob(job.id, { progress: p.fraction, etaSeconds: eta })
+            const now = Date.now()
+            if (now - lastEmit > 150) {
+              lastEmit = now
+              this.emit()
+            }
+          },
         })
+        if (this.stopping) return // quitting: the manifest stays "running" and is marked interrupted on launch
+
+        if (result.ok) {
+          job.status = 'done'
+          this.patchJob(job.id, { status: 'done', progress: 1, etaSeconds: 0 })
+          break
+        }
+        if (result.cancelled) {
+          job.status = 'cancelled'
+          this.patchJob(job.id, { status: 'cancelled', etaSeconds: null })
+          break
+        }
+        const error = result.stderrTail || `ffmpeg exited with ${result.exitCode}`
+        if (attempt < MAX_ATTEMPTS && !PERMANENT.test(error)) {
+          this.patchJob(job.id, {
+            progress: 0,
+            etaSeconds: null,
+            error: `Attempt ${attempt} failed; retrying…`,
+          })
+          this.emit()
+          if (await sleep(RETRY_DELAYS_MS[attempt - 1] ?? 6000, controller.signal)) continue
+          job.status = 'cancelled'
+          this.patchJob(job.id, { status: 'cancelled', etaSeconds: null, error: undefined })
+          break
+        }
+        job.status = 'error'
+        job.error = error
+        this.patchJob(job.id, { status: 'error', etaSeconds: null, error })
+        break
+      }
+      this.controllers.delete(job.id)
       this.emit()
+      await save()
     }
+    if (this.stopping) return
+
+    manifest.status = runStatus(manifest)
+    manifest.finishedAt = new Date().toISOString()
+    await save()
+    const summary = summarize(runDir, manifest)
+    // Finished runs don't need their design frames any more (they can be large at 4K).
+    if (manifest.status === 'done') await removeFrames(runDir)
+    await appendHistory(projectDirOfRun(runDir), {
+      type: 'export-finished',
+      message:
+        summary.unfinished === 0
+          ? `Export finished: ${summary.done} part(s) in “${basename(runDir)}”`
+          : `Export ${manifest.status}: ${summary.done} of ${summary.total} part(s) done, ${summary.unfinished} left`,
+      run: runDir,
+    }).catch(() => {})
     this.state.running = false
-    await rm(tmp, { recursive: true, force: true })
     this.emit(true)
   }
 
@@ -222,6 +316,57 @@ export class ExportQueue {
     }
     this.emit()
   }
+
+  /** On quit: stop without recording anything, so the run is found "interrupted" on the next launch. */
+  shutdown(): void {
+    this.stopping = true
+    for (const c of this.controllers.values()) c.abort()
+  }
+}
+
+async function assertOnKeyframes(
+  sourcePath: string,
+  info: MediaInfo,
+  jobs: { label: string; startFrame: number; endFrame: number }[],
+): Promise<void> {
+  // Fast split: every cut must be on a keyframe of a file verified to copy without losing frames.
+  const kf = await analyseKeyframes(sourcePath, info)
+  if (!kf.copyable) throw new Error(kf.reason ?? 'This video cannot be split without re-encoding')
+  const allowed = new Set([...kf.keyframes, info.frameCount])
+  const off = jobs.filter(
+    (j) => !allowed.has(j.startFrame) || !allowed.has(Math.min(j.endFrame, info.frameCount)),
+  )
+  if (off.length)
+    throw new Error(
+      `Not on a keyframe: ${off.map((j) => j.label).join(', ')}. Snap the cuts to keyframes first.`,
+    )
+}
+
+function describe(m: RunManifest): string {
+  if (m.mode === 'copy') return 'fast split (no re-encoding)'
+  return `${m.output.width}×${m.output.height}, ${m.quality} quality, ${m.encoder}`
+}
+
+/** Resolves true after `ms`, or false as soon as `signal` aborts. */
+function sleep(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve(false)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve(true)
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+async function removeFrames(runDir: string): Promise<void> {
+  const reel = join(runDir, '.reel')
+  for (const name of await readdir(reel).catch(() => [] as string[]))
+    if (name.endsWith('.png')) await rm(join(reel, name), { force: true })
 }
 
 /** Removes temp folders left behind by a crash (PLAN §7.4 step 5). */

@@ -11,7 +11,7 @@ interface ExportState {
   setError: (message: string | null) => void
 }
 
-const empty: QueueState = { batchId: null, outputDir: null, running: false, jobs: [] }
+const empty: QueueState = { batchId: null, runDir: null, running: false, jobs: [] }
 
 /** A mirror of the main-process queue (PLAN §11). Main is the source of truth. */
 export const useExportStore = create<ExportState>()((set) => ({

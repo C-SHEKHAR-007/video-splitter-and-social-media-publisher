@@ -1,11 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { QueueState } from '@shared/export'
 import { fixture, frameRaw, mse, streams } from '../engine/helpers'
-import { blurInputs, importVideo, launchApp, screenshotDir, stubOpenDialog, type AppHandle } from './app'
+import { blurInputs, importVideo, launchApp, screenshotDir, type AppHandle } from './app'
 
 const SRC = fixture('burned_1080p2997.mp4')
 let h: AppHandle
@@ -29,7 +27,6 @@ async function goToFrame(f: number): Promise<void> {
 }
 
 beforeAll(async () => {
-  out = mkdtempSync(join(tmpdir(), 'reel-e2e-fast-'))
   h = await launchApp()
   page = h.page
   await importVideo(h, SRC, '899')
@@ -44,7 +41,6 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await h?.close()
-  rmSync(out, { recursive: true, force: true })
 })
 
 describe('fast split (no re-encoding)', () => {
@@ -53,9 +49,7 @@ describe('fast split (no re-encoding)', () => {
   })
 
   it('flags cuts that are not on keyframes and blocks the export', async () => {
-    await stubOpenDialog(h.app, out)
     await page.keyboard.press('Control+e')
-    await page.getByRole('button', { name: 'Change…' }).click()
     await page.getByRole('button', { name: 'Fast split', exact: true }).click()
     await expect.poll(status, { timeout: 30_000 }).toContain('2 cuts are not on a keyframe.')
     expect(await page.getByTestId('export-start').isDisabled()).toBe(true)
@@ -96,6 +90,7 @@ describe('fast split (no re-encoding)', () => {
       .toBe(true)
     const seconds = (Date.now() - started) / 1000
     const state = await queue()
+    out = state.runDir!
     expect(state.jobs.map((j) => j.status)).toEqual(['done', 'done', 'done', 'done'])
     const bounds = [0, 250, 500, 750, 899]
     for (let i = 0; i < 4; i++) {

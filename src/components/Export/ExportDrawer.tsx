@@ -9,18 +9,20 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
-import type { Encoder, JobState } from '@shared/export'
+import { MAX_ATTEMPTS, type Encoder, type JobState } from '@shared/export'
 import { OUTPUT_SCALES, type ExportSettings } from '@/models/export'
 import { outputSize } from '@/layout/computeLayout'
 import { platform } from '@/platform'
-import { runExport, ensureOutputDir } from '@/services/exportActions'
+import { retryRun, runExport } from '@/services/exportActions'
 import { planJobs } from '@/services/exportService'
 import { formatFilename } from '@/services/filename'
 import { computeParts, includedCount } from '@/services/parts'
 import { runPreflight, estimateBytes, formatBytes, type Check } from '@/services/preflight'
+import { useDocumentStore } from '@/store/documentStore'
 import { useEditorStore } from '@/store/editorStore'
 import { useExportStore } from '@/store/exportStore'
 import { useUiStore } from '@/store/uiStore'
+import { useWorkspaceStore } from '@/store/workspaceStore'
 import { formatClock, formatDuration, fpsValue } from '@/utils/time'
 import { Segmented, Select, Toggle } from '../ui/controls'
 import { FastSplitStatus } from './FastSplitStatus'
@@ -47,6 +49,8 @@ export function ExportDrawer() {
   const fast = settings.mode === 'copy'
   const fastErrors = useFastSplitErrors()
   const source = project.source
+  const projectDir = useDocumentStore((s) => s.projectDir)
+  const workspaceRoot = useWorkspaceStore((s) => s.root)
 
   const parts = useMemo(
     () => (source ? computeParts(project.splits, source.frameCount, source.fps, project.partMeta) : []),
@@ -72,8 +76,9 @@ export function ExportDrawer() {
     if (!open) return
     let live = true
     const timer = setTimeout(async () => {
-      const dir = settings.outputDir
-      const info = dir ? await platform.outputInfo(dir) : null
+      // Parts go into the project's folder (created on the first export if needed).
+      const dir = projectDir ?? workspaceRoot
+      const info = projectDir ? await platform.outputInfo(projectDir).catch(() => null) : null
       const result = await runPreflight(project, jobs, { dir, info })
       if (live) setChecks(result)
     }, 250)
@@ -81,7 +86,7 @@ export function ExportDrawer() {
       live = false
       clearTimeout(timer)
     }
-  }, [open, project, jobs, settings.outputDir])
+  }, [open, project, jobs, projectDir, workspaceRoot])
 
   if (!open) return null
   const errors = [...(checks ?? []).filter((c) => c.level === 'error'), ...(fast ? fastErrors : [])]
@@ -295,34 +300,31 @@ export function ExportDrawer() {
             </Field>
           </Section>
 
-          <Section title="Folder">
+          <Section title="Saved to">
             <div className="flex items-center gap-2">
               <span
                 className="min-w-0 flex-1 truncate font-mono text-[12px]"
                 data-testid="output-dir"
-                title={settings.outputDir ?? ''}
+                title={projectDir ? `${projectDir}/exports` : ''}
               >
-                {settings.outputDir ?? <span className="text-faint">Not chosen</span>}
+                {projectDir ? `…/${projectDir.split('/').pop()}/exports/` : 'The project folder'}
+                <span className="text-faint">‹date and time›/</span>
               </span>
-              <button
-                type="button"
-                className="h-7 rounded-md border border-line bg-raised px-2 text-[12px]"
-                onClick={() => void ensureOutputDir(true)}
-              >
-                Change…
-              </button>
-              {settings.outputDir && (
+              {projectDir && (
                 <button
                   type="button"
-                  aria-label="Open folder"
-                  title="Open folder"
+                  aria-label="Open the project folder"
+                  title="Open the project folder"
                   className="h-7 rounded-md border border-line bg-raised px-2"
-                  onClick={() => void platform.openFolder(settings.outputDir!)}
+                  onClick={() => void platform.openFolder(projectDir)}
                 >
                   <FolderOpen size={14} />
                 </button>
               )}
             </div>
+            <p className="mt-1 text-[11px] text-faint">
+              Every export gets its own folder, so earlier exports are never overwritten.
+            </p>
           </Section>
 
           <Section title="Checks">
@@ -361,7 +363,12 @@ export function ExportDrawer() {
               ? `${formatDuration(seconds)} of video · ≈ ${formatBytes(
                   fast && source
                     ? (source.sizeBytes * seconds) / source.duration
-                    : estimateBytes(settings, seconds, project.canvas, source ? source.fps.num / source.fps.den : undefined),
+                    : estimateBytes(
+                        settings,
+                        seconds,
+                        project.canvas,
+                        source ? source.fps.num / source.fps.den : undefined,
+                      ),
                 )}${fast ? ' · no re-encoding' : ''}${
                   !fast && speeds[settings.encoder]
                     ? ` · about ${formatDuration(seconds / ((speeds[settings.encoder]! * (1080 * 1920)) / Math.max(1, out.width * out.height)))}`
@@ -446,31 +453,23 @@ function QueueView() {
           </button>
         ) : (
           <>
-            {queue.outputDir && (
+            {queue.runDir && (
               <button
                 type="button"
                 data-testid="open-output"
                 className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2 text-[12px]"
-                onClick={() => void platform.openFolder(queue.outputDir!)}
+                onClick={() => void platform.openFolder(queue.runDir!)}
               >
                 <FolderOpen size={13} /> Open folder
               </button>
             )}
-            {retryable.length > 0 && (
+            {retryable.length > 0 && queue.runDir && (
               <button
                 type="button"
                 data-testid="retry-failed"
+                title="Re-run these parts exactly as they were exported (same frames, names and design)"
                 className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2 text-[12px]"
-                onClick={() => {
-                  // Re-run only the parts that failed or were cancelled, with the current settings.
-                  const project = useEditorStore.getState().project
-                  void runExport(
-                    planJobs(
-                      project,
-                      retryable.map((j) => j.partIndex),
-                    ),
-                  )
-                }}
+                onClick={() => void retryRun(queue.runDir!)}
               >
                 <RotateCcw size={13} /> Retry {retryable.length} part{retryable.length === 1 ? '' : 's'}
               </button>
@@ -506,12 +505,14 @@ function JobRow({ job, batchId }: { job: JobState; batchId: string }) {
             dim={job.status === 'cancelled' || job.status === 'error'}
           />
         </div>
-        <span className="w-16 text-right text-faint">
-          {job.status === 'rendering'
-            ? job.etaSeconds !== null
-              ? `${Math.round(job.progress * 100)}% · ${Math.ceil(job.etaSeconds)}s`
-              : `${Math.round(job.progress * 100)}%`
-            : job.status}
+        <span className="w-16 text-right text-faint" data-testid="job-attempt" data-attempt={job.attempt}>
+          {job.status === 'rendering' && job.attempt > 1
+            ? `try ${job.attempt}/${MAX_ATTEMPTS}`
+            : job.status === 'rendering'
+              ? job.etaSeconds !== null
+                ? `${Math.round(job.progress * 100)}% · ${Math.ceil(job.etaSeconds)}s`
+                : `${Math.round(job.progress * 100)}%`
+              : job.status}
         </span>
         {(job.status === 'waiting' || job.status === 'rendering') && (
           <button

@@ -2,7 +2,8 @@ import { app, BrowserWindow, dialog } from 'electron'
 import { evictStale } from './engine/cacheFiles'
 import { cleanStaleTemp } from './engine/queue'
 import { killAllFfmpeg, liveFfmpegCount } from './engine/runner'
-import { registerIpc } from './ipc'
+import { exportQueue, registerIpc } from './ipc'
+import { markInterruptedRuns, setVideosFolder } from './engine/workspace'
 import { logAppLifecycle } from './lifecycleLog'
 import { handleMediaProtocol, registerMediaScheme } from './mediaProtocol'
 import { projectFilesFromArgv, queueOpenFiles, sendOpenFiles } from './openFiles'
@@ -34,8 +35,11 @@ if (!app.requestSingleInstanceLock()) {
     })
   })
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
+    setVideosFolder(app.getPath('videos'))
     handleMediaProtocol()
+    // Exports cut short by a quit or crash become "interrupted" (resumable) before the window asks.
+    await markInterruptedRuns().catch((err: unknown) => console.error('[reel] interrupted runs:', err))
     void cleanStaleTemp()
     // Caches unused for 60 days (preview copies of long videos are hundreds of MB).
     void evictStale(['proxies', 'thumbs', 'analysis']).catch(() => {})
@@ -58,7 +62,9 @@ if (!app.requestSingleInstanceLock()) {
       defaultId: 0,
       cancelId: 0,
       message: 'Reel Studio is still working',
-      detail: 'An export or preview copy is running. Quitting stops it; finished parts are kept.',
+      detail:
+        'An export or preview copy is running. Quitting stops it; finished parts are kept and the rest ' +
+        'can be resumed from History next time.',
     }
     const choice = win ? dialog.showMessageBoxSync(win, options) : dialog.showMessageBoxSync(options)
     if (choice === 0) {
@@ -67,7 +73,10 @@ if (!app.requestSingleInstanceLock()) {
     }
     quitConfirmed = true
   })
-  app.on('will-quit', () => killAllFfmpeg())
+  app.on('will-quit', () => {
+    exportQueue.shutdown()
+    killAllFfmpeg()
+  })
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()

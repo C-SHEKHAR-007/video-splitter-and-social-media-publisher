@@ -1,6 +1,5 @@
-import { existsSync } from 'node:fs'
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { IPC } from '@shared/ipc'
 import { appDir } from './engine/appDirs'
@@ -20,22 +19,32 @@ import { takePendingFiles } from './openFiles'
 import { thumbnail } from './engine/thumbnails'
 import { allowFilePath, isFilePathAllowed } from './fileAccess'
 import {
+  copySource,
+  createProject,
+  isInWorkspace,
+  listProjects,
+  manifestPath,
+  projectDirOf,
+  projectHistory,
+  workspaceInfo,
+} from './engine/workspace'
+import {
   appDirKindSchema,
   appFileSchema,
   cancelSchema,
-  existingSchema,
+  copySourceSchema,
   exportBatchSchema,
   folderSchema,
   openFileSchema,
-  pickFolderSchema,
   probeSchema,
+  createProjectSchema,
   readTextSchema,
   saveFileSchema,
   testFrameSchema,
   thumbnailSchema,
   writeTextSchema,
 } from './ipcSchemas'
-import { allowMediaPath, isMediaPathAllowed } from './mediaAccess'
+import { allowMediaPath, isMediaPathAllowed, isVideoPath } from './mediaAccess'
 
 /** Only our own page may call into main. */
 function assertTrustedSender(event: IpcMainInvokeEvent): void {
@@ -43,6 +52,17 @@ function assertTrustedSender(event: IpcMainInvokeEvent): void {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   const trusted = url.startsWith('file://') || (devUrl !== undefined && url.startsWith(devUrl))
   if (!trusted) throw new Error(`Untrusted IPC sender: ${url}`)
+}
+
+/** A project folder directly inside the workspace's projects/. */
+function assertProjectDir(dir: string): string {
+  if (projectDirOf(dir) !== resolve(dir)) throw new Error('Not a workspace project folder')
+  return resolve(dir)
+}
+
+function assertInWorkspace(path: string): string {
+  if (!isInWorkspace(path)) throw new Error('Only folders in the workspace can be used')
+  return resolve(path)
 }
 
 function handle<T>(channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<T>): void {
@@ -95,10 +115,11 @@ export function registerIpc(): void {
     const path = readTextSchema.parse(raw)
     if (!isFilePathAllowed(path)) throw new Error('This file was not opened through a file dialog')
     const text = await readFile(path, 'utf8')
-    // A project or autosave may reference its source video: allow the preview to stream it.
+    // A project picked from outside the workspace (or an autosave) may reference its video: allow that video
+    // (and only a video) so it can be copied into the workspace. Workspace videos are always allowed.
     try {
       const source = (JSON.parse(text) as { project?: { source?: { path?: unknown } } }).project?.source?.path
-      if (typeof source === 'string') allowMediaPath(source)
+      if (typeof source === 'string' && isVideoPath(source)) allowMediaPath(source)
     } catch {
       /* not JSON; the renderer reports it */
     }
@@ -154,7 +175,7 @@ export function registerIpc(): void {
   handle(IPC.dropFile, async (_event, raw) => {
     const path = probeSchema.parse(raw)
     const ext = path.toLowerCase().split('.').pop() ?? ''
-    if (['mp4', 'm4v', 'mov', 'webm', 'mkv'].includes(ext)) {
+    if (isVideoPath(path)) {
       allowMediaPath(path)
       return { path, kind: 'video' }
     }
@@ -260,25 +281,71 @@ export function registerIpc(): void {
     return thumbnail(path, timeSec, width)
   })
 
-  handle(IPC.pickFolder, async (event, raw) => {
-    const { title } = pickFolderSchema.parse(raw)
+  handle(IPC.workspaceInfo, async () => workspaceInfo())
+
+  handle(IPC.workspaceChoose, async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
-    const options = { title, properties: ['openDirectory' as const, 'createDirectory' as const] }
+    const options = {
+      title: 'Choose the Reel Studio workspace folder',
+      defaultPath: workspaceInfo().root,
+      properties: ['openDirectory' as const, 'createDirectory' as const],
+    }
     const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
-    return result.canceled ? null : (result.filePaths[0] ?? null)
+    const dir = result.canceled ? null : result.filePaths[0]
+    if (!dir) return null
+    await updateConfig({ workspaceRoot: dir })
+    return workspaceInfo()
   })
 
-  handle(IPC.exportExisting, async (_event, raw) => {
-    const { outputDir, fileNames } = existingSchema.parse(raw)
-    return fileNames.filter((n) => existsSync(join(outputDir, n)))
+  handle(IPC.workspaceProjects, async () => listProjects())
+
+  handle(IPC.workspaceCreate, async (_event, raw) => {
+    const { name, importedFrom } = createProjectSchema.parse(raw)
+    return createProject(name, importedFrom)
   })
+
+  // One copy at a time (importing is a modal step).
+  let copyController: AbortController | null = null
+  handle(IPC.workspaceCopy, async (event, raw) => {
+    const { projectDir, path } = copySourceSchema.parse(raw)
+    const dir = assertProjectDir(projectDir)
+    if (!isMediaPathAllowed(path) || !isVideoPath(path))
+      throw new Error('This video was not opened through the file dialog')
+    copyController?.abort()
+    const controller = new AbortController()
+    copyController = controller
+    try {
+      return await busy('copy', () =>
+        copySource(dir, path, {
+          signal: controller.signal,
+          onProgress: (fraction) => event.sender.send(IPC.workspaceCopyProgress, { path, fraction }),
+        }),
+      )
+    } finally {
+      if (copyController === controller) copyController = null
+    }
+  })
+
+  handle(IPC.workspaceCopyCancel, async () => copyController?.abort())
+
+  handle(IPC.workspaceHistory, async (_event, raw) =>
+    projectHistory(assertProjectDir(folderSchema.parse(raw))),
+  )
 
   handle(IPC.exportSubmit, async (_event, raw) => {
     const batch = exportBatchSchema.parse(raw)
+    batch.projectDir = assertProjectDir(batch.projectDir)
     if (!isMediaPathAllowed(batch.sourcePath)) throw new Error('Source not opened through the file dialog')
     if (batch.mode === 'reencode' && !(await availableEncoders()).includes(batch.encoder))
       throw new Error(`Encoder not available: ${batch.encoder}`)
     return { batchId: await exportQueue.submit(batch) }
+  })
+
+  handle(IPC.exportRetry, async (_event, raw) => {
+    const runDir = assertInWorkspace(folderSchema.parse(raw))
+    if (!projectDirOf(runDir) || !(await stat(manifestPath(runDir)).catch(() => null)))
+      throw new Error('Not an export run folder')
+    return { batchId: await exportQueue.retry(runDir) }
   })
 
   handle(IPC.exportCancel, async (_event, raw) => {
@@ -292,7 +359,7 @@ export function registerIpc(): void {
 
   handle(IPC.encoderSpeeds, async () => encoderSpeeds())
 
-  handle(IPC.outputInfo, async (_event, raw) => outputInfo(folderSchema.parse(raw)))
+  handle(IPC.outputInfo, async (_event, raw) => outputInfo(assertInWorkspace(folderSchema.parse(raw))))
 
   handle(IPC.testFrame, async (_event, raw) => {
     const req = testFrameSchema.parse(raw)
@@ -301,7 +368,7 @@ export function registerIpc(): void {
   })
 
   handle(IPC.openFolder, async (_event, raw) => {
-    const error = await shell.openPath(folderSchema.parse(raw))
+    const error = await shell.openPath(assertInWorkspace(folderSchema.parse(raw)))
     if (error) throw new Error(error)
   })
 }
