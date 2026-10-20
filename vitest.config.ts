@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
 
-// Four suites (PLAN §13), run by name: `vitest run --project unit|engine|e2e|packaged`.
+// Five suites (PLAN §13), run by name: `vitest run --project unit|publisher|engine|e2e|packaged`.
 export default defineConfig({
   resolve: {
     alias: { '@': resolve(__dirname, 'src'), '@shared': resolve(__dirname, 'shared') },
@@ -11,6 +11,17 @@ export default defineConfig({
     projects: [
       // Pure logic; fast.
       { extends: true, test: { name: 'unit', include: ['tests/unit/**/*.test.ts'] } },
+      // The publishing engine (moved in from reel-cli). Runs on Electron's own Node, like the app's
+      // publisher process: `npm run test:publisher`.
+      {
+        extends: true,
+        test: {
+          name: 'publisher',
+          include: ['tests/publisher/**/*.test.ts'],
+          testTimeout: 60_000,
+          hookTimeout: 60_000,
+        },
+      },
       // Real ffmpeg against the generated fixtures.
       {
         extends: true,

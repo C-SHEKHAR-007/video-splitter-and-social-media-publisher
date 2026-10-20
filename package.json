@@ -10,6 +10,7 @@
     "preview": "node scripts/electron-vite.mjs preview",
     "test": "vitest run --project unit",
     "test:watch": "vitest --project unit",
+    "test:publisher": "ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run --project publisher",
     "test:engine": "vitest run --project engine",
     "test:e2e": "node scripts/electron-vite.mjs build && vitest run --project e2e",
     "typecheck": "tsc -p tsconfig.json && tsc -p src && tsc -p electron && tsc -p tests",
@@ -22,6 +23,7 @@
     "test:packaged": "npm run dist:dir && vitest run --project packaged"
   },
   "devDependencies": {
+    "@electron/rebuild": "^4.2.1",
     "@eslint/js": "^9.39.5",
     "@fontsource/anton": "^5.3.0",
     "@fontsource/bebas-neue": "^5.3.0",
@@ -31,6 +33,8 @@
     "@fontsource/noto-sans-devanagari": "^5.3.0",
     "@fontsource/poppins": "^5.3.0",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/luxon": "^3.7.6",
     "@types/node": "^20.19.43",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -57,6 +61,13 @@
     "zustand": "^5.0.15"
   },
   "dependencies": {
+    "@napi-rs/keyring": "^2.1.2",
+    "better-sqlite3": "^13.0.3",
+    "csv-parse": "^7.0.3",
+    "csv-stringify": "^6.9.0",
+    "drizzle-orm": "^0.45.4",
+    "execa": "^9.6.1",
+    "luxon": "^3.7.2",
     "zod": "^4.6.5"
   },
   "author": {
@@ -75,8 +86,11 @@
     },
     "files": [
       "out/**",
-      "package.json"
+      "package.json",
+      "!node_modules/better-sqlite3/prebuilds/{darwin,win32,linuxmusl}-*",
+      "!node_modules/better-sqlite3/{deps,src,docs}/**"
     ],
+    "npmRebuild": false,
     "asar": true,
     "linux": {
       "target": [
@@ -98,7 +112,8 @@
     ],
     "deb": {
       "depends": [
-        "ffmpeg"
+        "ffmpeg",
+        "libsecret-1-0"
       ]
     }
   },
