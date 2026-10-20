@@ -1,0 +1,187 @@
+import { z } from 'zod'
+import { listPosts } from '../core/db/platform-post-repository.js'
+import { postMetrics, videos } from '../core/db/schema.js'
+import { FacebookApiError, type GraphClient } from '../core/facebook/graph-client.js'
+import { eq } from 'drizzle-orm'
+import type { Publisher } from './context.js'
+import { instagramMode } from './instagram-direct.js'
+import type { JobContext } from './jobs.js'
+
+/*
+ * Metric names on Graph API v26 (Meta renames them; Instagram replaced "plays" with "views").
+ * A metric Meta no longer knows fails the whole request (#100), so a failed batch is retried one
+ * metric at a time and the names that work are kept.
+ */
+export const FB_REEL_METRICS = [
+  'blue_reels_play_count',
+  'post_impressions_unique',
+  'post_video_avg_time_watched',
+  'post_video_social_actions',
+]
+export const FB_VIDEO_METRICS = [
+  'total_video_views',
+  'total_video_impressions_unique',
+  'total_video_avg_time_watched',
+]
+export const IG_REEL_METRICS = [
+  'views',
+  'reach',
+  'likes',
+  'comments',
+  'shares',
+  'saved',
+  'total_interactions',
+  'ig_reels_avg_watch_time',
+]
+
+const InsightsSchema = z
+  .object({
+    data: z
+      .array(
+        z
+          .object({
+            name: z.string(),
+            values: z.array(z.object({ value: z.unknown() }).loose()).optional(),
+            total_value: z.object({ value: z.unknown() }).loose().optional(),
+          })
+          .loose(),
+      )
+      .default([]),
+  })
+  .loose()
+
+const DAY = 86_400_000
+
+async function readMetrics(
+  client: GraphClient,
+  path: string,
+  token: string,
+  metrics: string[],
+): Promise<Record<string, number>> {
+  const parse = (res: z.infer<typeof InsightsSchema>) => {
+    const out: Record<string, number> = {}
+    for (const m of res.data) {
+      const raw = m.values?.[0]?.value ?? m.total_value?.value
+      const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN
+      if (Number.isFinite(n)) out[m.name] = n
+      else if (raw && typeof raw === 'object')
+        out[m.name] = Object.values(raw as Record<string, unknown>).reduce<number>(
+          (a, b) => a + (typeof b === 'number' ? b : 0),
+          0,
+        )
+    }
+    return out
+  }
+  try {
+    return parse(await client.get(path, { metric: metrics.join(',') }, InsightsSchema, { token }))
+  } catch (err) {
+    if (!(err instanceof FacebookApiError) || err.details.code !== 100 || metrics.length === 1) throw err
+    const out: Record<string, number> = {}
+    for (const m of metrics) {
+      try {
+        Object.assign(out, parse(await client.get(path, { metric: m }, InsightsSchema, { token })))
+      } catch {
+        // this metric isn't available for this post
+      }
+    }
+    return out
+  }
+}
+
+/** One number for "views", whichever name Meta used. */
+export function viewsOf(m: Record<string, number>): number | undefined {
+  return m.views ?? m.blue_reels_play_count ?? m.total_video_views ?? m.plays
+}
+
+/**
+ * Reads views, reach and engagement of posts made in the last 90 days (recent ones every run, older
+ * ones once a day), and stores a snapshot per post. Needs read_insights / instagram_manage_insights.
+ */
+export async function syncInsights(
+  pub: Publisher,
+  ctx: JobContext,
+): Promise<{ posts: number; failed: number }> {
+  const page = pub.requirePage()
+  const client = pub.client()
+  const now = pub.now().getTime()
+  const since = new Date(now - 90 * DAY).toISOString()
+  const lastSnapshot = new Map<string, number>()
+  for (const m of pub.db.select().from(postMetrics).all())
+    lastSnapshot.set(
+      `${m.videoId}:${m.platform}`,
+      Math.max(lastSnapshot.get(`${m.videoId}:${m.platform}`) ?? 0, Date.parse(m.capturedAt)),
+    )
+  const due = (videoId: number, platform: string, publishedAt: string) => {
+    const last = lastSnapshot.get(`${videoId}:${platform}`) ?? 0
+    const age = now - Date.parse(publishedAt)
+    return now - last > (age < 7 * DAY ? 6 * 3_600_000 : DAY)
+  }
+
+  const fb = pub.db
+    .select()
+    .from(videos)
+    .where(eq(videos.state, 'PUBLISHED'))
+    .all()
+    .filter(
+      (v) => v.fbVideoId && v.publishedAt && v.publishedAt >= since && due(v.id, 'facebook', v.publishedAt),
+    )
+  // Instagram insights come through the Page token; a direct Instagram login has no insights permission.
+  const ig = (instagramMode(pub) === 'direct' ? [] : listPosts(pub.db, 'instagram')).filter(
+    (p) =>
+      p.state === 'PUBLISHED' &&
+      p.mediaId &&
+      p.publishedAt &&
+      p.publishedAt >= since &&
+      due(p.videoId, 'instagram', p.publishedAt),
+  )
+  const total = fb.length + ig.length
+  let done = 0
+  let failed = 0
+  const capturedAt = pub.now().toISOString()
+  const save = (videoId: number, platform: string, metrics: Record<string, number>) => {
+    const views = viewsOf(metrics)
+    pub.db
+      .insert(postMetrics)
+      .values({
+        videoId,
+        platform,
+        capturedAt,
+        metrics: views === undefined ? metrics : { ...metrics, views },
+      })
+      .run()
+  }
+  for (const v of fb) {
+    if (ctx.signal.aborted) break
+    ctx.progress({ done, total, current: v.filename, phase: 'Facebook' })
+    try {
+      const metrics = await readMetrics(
+        client,
+        `${v.fbVideoId}/video_insights`,
+        page.token,
+        v.publishTarget === 'REEL' ? FB_REEL_METRICS : FB_VIDEO_METRICS,
+      )
+      if (Object.keys(metrics).length) save(v.id, 'facebook', metrics)
+    } catch (err) {
+      failed += 1
+      ctx.log('warn', `Facebook insights for #${v.id}: ${(err as Error).message}`, v.id)
+    }
+    done += 1
+    await pub.sleep(200) // paced: insights calls count against the app's rate limit
+  }
+  for (const p of ig) {
+    if (ctx.signal.aborted) break
+    ctx.progress({ done, total, current: `#${p.videoId}`, phase: 'Instagram' })
+    try {
+      const metrics = await readMetrics(client, `${p.mediaId}/insights`, page.token, IG_REEL_METRICS)
+      if (Object.keys(metrics).length) save(p.videoId, 'instagram', metrics)
+    } catch (err) {
+      failed += 1
+      ctx.log('warn', `Instagram insights for #${p.videoId}: ${(err as Error).message}`, p.videoId)
+    }
+    done += 1
+    await pub.sleep(200)
+  }
+  ctx.progress({ done, total })
+  pub.settings.set('app.lastInsightsSync', capturedAt)
+  return { posts: done, failed }
+}

@@ -1,0 +1,253 @@
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { inArray } from 'drizzle-orm'
+import type { SchedulerState } from '@shared/publishing'
+import { isPublishingPaused } from '../core/db/app-state.js'
+import { listPosts } from '../core/db/platform-post-repository.js'
+import { videos } from '../core/db/schema.js'
+import { isInstagramPaused, storedInstagramAccount } from '../core/instagram/connect-service.js'
+import { instagramReady, refreshDirectTokenIfDue } from './instagram-direct.js'
+import { runInstagramCycle } from '../core/instagram/cycle.js'
+import { findPendingReconcile, runPublish } from '../core/publisher/publish-service.js'
+import type { Publisher } from './context.js'
+import { reelCliWorkerPid } from './reel-cli-import.js'
+import { startBackup, startInsights, startInstagramCycle, startPublish, startReconcile } from './tasks.js'
+import { overdueInstagram } from './views.js'
+
+const RECONCILE_EVERY_MS = 10 * 60_000
+/** After autopilot started a hand-off, the next one waits at least this long. */
+const AUTOPILOT_EVERY_MS = 60_000
+const INSIGHTS_EVERY_MS = 6 * 3_600_000
+const DAY = 86_400_000
+
+/**
+ * The background loop that replaces `reel-cli worker`: every WORKER_INTERVAL_SECONDS it prepares and
+ * posts Instagram posts that are due, confirms Facebook uploads, and (with autopilot) uploads held
+ * videos as the limits free up. Overdue Instagram posts wait for a decision (catch-up rule).
+ */
+export class Scheduler {
+  private timer: NodeJS.Timeout | undefined
+  private ticking = false
+  private stopped = true
+  private lastRunAt: string | null = null
+  private nextRunAt: string | null = null
+  private lastError: string | null = null
+  private blockedBy: string | null = null
+  private lastAutopilot = 0
+  private lastHousekeeping = 0
+  private ownsLock = false
+
+  constructor(private readonly pub: Publisher) {}
+
+  start(): void {
+    if (!this.stopped) return
+    this.stopped = false
+    this.schedule(2_000)
+  }
+
+  stop(): void {
+    this.stopped = true
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = undefined
+    this.nextRunAt = null
+    if (this.ownsLock) rmSync(this.pub.paths.workerLock, { force: true })
+    this.ownsLock = false
+  }
+
+  paused(): boolean {
+    return this.pub.settings.get('app.schedulerPaused') === 'true'
+  }
+
+  state(): SchedulerState {
+    return {
+      running: !this.stopped && !this.paused(),
+      paused: this.paused(),
+      autopilot: this.pub.config().autopilot,
+      lastRunAt: this.lastRunAt,
+      nextRunAt: this.nextRunAt,
+      lastError: this.lastError,
+      blockedBy: this.blockedBy,
+    }
+  }
+
+  setPaused(paused: boolean): void {
+    this.pub.settings.set('app.schedulerPaused', paused ? 'true' : null)
+    this.pub.audit(
+      'you',
+      paused ? 'scheduler-paused' : 'scheduler-resumed',
+      paused ? 'Background publishing paused' : 'Background publishing running',
+    )
+    this.changed()
+    if (!paused) this.schedule(500)
+  }
+
+  /** Runs one pass now (tests, and after settings change). */
+  async tick(): Promise<void> {
+    if (this.ticking) return
+    this.ticking = true
+    try {
+      this.blockedBy = this.checkLocks()
+      if (this.blockedBy || this.paused()) return
+      // Each step on its own: one failing (say, Instagram) must not stop the others (say, Facebook
+      // autopilot) for as long as it keeps failing.
+      const errors: string[] = []
+      const step = async (name: string, fn: () => unknown) => {
+        try {
+          await fn()
+        } catch (err) {
+          errors.push(`${name}: ${(err as Error).message}`)
+          this.pub.logger.error(
+            { op: 'scheduler', step: name, error: (err as Error).message },
+            'scheduler step failed',
+          )
+        }
+      }
+      await step('housekeeping', () => this.housekeeping())
+      await step('reconcile', () => this.reconcile())
+      await step('instagram login', () => this.refreshInstagramToken())
+      await step('instagram', () => this.instagram())
+      await step('autopilot', () => this.autopilot())
+      await step('insights', () => this.insights())
+      this.lastError = errors.length ? errors.join('; ') : null
+    } catch (err) {
+      this.lastError = (err as Error).message
+      this.pub.logger.error({ op: 'scheduler', error: this.lastError }, 'scheduler pass failed')
+    } finally {
+      this.lastRunAt = this.pub.now().toISOString()
+      this.ticking = false
+      this.changed()
+    }
+  }
+
+  private schedule(ms: number): void {
+    if (this.stopped) return
+    if (this.timer) clearTimeout(this.timer)
+    this.nextRunAt = new Date(Date.now() + ms).toISOString()
+    this.timer = setTimeout(() => {
+      void this.tick().finally(() => this.schedule(this.pub.config().publishing.workerIntervalSeconds * 1000))
+    }, ms)
+  }
+
+  private changed(): void {
+    this.pub.emit({ type: 'scheduler', scheduler: this.state() })
+  }
+
+  /** One publisher per workspace, and never next to reel-cli's worker. */
+  private checkLocks(): string | null {
+    const reelCli = this.pub.settings.get('app.reelCliPath')
+    if (reelCli) {
+      const pid = reelCliWorkerPid(reelCli)
+      if (pid !== null) return `reel-cli's worker is running (pid ${pid})`
+    }
+    const lock = this.pub.paths.workerLock
+    if (!this.ownsLock && existsSync(lock)) {
+      const pid = Number(readFileSync(lock, 'utf8').trim())
+      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && alive(pid))
+        return `another Reel Studio is publishing from this workspace (pid ${pid})`
+    }
+    if (!this.ownsLock) {
+      writeFileSync(lock, String(process.pid))
+      this.ownsLock = true
+    }
+    return null
+  }
+
+  private reconcile(): void {
+    if (!this.pub.page() || this.pub.jobs.isActive('reconcile') || this.pub.jobs.isActive('publish')) return
+    const last = Date.parse(this.pub.settings.get('app.lastReconcileAt') ?? '') || 0
+    if (Date.now() - last < RECONCILE_EVERY_MS) return
+    if (!findPendingReconcile(this.pub.db, this.pub.now()).length) return
+    startReconcile(this.pub, 'scheduler')
+  }
+
+  private async instagram(): Promise<void> {
+    const { pub } = this
+    if (!storedInstagramAccount(pub.db) || !instagramReady(pub) || isInstagramPaused(pub.db)) return
+    if (pub.jobs.isActive('instagram-cycle')) return
+    const overdue = new Set(overdueInstagram(pub).map((p) => p.videoId))
+    const ids = listPosts(pub.db, 'instagram')
+      .filter((p) => !overdue.has(p.videoId))
+      .map((p) => p.videoId)
+    if (!ids.length) return
+    const preview = await runInstagramCycle(pub.instagramDeps(), { config: pub.config(), ids, dryRun: true })
+    if (preview.items.some((i) => i.action !== 'wait'))
+      startInstagramCycle(pub, { ids, startedBy: 'scheduler' })
+  }
+
+  /** Direct Instagram login: renew the 60-day token well before it runs out (checked every 6 h). */
+  private async refreshInstagramToken(): Promise<void> {
+    const last = Date.parse(this.pub.settings.get('app.lastInstagramRefreshCheck') ?? '') || 0
+    if (Date.now() - last < 6 * 3_600_000) return
+    this.pub.settings.set('app.lastInstagramRefreshCheck', new Date().toISOString())
+    if ((await refreshDirectTokenIfDue(this.pub)) === 'refreshed')
+      this.pub.audit('scheduler', 'instagram-token', 'Instagram login renewed for 60 days', {
+        platform: 'instagram',
+      })
+  }
+
+  /**
+   * Autopilot (off by default): planned Facebook posts are sent to Facebook by themselves, so Facebook
+   * schedules them natively and they go out at their time even with the app closed; "post now" ones are
+   * posted; held ones go up as the daily limits free up. Every hand-off goes through the same publish
+   * run (limits, gaps, validation) as Publish plan.
+   */
+  private async autopilot(): Promise<void> {
+    const { pub } = this
+    if (!pub.config().autopilot || isPublishingPaused(pub.db) || !pub.page()) return
+    // Checked every tick (a cheap dry run); after a hand-off starts, a pause so a failing upload
+    // isn't retried in a tight loop.
+    if (pub.jobs.isActive('publish') || Date.now() - this.lastAutopilot < AUTOPILOT_EVERY_MS) return
+    const nowMs = pub.now().getTime()
+    const due = pub.db
+      .select()
+      .from(videos)
+      .where(inArray(videos.state, ['READY', 'HELD']))
+      .all()
+      .filter(
+        (v) =>
+          (v.action === 'SCHEDULE' || v.action === 'POST_NOW') &&
+          (v.state === 'READY' || !v.nextAttemptAt || Date.parse(v.nextAttemptAt) <= nowMs),
+      )
+      .map((v) => v.id)
+    if (!due.length) return
+    const preview = await runPublish(pub.publisherDeps({ now: 0, scheduled: 0 }), {
+      config: pub.config(),
+      ids: due,
+      dryRun: true,
+    })
+    const ready = preview.items.filter((i) => i.decision.kind === 'now' || i.decision.kind === 'schedule')
+    if (!ready.length) return
+    this.lastAutopilot = Date.now()
+    startPublish(pub, { ids: ready.map((i) => i.video.id), startedBy: 'scheduler' })
+  }
+
+  private insights(): void {
+    const { pub } = this
+    if (
+      pub.settings.get('app.analyticsGranted') !== 'true' ||
+      !pub.page() ||
+      pub.jobs.isActive('insights-sync')
+    )
+      return
+    const last = Date.parse(pub.settings.get('app.lastInsightsSync') ?? '') || 0
+    if (Date.now() - last >= INSIGHTS_EVERY_MS) startInsights(pub, 'scheduler')
+  }
+
+  /** Once a day: prune old live events, and back up the database. */
+  private housekeeping(): void {
+    const { pub } = this
+    if (Date.now() - this.lastHousekeeping < 3_600_000) return
+    this.lastHousekeeping = Date.now()
+    pub.events.prune()
+    const last = Date.parse(pub.settings.get('app.lastBackupAt') ?? '') || 0
+    if (Date.now() - last >= DAY && !pub.jobs.isActive('backup')) startBackup(pub, 'scheduler')
+  }
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}

@@ -1,0 +1,887 @@
+// Publishing (Facebook and Instagram) — the contract between the window, main and the publisher
+// process (docs/PLAN.md revision 6). Plain data only: the renderer never sees a token.
+//
+//   window ── platform.publishing.call(method, params) ──► main (validates) ──► publisher process (validates)
+//   window ◄── platform.onPublishingEvent(event) ───────── main ◄──────────── publisher process
+import { z } from 'zod'
+
+// ---------------------------------------------------------------------------------------------- enums
+
+export const VIDEO_STATES = [
+  'NEW',
+  'READY',
+  'HELD',
+  'UPLOADING',
+  'FINISHING',
+  'PROCESSING',
+  'SCHEDULED',
+  'PUBLISHED',
+  'DRAFT',
+  'FAILED',
+  'SKIPPED',
+] as const
+export type VideoState = (typeof VIDEO_STATES)[number]
+
+export const POST_STATES = [
+  'NEW',
+  'READY',
+  'HELD',
+  'UPLOADING',
+  'UPLOADED',
+  'PUBLISHING',
+  'PUBLISHED',
+  'FAILED',
+  'SKIPPED',
+] as const
+export type PostState = (typeof POST_STATES)[number]
+
+export const ACTIONS = ['POST_NOW', 'SCHEDULE', 'SKIP'] as const
+export type PublishAction = (typeof ACTIONS)[number]
+
+export const PUBLISH_TARGETS = ['REEL', 'VIDEO'] as const
+export type PublishTarget = (typeof PUBLISH_TARGETS)[number]
+
+export const JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted'] as const
+export type JobStatus = (typeof JOB_STATUSES)[number]
+
+export type SocialPlatform = 'facebook' | 'instagram'
+
+/** States that mean "handed to Meta": the row can't be edited any more. */
+export const SUBMITTED_VIDEO_STATES: readonly VideoState[] = [
+  'UPLOADING',
+  'FINISHING',
+  'PROCESSING',
+  'SCHEDULED',
+  'PUBLISHED',
+  'DRAFT',
+]
+export const SUBMITTED_POST_STATES: readonly PostState[] = [
+  'UPLOADING',
+  'UPLOADED',
+  'PUBLISHING',
+  'PUBLISHED',
+]
+
+// ---------------------------------------------------------------------------------------------- data
+
+export interface VideoSource {
+  /** Project folder, relative to the workspace root. */
+  project: string
+  run: string
+  part: number
+  total: number
+  label: string | null
+}
+
+export interface InstagramPostView {
+  id: number
+  state: PostState
+  action: PublishAction | null
+  scheduledAt: string | null
+  permalink: string | null
+  publishedAt: string | null
+  lastError: string | null
+  version: number
+}
+
+export interface VideoSummary {
+  id: number
+  filename: string
+  filePath: string
+  fileExists: boolean
+  durationS: number | null
+  width: number | null
+  height: number | null
+  state: VideoState
+  target: PublishTarget
+  action: PublishAction | null
+  scheduledAt: string | null
+  caption: string | null
+  hashtags: string[]
+  title: string | null
+  isAiGenerated: boolean
+  specOk: boolean | null
+  lastError: string | null
+  fbPermalink: string | null
+  publishedAt: string | null
+  instagram: InstagramPostView | null
+  source: VideoSource | null
+  instagramReady: boolean
+  version: number
+  createdAt: string
+}
+
+export interface AttemptView {
+  at: string
+  step: string
+  outcome: string
+  platform: string
+  detail: string | null
+}
+
+export interface ActivityItem {
+  id: number
+  at: string
+  actor: 'you' | 'scheduler' | 'import' | 'export'
+  action: string
+  videoId: number | null
+  platform: string | null
+  message: string
+}
+
+export interface VideoDetail extends VideoSummary {
+  specIssues: Array<{ code: string; message: string; blocking: boolean }>
+  media: {
+    videoCodec: string | null
+    audioCodec: string | null
+    audioSampleRate: number | null
+    fps: number | null
+    bitrate: number | null
+    container: string | null
+    fileSize: number
+  }
+  attempts: AttemptView[]
+  activity: ActivityItem[]
+  metrics: MetricSnapshot[]
+}
+
+export interface MetricSnapshot {
+  platform: SocialPlatform
+  capturedAt: string
+  metrics: Record<string, number>
+}
+
+export interface VideoPage {
+  items: VideoSummary[]
+  nextCursor: number | null
+  total: number
+}
+
+export const VideoFilterSchema = z.object({
+  q: z.string().max(200).optional(),
+  states: z.array(z.enum(VIDEO_STATES)).max(20).optional(),
+  target: z.enum(PUBLISH_TARGETS).optional(),
+  instagram: z.enum(['any', 'planned', 'published', 'none', 'failed']).optional(),
+  project: z.string().max(500).optional(),
+  run: z.string().max(200).optional(),
+  hasCaption: z.boolean().optional(),
+  from: z.string().max(40).optional(),
+  to: z.string().max(40).optional(),
+})
+export type VideoFilter = z.infer<typeof VideoFilterSchema>
+
+export type AttentionKind =
+  | 'setup'
+  | 'paused'
+  | 'instagram-paused'
+  | 'overdue'
+  | 'facebook-pending'
+  | 'facebook-overdue'
+  | 'instagram-login'
+  | 'instagram-storage'
+  | 'held'
+  | 'failed'
+  | 'instagram-failed'
+  | 'token'
+  | 'scheduler'
+  | 'missing-files'
+  | 'newer-export'
+  | 'stuck'
+
+export interface AttentionItem {
+  kind: AttentionKind
+  severity: 'info' | 'warn' | 'error'
+  title: string
+  detail: string
+  count?: number
+  videoIds?: number[]
+}
+
+export interface Quota {
+  used: number
+  limit: number
+  /** When the next slot frees up, if the limit is reached. */
+  freesAt: string | null
+}
+
+export interface NextPost {
+  videoId: number
+  filename: string
+  at: string
+  platform: SocialPlatform
+}
+
+export interface SchedulerState {
+  running: boolean
+  paused: boolean
+  autopilot: boolean
+  lastRunAt: string | null
+  nextRunAt: string | null
+  lastError: string | null
+  /** Another program (reel-cli's worker) holds the worker lock. */
+  blockedBy: string | null
+}
+
+export interface Overview {
+  setUp: boolean
+  account: { pageName: string | null; pageId: string | null; instagram: string | null }
+  counts: Record<VideoState, number>
+  total: number
+  instagramCounts: Partial<Record<PostState, number>>
+  quotas: { uploads: Quota; reels: Quota; instagram: Quota }
+  paused: { facebook: string | null; instagram: string | null }
+  next: NextPost[]
+  attention: AttentionItem[]
+  scheduler: SchedulerState
+  pipeline: PipelineStage[]
+}
+
+export interface PipelineStage {
+  key: 'library' | 'scheduled' | 'uploading' | 'processing' | 'live'
+  facebook: number
+  instagram: number
+}
+
+export interface JobProgress {
+  done: number
+  total: number
+  current?: string
+  phase?: string
+}
+
+export interface JobView {
+  id: string
+  kind: JobKind
+  title: string
+  status: JobStatus
+  startedBy: 'you' | 'scheduler' | 'export' | 'import'
+  progress: JobProgress | null
+  result: unknown
+  error: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface JobEventView {
+  id: number
+  at: string
+  level: 'info' | 'warn' | 'error'
+  message: string
+  videoId: number | null
+}
+
+export interface JobDetail extends JobView {
+  events: JobEventView[]
+}
+
+export const JOB_KINDS = [
+  'scan',
+  'add-videos',
+  'recheck',
+  'validate',
+  'publish',
+  'reconcile',
+  'instagram-cycle',
+  'csv-import',
+  'register-export',
+  'reel-cli-import',
+  'insights-sync',
+  'backup',
+] as const
+export type JobKind = (typeof JOB_KINDS)[number]
+
+export interface CalendarEntry {
+  videoId: number
+  filename: string
+  platform: SocialPlatform
+  at: string
+  state: VideoState | PostState
+  target: PublishTarget
+  /** Still editable (not handed to Meta yet). */
+  movable: boolean
+}
+
+export interface InstagramQueueItem {
+  videoId: number
+  filename: string
+  state: PostState
+  action: PublishAction | null
+  dueAt: string | null
+  /** What the scheduler will do next and why it's waiting. */
+  next: 'prepare' | 'publish' | 'wait' | 'reconcile' | 'done' | 'failed' | 'skipped'
+  reason: string | null
+  /** When a waiting post's next step can happen (ISO); shown in the user's local time. */
+  until?: string | null
+}
+
+export interface InstagramStatus {
+  connected: boolean
+  username: string | null
+  igUserId: string | null
+  paused: string | null
+  counts: Partial<Record<PostState, number>>
+  quota: Quota
+  queue: InstagramQueueItem[]
+  overdue: InstagramQueueItem[]
+}
+
+export interface PublishPlanItem {
+  videoId: number
+  filename: string
+  target: PublishTarget
+  decision:
+    | { kind: 'now' }
+    | { kind: 'schedule'; at: string }
+    | { kind: 'draft' }
+    | { kind: 'hold'; reason: string; until: string | null }
+    | { kind: 'skip'; reason: string }
+    | { kind: 'invalid'; reasons: string[] }
+}
+
+export interface PublishPlan {
+  pageLabel: string
+  items: PublishPlanItem[]
+  pendingReconcile: number
+  /** Videos that would be sent (now, scheduled or draft). */
+  submits: number
+}
+
+export interface SchedulePlanRow {
+  videoId: number
+  filename: string
+  target: PublishTarget
+  at: string
+}
+
+export interface SchedulePlanView {
+  rows: SchedulePlanRow[]
+  unscheduled: Array<{ videoId: number; filename: string; reason: string }>
+}
+
+export interface CsvImportView {
+  rows: number
+  changed: number
+  instagramChanged: number
+  errors: Array<{ row: number; videoId: number | null; messages: string[] }>
+  applied: boolean
+}
+
+export interface SettingsView {
+  /** Current values of the editable settings (secrets excluded). */
+  values: Record<string, string>
+  defaults: Record<string, string>
+  secrets: { FACEBOOK_APP_SECRET: boolean }
+}
+
+/** Settings → Publishing: the settings the app shows, in order (the Meta app secret is separate). */
+export const PUBLISHING_SETTING_KEYS = [
+  'FACEBOOK_APP_ID',
+  'GRAPH_API_VERSION',
+  'FACEBOOK_OAUTH_PORT',
+  'TIMEZONE',
+  'REEL_SLOTS',
+  'VIDEO_SLOTS',
+  'QUOTA_PER_24H',
+  'DAILY_UPLOAD_LIMIT',
+  'MIN_UPLOAD_GAP_SECONDS',
+  'PUBLISH_CONCURRENCY',
+  'MAX_RETRIES',
+  'REEL_MAX_DURATION_S',
+  'INSTAGRAM_DAILY_LIMIT',
+  'INSTAGRAM_PREPARE_HOURS',
+  'CATCHUP_GRACE_MINUTES',
+  'WORKER_INTERVAL_SECONDS',
+  'AUTOPILOT',
+  'LOG_LEVEL',
+] as const
+export type PublishingSettingKey = (typeof PUBLISHING_SETTING_KEYS)[number]
+
+export type LoginState =
+  | { state: 'idle' }
+  | { state: 'waiting'; url: string }
+  | { state: 'choose-page'; pages: Array<{ id: string; name: string }> }
+  | { state: 'done'; pageName: string; note?: string }
+  | { state: 'failed'; error: string }
+
+export interface AccountsView {
+  facebook: {
+    appConfigured: boolean
+    connected: boolean
+    pageId: string | null
+    pageName: string | null
+    tokenStore: 'keychain' | 'file' | 'memory'
+    checkedAt: string | null
+  }
+  instagram: {
+    connected: boolean
+    username: string | null
+    igUserId: string | null
+    /** How it is connected: through the Facebook Page, or its own (direct) login. */
+    via: 'page' | 'direct' | null
+    /** Can post now (token valid; for direct, storage set up). */
+    ready: boolean
+    /** Direct login: when the token runs out (it is refreshed automatically before that). */
+    tokenExpiresAt: string | null
+  }
+  login: LoginState
+  instagramLogin: InstagramLoginState
+  analyticsGranted: boolean
+}
+
+export type InstagramLoginState =
+  | { state: 'idle' }
+  | { state: 'waiting'; url: string }
+  | { state: 'done'; username: string | null }
+  | { state: 'failed'; error: string }
+
+/** Instagram direct login and the S3-compatible storage its Reels go through (secrets never returned). */
+export interface InstagramDirectView {
+  appId: string
+  appSecretSet: boolean
+  /** Register this in the Instagram app's valid OAuth redirect URIs. */
+  redirectUri: string
+  tokenExpiresAt: string | null
+  storage: {
+    endpoint: string
+    region: string
+    bucket: string
+    prefix: string
+    publicBaseUrl: string
+    accessKeyId: string
+    virtualHosted: boolean
+    secretSet: boolean
+    ready: boolean
+  }
+}
+
+export interface VerifyView {
+  ok: boolean
+  type: string | null
+  expires: string | null
+  scopes: string[]
+  problems: string[]
+}
+
+export interface HealthCheckView {
+  name: string
+  status: 'ok' | 'warn' | 'fail'
+  detail: string
+}
+
+export interface AnalyticsView {
+  days: number
+  posted: { facebook: number; instagram: number }
+  byDay: Array<{ day: string; facebook: number; instagram: number }>
+  /** [weekday 0=Mon][hour 0-23] → posts (and engagement when insights exist). */
+  heatmap: number[][]
+  formats: Array<{ label: string; posts: number; avgViews: number | null }>
+  failures: Array<{ reason: string; count: number }>
+  uploadsPerDay: Array<{ day: string; uploads: number; limit: number }>
+  avgMinutesToLive: number | null
+  topPosts: Array<{ videoId: number; filename: string; platform: SocialPlatform; views: number }>
+  projects: Array<{ project: string; parts: number; facebook: number; instagram: number }>
+  insightsAvailable: boolean
+  lastInsightsSync: string | null
+}
+
+export interface ReelCliImportPreview {
+  path: string
+  ok: boolean
+  problem: string | null
+  videos: number
+  published: number
+  instagramPosts: number
+  pageName: string | null
+  hasToken: boolean
+  workerRunning: boolean
+  settings: string[]
+}
+
+export interface CaptionTemplate {
+  id: number
+  name: string
+  caption: string
+  hashtags: string[]
+}
+
+export interface HashtagSet {
+  id: number
+  name: string
+  hashtags: string[]
+}
+
+/** What "After export" in the export drawer asks the publisher to do with a run's parts. */
+export const AfterExportSchema = z.object({
+  enabled: z.boolean(),
+  captionTemplate: z.string().max(2200),
+  hashtags: z.array(z.string().max(100)).max(30),
+  facebook: z.boolean(),
+  instagram: z.boolean(),
+  schedule: z.enum(['next-slots', 'from-date', 'draft']),
+  fromDate: z.string().max(40).nullable(),
+})
+export type AfterExport = z.infer<typeof AfterExportSchema>
+
+export const DEFAULT_AFTER_EXPORT: AfterExport = {
+  enabled: false,
+  captionTemplate: 'Part {part}/{total} — {name}',
+  hashtags: [],
+  facebook: true,
+  instagram: true,
+  schedule: 'next-slots',
+  fromDate: null,
+}
+
+// ---------------------------------------------------------------------------------------------- calls
+
+const id = z.number().int().positive()
+const ids = z.array(id).max(5000)
+const iso = z.string().max(40)
+const path = z.string().min(1).max(4096)
+
+const VideoPatch = z.object({
+  caption: z.string().max(2200).nullable().optional(),
+  hashtags: z.array(z.string().max(100)).max(30).optional(),
+  title: z.string().max(255).nullable().optional(),
+  action: z.enum(ACTIONS).nullable().optional(),
+  scheduledAt: iso.nullable().optional(),
+  publishTarget: z.enum(PUBLISH_TARGETS).optional(),
+  isAiGenerated: z.boolean().optional(),
+  instagram: z
+    .object({ action: z.enum(ACTIONS).nullable().optional(), scheduledAt: iso.nullable().optional() })
+    .optional(),
+})
+export type VideoPatch = z.infer<typeof VideoPatch>
+
+const ScheduleOptions = z.object({
+  ids: ids.optional(),
+  days: z.number().int().min(1).max(365).optional(),
+  limit: z.number().int().min(1).max(1000).optional(),
+  order: z.enum(['filename', 'id', 'duration', 'random']).optional(),
+  reset: z.boolean().optional(),
+  from: iso.optional(),
+})
+
+/** Every call the window may make, with its parameters. */
+export const PUBLISHING_CALLS = {
+  overview: z.object({}),
+  health: z.object({}),
+  listVideos: z.object({
+    filter: VideoFilterSchema.optional(),
+    cursor: z.number().int().min(0).optional(),
+    limit: z.number().int().min(1).max(500).optional(),
+  }),
+  getVideo: z.object({ id }),
+  updateVideo: z.object({ id, version: z.number().int().min(1), patch: VideoPatch }),
+  bulkUpdate: z.object({ ids, patch: VideoPatch }),
+  addVideos: z.object({ paths: z.array(path).min(1).max(500), copy: z.boolean() }),
+  scanFolder: z.object({ dir: path }),
+  recheck: z.object({ ids: ids.optional() }),
+  validate: z.object({ ids: ids.optional() }),
+  schedulePreview: ScheduleOptions,
+  scheduleApply: ScheduleOptions,
+  scheduleClear: z.object({ ids }),
+  exportCsv: z.object({ all: z.boolean() }),
+  importCsv: z.object({
+    text: z.string().max(20_000_000),
+    dryRun: z.boolean(),
+    partial: z.boolean().optional(),
+    force: z.boolean().optional(),
+  }),
+  publishPreview: z.object({ ids: ids.optional(), draft: z.boolean().optional() }),
+  publish: z.object({
+    ids: ids.optional(),
+    draft: z.boolean().optional(),
+    concurrency: z.number().int().min(1).max(5).optional(),
+    idempotencyKey: z.string().min(8).max(100),
+  }),
+  reconcile: z.object({}),
+  retry: z.object({ ids: ids.optional(), drafts: z.boolean().optional() }),
+  resumePublishing: z.object({}),
+  calendar: z.object({ from: iso, to: iso }),
+  instagramStatus: z.object({}),
+  instagramPlan: z.object({
+    offsetMinutes: z.number().int().min(-1440).max(1440),
+    ids: ids.optional(),
+    apply: z.boolean(),
+  }),
+  instagramSchedule: z.object({
+    ids: ids.optional(),
+    from: iso.optional(),
+    /** Plan again posts that already have a time (not yet on Instagram). */
+    reset: z.boolean().optional(),
+    apply: z.boolean(),
+  }),
+  instagramRunCycle: z.object({ ids: ids.optional() }),
+  instagramRetry: z.object({ ids: ids.optional() }),
+  instagramResume: z.object({}),
+  catchUp: z.object({
+    action: z.enum(['reschedule', 'post-spaced', 'skip']),
+    ids,
+    apply: z.boolean(),
+    /** Which platform's missed posts (default Instagram). */
+    platform: z.enum(['facebook', 'instagram']).optional(),
+  }),
+  listJobs: z.object({ limit: z.number().int().min(1).max(500).optional() }),
+  getJob: z.object({ id: z.string().min(1).max(100) }),
+  cancelJob: z.object({ id: z.string().min(1).max(100) }),
+  activity: z.object({ before: z.number().int().optional(), videoId: id.optional() }),
+  settings: z.object({}),
+  updateSettings: z.object({
+    values: z.record(z.string().max(64), z.string().max(2000)),
+    appSecret: z.string().max(500).optional(),
+  }),
+  accounts: z.object({}),
+  connectFacebook: z.object({
+    withInstagram: z.boolean(),
+    withAnalytics: z.boolean(),
+    /** Pick a Page again even when Instagram or analytics are being added. */
+    switchPage: z.boolean().optional(),
+  }),
+  choosePage: z.object({ pageId: z.string().regex(/^\d+$/) }),
+  cancelLogin: z.object({}),
+  verifyFacebook: z.object({}),
+  disconnectFacebook: z.object({}),
+  connectInstagram: z.object({}),
+  instagramDirect: z.object({}),
+  saveInstagramDirect: z.object({
+    appId: z.string().max(40).optional(),
+    appSecret: z.string().max(200).optional(),
+    storage: z
+      .object({
+        endpoint: z.string().max(300).optional(),
+        region: z.string().max(60).optional(),
+        bucket: z.string().max(200).optional(),
+        prefix: z.string().max(200).optional(),
+        publicBaseUrl: z.string().max(300).optional(),
+        accessKeyId: z.string().max(200).optional(),
+        virtualHosted: z.boolean().optional(),
+        secretAccessKey: z.string().max(300).optional(),
+      })
+      .optional(),
+  }),
+  testStorage: z.object({}),
+  connectInstagramDirect: z.object({}),
+  cancelInstagramLogin: z.object({}),
+  connectInstagramToken: z.object({ token: z.string().min(1).max(2000) }),
+  disconnectInstagram: z.object({}),
+  scheduler: z.object({}),
+  setScheduler: z.object({ paused: z.boolean().optional(), autopilot: z.boolean().optional() }),
+  analytics: z.object({ days: z.number().int().min(1).max(365) }),
+  syncInsights: z.object({}),
+  captionTemplates: z.object({}),
+  saveCaptionTemplate: z.object({
+    id: id.optional(),
+    name: z.string().min(1).max(100),
+    caption: z.string().max(2200),
+    hashtags: z.array(z.string().max(100)).max(30),
+  }),
+  deleteCaptionTemplate: z.object({ id }),
+  hashtagSets: z.object({}),
+  saveHashtagSet: z.object({
+    id: id.optional(),
+    name: z.string().min(1).max(100),
+    hashtags: z.array(z.string().max(100)).max(30),
+  }),
+  deleteHashtagSet: z.object({ id }),
+  reelCliImportPreview: z.object({ path }),
+  importFromReelCli: z.object({ path, copyVideos: z.boolean() }),
+  projectPublishing: z.object({ project: z.string().max(500) }),
+  eventsSince: z.object({ afterId: z.number().int().min(0) }),
+  backupNow: z.object({}),
+} as const
+export type PublishingMethod = keyof typeof PUBLISHING_CALLS
+export type PublishingParams<M extends PublishingMethod> = z.infer<(typeof PUBLISHING_CALLS)[M]>
+
+export interface ProjectPublishing {
+  project: string
+  parts: number
+  queued: number
+  facebook: { scheduled: number; published: number }
+  instagram: { scheduled: number; published: number }
+  byPart: Array<{
+    run: string
+    part: number
+    videoId: number
+    facebook: VideoState
+    instagram: PostState | null
+  }>
+}
+
+/** What each call returns. */
+export interface PublishingResults {
+  overview: Overview
+  health: HealthCheckView[]
+  listVideos: VideoPage
+  getVideo: VideoDetail | null
+  updateVideo: VideoSummary
+  bulkUpdate: { updated: number; skipped: Array<{ id: number; reason: string }> }
+  addVideos: { jobId: string }
+  scanFolder: { jobId: string }
+  recheck: { jobId: string }
+  validate: { jobId: string }
+  schedulePreview: SchedulePlanView
+  scheduleApply: SchedulePlanView
+  scheduleClear: { cleared: number }
+  exportCsv: { csv: string; rows: number }
+  importCsv: CsvImportView
+  publishPreview: PublishPlan
+  publish: { jobId: string }
+  reconcile: { jobId: string }
+  retry: { reset: number }
+  resumePublishing: { resumed: boolean }
+  calendar: CalendarEntry[]
+  instagramStatus: InstagramStatus
+  instagramPlan: { planned: number; skipped: Array<{ videoId: number; reason: string }>; applied: boolean }
+  instagramSchedule: {
+    rows: Array<{ videoId: number; filename: string; at: string }>
+    skipped: Array<{ videoId: number; filename: string; reason: string }>
+    applied: boolean
+  }
+  instagramRunCycle: { jobId: string }
+  instagramRetry: { reset: number }
+  instagramResume: { resumed: boolean }
+  catchUp: { changes: Array<{ videoId: number; at: string | null }>; applied: boolean }
+  listJobs: JobView[]
+  getJob: JobDetail | null
+  cancelJob: { cancelled: boolean }
+  activity: ActivityItem[]
+  settings: SettingsView
+  updateSettings: { ok: boolean; problems: string[] }
+  accounts: AccountsView
+  connectFacebook: LoginState
+  choosePage: LoginState
+  cancelLogin: LoginState
+  verifyFacebook: VerifyView
+  disconnectFacebook: AccountsView
+  connectInstagram: AccountsView
+  instagramDirect: InstagramDirectView
+  saveInstagramDirect: { ok: boolean; problems: string[]; view: InstagramDirectView }
+  testStorage: { ok: boolean; url: string | null; error: string | null }
+  connectInstagramDirect: InstagramLoginState
+  cancelInstagramLogin: InstagramLoginState
+  connectInstagramToken: AccountsView
+  disconnectInstagram: AccountsView
+  scheduler: SchedulerState
+  setScheduler: SchedulerState
+  analytics: AnalyticsView
+  syncInsights: { jobId: string }
+  captionTemplates: CaptionTemplate[]
+  saveCaptionTemplate: CaptionTemplate
+  deleteCaptionTemplate: { deleted: boolean }
+  hashtagSets: HashtagSet[]
+  saveHashtagSet: HashtagSet
+  deleteHashtagSet: { deleted: boolean }
+  reelCliImportPreview: ReelCliImportPreview
+  importFromReelCli: { jobId: string }
+  projectPublishing: ProjectPublishing
+  eventsSince: PublishingEvent[]
+  backupNow: { jobId: string }
+}
+
+/** The window calls one method with its parameters; main validates and forwards. */
+export const PublishingCallSchema = z.object({
+  method: z.string().max(64),
+  params: z.unknown().optional(),
+})
+
+export function parseCall(raw: unknown): { method: PublishingMethod; params: unknown } {
+  const { method, params } = PublishingCallSchema.parse(raw)
+  if (!(method in PUBLISHING_CALLS)) throw new Error(`Unknown publishing call: ${method}`)
+  const m = method as PublishingMethod
+  return { method: m, params: PUBLISHING_CALLS[m].parse(params ?? {}) }
+}
+
+/** A call's outcome as it crosses process boundaries: errors stay readable, never stack traces. */
+export type CallResult<T> = { ok: true; value: T } | { ok: false; error: string; code?: string }
+
+// ---------------------------------------------------------------------------------------------- events
+
+export type PublishingEvent = { id: number; at: string } & (
+  | { type: 'job'; job: JobView }
+  | { type: 'job-event'; jobId: string; event: JobEventView }
+  | { type: 'videos'; ids: number[] }
+  | { type: 'overview' }
+  | { type: 'login'; login: LoginState }
+  | { type: 'instagram-login'; login: InstagramLoginState }
+  | { type: 'scheduler'; scheduler: SchedulerState }
+  | { type: 'settings' }
+  | { type: 'notify'; title: string; body: string; level: 'info' | 'warn' | 'error' }
+)
+export type PublishingEventBody = PublishingEvent extends infer E
+  ? E extends PublishingEvent
+    ? Omit<E, 'id' | 'at'>
+    : never
+  : never
+
+/** Settings main keeps (the window and the tray), not the publisher. */
+export interface PublishingAppSettings {
+  /** Keep publishing in the tray when the window closes. */
+  background: boolean
+  /** Start in the tray when you log in (~/.config/autostart). */
+  startAtLogin: boolean
+  /** REEL_MOCK_META=1: a stand-in for Facebook and Instagram; nothing leaves the machine. */
+  mockMeta: boolean
+}
+
+export const PublishingAppSettingsSchema = z.object({
+  background: z.boolean().optional(),
+  startAtLogin: z.boolean().optional(),
+})
+
+/** What the window can do for publishing (implemented by the preload; mocked in tests). */
+export interface PublishingPlatform {
+  call<M extends PublishingMethod>(method: M, params: PublishingParams<M>): Promise<PublishingResults[M]>
+  onEvent(cb: (e: PublishingEvent) => void): () => void
+  appSettings(): Promise<PublishingAppSettings>
+  setAppSettings(
+    patch: Partial<Pick<PublishingAppSettings, 'background' | 'startAtLogin'>>,
+  ): Promise<PublishingAppSettings>
+  /** File dialog for videos to add to the library (multiple). */
+  pickVideos(): Promise<string[]>
+  /** Folder dialog (scan a folder, or the reel-cli folder to import). */
+  pickFolder(title: string): Promise<string | null>
+  /** Sends a finished export run's done parts to publishing with these "After export" settings. */
+  registerRun(runDir: string, afterExport: AfterExport): Promise<{ registered: number }>
+  /** Save dialog, then writes the CSV. Null if cancelled. */
+  saveCsv(csv: string): Promise<string | null>
+  /** Open dialog, then reads the CSV. Null if cancelled. */
+  openCsv(): Promise<string | null>
+  /** Opens a Facebook or Instagram link in the browser. */
+  openExternal(url: string): Promise<void>
+}
+
+// ---------------------------------------------------------------------------------------------- main ↔ publisher
+
+/** Requests that only main may send (not reachable from the window). */
+export interface MainRequests {
+  /** A part of an export run finished: register it, and apply "After export". */
+  registerExportPart: {
+    projectDir: string
+    projectRel: string
+    runDir: string
+    runId: string
+    projectName: string
+    part: { index: number; total: number; label: string; fileName: string; durationSec: number }
+    afterExport: AfterExport | null
+  }
+  /** The workspace moved: reopen the publishing data at its new place. */
+  setWorkspace: { root: string }
+  /** The app is quitting: stop at a safe point. */
+  shutdown: Record<string, never>
+}
+
+/** Messages the publisher sends main besides events and call results. */
+export type PublisherToMain =
+  | { kind: 'result'; requestId: number; result: CallResult<unknown> }
+  | { kind: 'event'; event: PublishingEvent }
+  | { kind: 'open-url'; url: string }
+  /** A history.json entry; `project` is the project folder relative to the workspace root. */
+  | { kind: 'history'; project: string; type: string; message: string; run?: string }
+  | { kind: 'ready' }
+  | { kind: 'log'; level: 'info' | 'warn' | 'error'; message: string }
+
+export type MainToPublisher =
+  | { kind: 'call'; requestId: number; method: string; params: unknown }
+  | { kind: 'main'; requestId: number; method: keyof MainRequests; params: unknown }

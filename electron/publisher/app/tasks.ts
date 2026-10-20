@@ -1,0 +1,487 @@
+import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
+import { eq } from 'drizzle-orm'
+import { videos, type Video } from '../core/db/schema.js'
+import { findPostById } from '../core/db/platform-post-repository.js'
+import { runInstagramCycle, type CycleItem } from '../core/instagram/cycle.js'
+import { findVideoByHash, insertVideo } from '../core/db/video-repository.js'
+import { checkSpecFor, chooseTarget } from '../core/media/publish-target.js'
+import { recheckVideos } from '../core/media/recheck-service.js'
+import { hasSpecErrors } from '../core/media/reel-spec.js'
+import { mtimeOf, sha256File } from '../core/scanner/file-identity.js'
+import { findPendingReconcile, runPublish } from '../core/publisher/publish-service.js'
+import { reconcileOne, type PublishOutcome } from '../core/publisher/publisher.js'
+import { scanDirectory } from '../core/scanner/scan-service.js'
+import { validateVideos } from '../core/validation/validate-service.js'
+import type { Actor, Publisher } from './context.js'
+import { syncInsights } from './insights.js'
+import type { JobContext, StartedBy } from './jobs.js'
+
+const KEEP_BACKUPS = 7
+
+/** Sleeps, but wakes up when the job is cancelled. */
+function abortableSleep(signal: AbortSignal) {
+  return (ms: number) =>
+    new Promise<void>((resolve) => {
+      if (signal.aborted) return resolve()
+      const onAbort = () => {
+        clearTimeout(t)
+        resolve()
+      }
+      const t = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort)
+        resolve()
+      }, ms)
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+}
+
+const actorOf = (s: StartedBy): Actor =>
+  s === 'scheduler' ? 'scheduler' : s === 'import' ? 'import' : s === 'export' ? 'export' : 'you'
+
+// ---------------------------------------------------------------------------------------------- outcomes
+
+/** What a Facebook result means for the window, the activity log, the project history and notifications. */
+export function noteFacebookOutcome(
+  pub: Publisher,
+  video: Video,
+  outcome: PublishOutcome,
+  by: StartedBy,
+): void {
+  const v = pub.db.select().from(videos).where(eq(videos.id, video.id)).get() ?? video
+  const name = `#${v.id} ${v.filename}`
+  const actor = actorOf(by)
+  switch (outcome.result) {
+    case 'published':
+      pub.audit(actor, 'published', `${name} is live on Facebook`, { videoId: v.id, platform: 'facebook' })
+      pub.history(
+        v,
+        'published-facebook',
+        `${partName(v)} is live on Facebook${v.fbPermalink ? ` (${v.fbPermalink})` : ''}`,
+      )
+      break
+    case 'scheduled':
+      pub.audit(actor, 'scheduled', `${name} is scheduled on Facebook for ${pub.when(v.scheduledAt)}`, {
+        videoId: v.id,
+        platform: 'facebook',
+      })
+      pub.history(
+        v,
+        'publish-scheduled',
+        `${partName(v)} scheduled on Facebook for ${pub.when(v.scheduledAt)}`,
+      )
+      break
+    case 'draft':
+      pub.audit(actor, 'draft', `${name} uploaded as a private draft`, {
+        videoId: v.id,
+        platform: 'facebook',
+      })
+      break
+    case 'failed':
+      pub.audit(actor, 'failed', `${name} failed on Facebook: ${outcome.message ?? ''}`, {
+        videoId: v.id,
+        platform: 'facebook',
+      })
+      pub.history(v, 'publish-failed', `${partName(v)} failed on Facebook: ${outcome.message ?? ''}`)
+      pub.notify('Facebook upload failed', `${v.filename}: ${outcome.message ?? ''}`, 'error')
+      break
+    case 'held':
+      pub.audit(actor, 'held', `${name} held: ${outcome.message ?? ''}`, {
+        videoId: v.id,
+        platform: 'facebook',
+      })
+      break
+    case 'processing':
+    case 'uploading':
+    case 'unknown':
+      pub.audit(actor, outcome.result, `${name}: ${outcome.message ?? outcome.result}`, {
+        videoId: v.id,
+        platform: 'facebook',
+      })
+      break
+    default:
+      break
+  }
+  if (outcome.stop === 'pause')
+    pub.notify('Facebook publishing paused', outcome.message ?? 'Facebook blocked an upload (368).', 'error')
+  if (outcome.stop === 'fatal')
+    pub.notify('Facebook connection problem', outcome.message ?? 'The token was rejected.', 'error')
+  pub.videosChanged([v.id])
+}
+
+export function noteInstagramOutcome(pub: Publisher, it: CycleItem, by: StartedBy): void {
+  const o = it.outcome
+  if (!o) return
+  const post = findPostById(pub.db, it.post.id)
+  const v = it.video
+  const name = `#${it.post.videoId} ${v?.filename ?? ''}`
+  const actor = actorOf(by)
+  if (o.result === 'published') {
+    pub.audit(actor, 'published', `${name} is live on Instagram`, {
+      videoId: it.post.videoId,
+      platform: 'instagram',
+    })
+    if (v)
+      pub.history(
+        v,
+        'published-instagram',
+        `${partName(v)} is live on Instagram${post?.permalink ? ` (${post.permalink})` : ''}`,
+      )
+  } else if (o.result === 'failed') {
+    pub.audit(actor, 'failed', `${name} failed on Instagram: ${o.message ?? ''}`, {
+      videoId: it.post.videoId,
+      platform: 'instagram',
+    })
+    if (v) pub.history(v, 'publish-failed', `${partName(v)} failed on Instagram: ${o.message ?? ''}`)
+    pub.notify('Instagram post failed', `${v?.filename ?? name}: ${o.message ?? ''}`, 'error')
+  } else if (o.result !== 'skipped') {
+    pub.audit(actor, o.result, `${name} (${it.action}): ${o.message ?? o.result}`, {
+      videoId: it.post.videoId,
+      platform: 'instagram',
+    })
+  }
+  if (o.stop === 'pause')
+    pub.notify('Instagram publishing paused', o.message ?? 'Instagram blocked a post.', 'error')
+  pub.videosChanged([it.post.videoId])
+}
+
+function partName(v: Video): string {
+  return v.sourcePart && v.sourceTotal ? `Part ${v.sourcePart}/${v.sourceTotal}` : v.filename
+}
+
+// ---------------------------------------------------------------------------------------------- jobs
+
+export function startPublish(
+  pub: Publisher,
+  o: { ids?: number[]; draft?: boolean; concurrency?: number; startedBy: StartedBy; idempotencyKey?: string },
+): string {
+  return pub.jobs.start(
+    {
+      kind: 'publish',
+      title: o.draft ? 'Upload drafts to Facebook' : 'Publish to Facebook',
+      startedBy: o.startedBy,
+      params: { ids: o.ids, draft: o.draft },
+      idempotencyKey: o.idempotencyKey,
+    },
+    async (ctx) => {
+      const config = pub.config()
+      const deps = {
+        ...pub.publisherDeps({ now: pub.opts.timing?.postNowWaitS ?? 120, scheduled: 0 }),
+        sleep: abortableSleep(ctx.signal),
+      }
+      const runOpts = {
+        config,
+        ids: o.ids,
+        draft: o.draft,
+        concurrency: o.concurrency ?? config.publishing.concurrency,
+        signal: ctx.signal,
+      }
+      const preview = await runPublish(deps, { ...runOpts, dryRun: true })
+      const total = preview.items.filter((i) => ['now', 'schedule', 'draft'].includes(i.decision.kind)).length
+      let done = 0
+      ctx.progress({
+        done,
+        total,
+        phase: preview.pendingReconcile.length ? 'Checking with Facebook' : 'Uploading',
+      })
+      const report = await runPublish(deps, runOpts, (e) => {
+        if (e.type === 'reconciled') {
+          ctx.log('info', `Checked #${e.video.id} ${e.video.filename}: ${e.outcome.result}`, e.video.id)
+          noteFacebookOutcome(pub, e.video, e.outcome, o.startedBy)
+        }
+        if (e.type === 'waiting')
+          ctx.log('info', `Waiting ${e.seconds}s before the next upload (gap between uploads)`)
+        if (e.type === 'start') {
+          ctx.progress({ done, total, current: e.video.filename, phase: 'Uploading' })
+          ctx.log('info', `Uploading #${e.video.id} ${e.video.filename}`, e.video.id)
+          pub.videosChanged([e.video.id])
+        }
+        if (e.type === 'done') {
+          done += 1
+          ctx.progress({ done, total, current: e.video.filename, phase: 'Uploading' })
+          const level = e.outcome.result === 'failed' || e.outcome.result === 'unknown' ? 'error' : 'info'
+          ctx.log(
+            level,
+            `#${e.video.id} ${e.video.filename}: ${e.outcome.result}${e.outcome.message ? ` (${e.outcome.message})` : ''}`,
+            e.video.id,
+          )
+          noteFacebookOutcome(pub, e.video, e.outcome, o.startedBy)
+        }
+      })
+      // Held videos (limits, window) changed state too.
+      pub.videosChanged(report.items.map((i) => i.video.id))
+      const outcomes = [...report.reconciled, ...report.items.flatMap((i) => (i.outcome ? [i.outcome] : []))]
+      const count = (r: PublishOutcome['result']) => outcomes.filter((x) => x.result === r).length
+      const summary = {
+        published: count('published'),
+        scheduled: count('scheduled'),
+        drafts: count('draft'),
+        processing: count('processing'),
+        failed: count('failed'),
+        unknown: count('unknown'),
+        held: report.items.filter((i) => i.decision.kind === 'hold').length,
+        stopped: report.stopped ?? null,
+        rateLimited: report.rateLimited,
+      }
+      if (report.stopped) throw new Error(report.stopped.message || `Stopped (${report.stopped.reason})`)
+      if (o.startedBy !== 'scheduler' && total)
+        pub.notify(
+          'Publishing finished',
+          `${summary.published} published, ${summary.scheduled} scheduled${summary.failed ? `, ${summary.failed} failed` : ''}`,
+          summary.failed ? 'warn' : 'info',
+        )
+      return summary
+    },
+  )
+}
+
+export function startReconcile(pub: Publisher, startedBy: StartedBy, ids?: number[]): string {
+  return pub.jobs.start(
+    { kind: 'reconcile', title: 'Check with Facebook', startedBy, params: { ids } },
+    async (ctx) => {
+      const deps = pub.publisherDeps({ now: 0, scheduled: 0 })
+      const pending = findPendingReconcile(pub.db, pub.now(), { ids })
+      let done = 0
+      const results: Record<string, number> = {}
+      for (const v of pending) {
+        if (ctx.signal.aborted) break
+        ctx.progress({ done, total: pending.length, current: v.filename })
+        const outcome = await reconcileOne(deps, v.id)
+        results[outcome.result] = (results[outcome.result] ?? 0) + 1
+        ctx.log(
+          'info',
+          `#${v.id} ${v.filename} (${v.state}): ${outcome.result}${outcome.message ? ` (${outcome.message})` : ''}`,
+          v.id,
+        )
+        noteFacebookOutcome(pub, v, outcome, startedBy)
+        done += 1
+        if (outcome.stop === 'fatal' || outcome.stop === 'pause')
+          throw new Error(outcome.message ?? outcome.stop)
+      }
+      ctx.progress({ done, total: pending.length })
+      pub.settings.set('app.lastReconcileAt', pub.now().toISOString())
+      return { checked: done, results }
+    },
+  )
+}
+
+export function startInstagramCycle(pub: Publisher, o: { ids?: number[]; startedBy: StartedBy }): string {
+  return pub.jobs.start(
+    {
+      kind: 'instagram-cycle',
+      title: 'Instagram: prepare and post',
+      startedBy: o.startedBy,
+      params: { ids: o.ids },
+    },
+    async (ctx) => {
+      const deps = { ...pub.instagramDeps(), sleep: abortableSleep(ctx.signal) }
+      const config = pub.config()
+      const preview = await runInstagramCycle(deps, { config, ids: o.ids, dryRun: true })
+      const total = preview.items.filter((i) => i.action !== 'wait').length
+      let done = 0
+      ctx.progress({ done, total })
+      const report = await runInstagramCycle(deps, { config, ids: o.ids, signal: ctx.signal }, (it) => {
+        done += 1
+        ctx.progress({ done, total, current: it.video?.filename, phase: it.action })
+        const o2 = it.outcome
+        ctx.log(
+          o2?.result === 'failed' || o2?.result === 'unknown' ? 'error' : 'info',
+          `${it.action} #${it.post.videoId} ${it.video?.filename ?? ''}: ${o2?.result ?? ''}${o2?.message ? ` (${o2.message})` : ''}`,
+          it.post.videoId,
+        )
+        noteInstagramOutcome(pub, it, o.startedBy)
+      })
+      if (report.paused && total) ctx.log('warn', `Instagram is paused: ${report.paused}`)
+      if (report.stopped) throw new Error(report.stopped.message || report.stopped.reason)
+      const by = (r: string) => report.items.filter((i) => i.outcome?.result === r).length
+      return {
+        published: by('published'),
+        prepared: by('prepared'),
+        failed: by('failed'),
+        waiting: report.items.length - done,
+      }
+    },
+  )
+}
+
+export function startScan(pub: Publisher, dir: string, startedBy: StartedBy = 'you'): string {
+  return pub.jobs.start(
+    { kind: 'scan', title: `Scan ${basename(dir)}`, startedBy, params: { dir } },
+    async (ctx) => {
+      const summary = await scanDirectory({
+        db: pub.db,
+        dir,
+        probe: pub.probe,
+        hash: pub.opts.hash,
+        rules: { reelMaxDurationS: pub.config().publishing.reelMaxDurationS },
+        logger: pub.logger,
+        onProgress: (i, total, file) => {
+          if (ctx.signal.aborted) throw new Error('Cancelled')
+          ctx.progress({ done: i - 1, total, current: basename(file) })
+        },
+      })
+      for (const e of summary.errors) ctx.log('warn', `${basename(e.path)}: ${e.message}`)
+      const ids = summary.newVideos.flatMap((v) => (v.id ? [v.id] : []))
+      if (ids.length) pub.audit('you', 'added', `Added ${ids.length} video(s) from ${dir}`)
+      pub.videosChanged(ids)
+      return {
+        found: summary.found,
+        added: ids.length,
+        duplicates: summary.duplicates.length,
+        moved: summary.moved.length,
+        missing: summary.missing.length,
+        errors: summary.errors.length,
+      }
+    },
+  )
+}
+
+/** Adds chosen files: referenced where they are, or copied into <workspace>/library/ first. */
+export function startAddVideos(pub: Publisher, paths: string[], copy: boolean): string {
+  return pub.jobs.start(
+    {
+      kind: 'add-videos',
+      title: `Add ${paths.length} video(s)`,
+      startedBy: 'you',
+      params: { count: paths.length, copy },
+    },
+    async (ctx) => {
+      const library = join(pub.opts.workspaceRoot, 'library')
+      if (copy) await mkdir(library, { recursive: true })
+      const added: number[] = []
+      let done = 0
+      for (const src of paths) {
+        if (ctx.signal.aborted) break
+        ctx.progress({ done, total: paths.length, current: basename(src) })
+        try {
+          let target = src
+          if (copy) {
+            target = await uniquePath(library, basename(src))
+            await copyFile(src, target)
+          }
+          const summary = await scanFile(pub, target)
+          added.push(...summary)
+        } catch (err) {
+          ctx.log('warn', `${basename(src)}: ${(err as Error).message}`)
+        }
+        done += 1
+      }
+      ctx.progress({ done, total: paths.length })
+      if (added.length)
+        pub.audit(
+          'you',
+          'added',
+          `Added ${added.length} video(s)${copy ? ' (copied into the workspace)' : ''}`,
+        )
+      pub.videosChanged(added)
+      return { added: added.length, skipped: paths.length - added.length }
+    },
+  )
+}
+
+/** Registers one file the way the scanner does (hash, probe, spec), without scanning its folder. */
+async function scanFile(pub: Publisher, file: string): Promise<number[]> {
+  const st = await stat(file)
+  const fileHash = await (pub.opts.hash ?? sha256File)(file)
+  if (findVideoByHash(pub.db, fileHash)) throw new Error('already in the library')
+  const rules = { reelMaxDurationS: pub.config().publishing.reelMaxDurationS }
+  const info = await pub.probe(file)
+  const target = chooseTarget(info.durationS, rules)
+  const issues = checkSpecFor(target, info, st.size, rules)
+  const row = insertVideo(pub.db, {
+    fileHash,
+    filePath: file,
+    filename: basename(file),
+    fileSize: st.size,
+    fileMtime: mtimeOf(st),
+    durationS: info.durationS,
+    width: info.video?.width ?? null,
+    height: info.video?.height ?? null,
+    fps: info.video?.avgFps ?? info.video?.fps ?? null,
+    videoCodec: info.video?.codec ?? null,
+    audioCodec: info.audio?.codec ?? null,
+    audioSampleRate: info.audio?.sampleRate ?? null,
+    audioChannels: info.audio?.channels ?? null,
+    container: info.container,
+    bitrate: info.bitrate,
+    mediaInfo: info,
+    publishTarget: target,
+    specOk: !hasSpecErrors(issues),
+    specIssues: issues,
+  })
+  return [row.id]
+}
+
+async function uniquePath(dir: string, name: string): Promise<string> {
+  const ext = extname(name)
+  const stem = name.slice(0, name.length - ext.length)
+  for (let i = 1; ; i++) {
+    const candidate = join(dir, i === 1 ? name : `${stem} (${i})${ext}`)
+    try {
+      await stat(candidate)
+    } catch {
+      return candidate
+    }
+  }
+}
+
+export function startRecheck(pub: Publisher, ids?: number[]): string {
+  return pub.jobs.start(
+    { kind: 'recheck', title: 'Recheck specs', startedBy: 'you', params: { ids } },
+    () => {
+      const summary = recheckVideos(pub.db, { reelMaxDurationS: pub.config().publishing.reelMaxDurationS })
+      pub.videosChanged(ids ?? [])
+      return Promise.resolve(summary)
+    },
+  )
+}
+
+export function startValidate(pub: Publisher, ids?: number[]): string {
+  return pub.jobs.start(
+    { kind: 'validate', title: 'Validate videos', startedBy: 'you', params: { ids } },
+    async (ctx) => {
+      const report = await validateVideos(pub.db, {
+        config: pub.config(),
+        now: pub.now(),
+        ids,
+        facebookConnected: Boolean(pub.page()),
+      })
+      for (const v of report.videos)
+        for (const e of v.errors) ctx.log('error', `#${v.id} ${v.filename}: ${e}`, v.id)
+      return {
+        checked: report.videos.length,
+        valid: report.valid,
+        invalid: report.invalid,
+        problems: report.global.errors,
+      }
+    },
+  )
+}
+
+export function startInsights(pub: Publisher, startedBy: StartedBy): string {
+  return pub.jobs.start({ kind: 'insights-sync', title: 'Sync insights', startedBy }, (ctx) =>
+    syncInsights(pub, ctx),
+  )
+}
+
+/** A copy of the database with SQLite's backup API; the last seven are kept. */
+export function startBackup(pub: Publisher, startedBy: StartedBy, label = 'nightly'): string {
+  return pub.jobs.start({ kind: 'backup', title: 'Back up publishing data', startedBy }, async () => {
+    const file = await backupNow(pub, label)
+    return { file }
+  })
+}
+
+export async function backupNow(pub: Publisher, label: string): Promise<string> {
+  await mkdir(pub.paths.backups, { recursive: true })
+  const stamp = pub.now().toISOString().replace(/[:.]/g, '-')
+  const file = join(pub.paths.backups, `publishing-${stamp}-${label}.db`)
+  await pub.handle.sqlite.backup(file)
+  pub.settings.set('app.lastBackupAt', pub.now().toISOString())
+  const old = (await readdir(pub.paths.backups)).filter((f) => f.endsWith('.db')).sort()
+  for (const f of old.slice(0, Math.max(0, old.length - KEEP_BACKUPS)))
+    await rm(join(pub.paths.backups, f), { force: true })
+  return file
+}
+
+export type { JobContext }
