@@ -13,9 +13,17 @@ Rendering uses the ffmpeg on your computer, and nothing is uploaded.
 ## Install (Ubuntu)
 
 ```bash
-npm install && npm run dist                        # builds dist/reel-studio_0.1.0_amd64.deb and an AppImage
-sudo apt install ./dist/reel-studio_0.1.0_amd64.deb   # pulls in ffmpeg; sets up the sandbox (AppArmor on 24.04+)
+npm install && npm run dist                        # builds dist/reel-studio_<version>_amd64.deb and an AppImage
+sudo apt install ./dist/reel-studio_0.4.0_amd64.deb   # pulls in ffmpeg; sets up the sandbox (AppArmor on 24.04+)
 ```
+
+**Releases.** `dist/` is rewritten by every build, so released installers are kept outside it:
+
+1. Bump `version` in `package.json`.
+2. Run `npm run release`. It builds, then copies the `.deb` and AppImage to
+   `~/Releases/reel-studio/<version>/` with a `SHA256SUMS` file, and never overwrites an archived version.
+3. Tag the release commit: `git tag -a v<version> -m "Reel Studio <version>"`. Tags `v0.2.0`–`v0.4.0`
+   mark the earlier releases.
 
 Then start **Reel Studio** from the app grid. Double-clicking a `.reelproj` file opens it.
 

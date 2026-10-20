@@ -17,6 +17,7 @@
     "format": "prettier --write .",
     "fixtures": "bash scripts/make-fixtures.sh",
     "dist": "node scripts/electron-vite.mjs build && electron-builder --linux AppImage deb",
+    "release": "npm run dist && node scripts/archive-release.mjs",
     "dist:dir": "node scripts/electron-vite.mjs build && electron-builder --linux dir",
     "test:packaged": "npm run dist:dir && vitest run --project packaged"
   },

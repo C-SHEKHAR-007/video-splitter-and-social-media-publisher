@@ -14,6 +14,7 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–5 at the top). Read the r
 - `npm run lint`: ESLint
 - `npm run build`: production build into `out/`
 - `npm run dist`: `.deb` + AppImage into `dist/` · `npm run test:packaged`: smoke-test the packaged `app.asar`
+- `npm run release`: dist, then archive the installers to `~/Releases/reel-studio/<version>/` (refuses to overwrite). Tag each release `v<version>` on its release commit.
 
 ## Layout
 - `electron/`: main process (Node) and preload. `electron/engine/` is framework-free Node (probe, ffmpeg args, runner, queue).
