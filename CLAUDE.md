@@ -2,7 +2,7 @@
 
 Local-only Electron app whose core job is **splitting a video into parts**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
-The full spec is `docs/PLAN.md` (v2 plus revisions 3–4 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
+The full spec is `docs/PLAN.md` (v2 plus revisions 3–5 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
 
 ## Commands
 - `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
@@ -23,7 +23,9 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–4 at the top). Read the r
 - TypeScript: root `tsconfig.json` holds the shared options; `src/`, `electron/` and `tests/` each have their own `tsconfig.json`.
 - `docs/`: `PLAN.md` and the original brief `base.md`.
 - The E2E test hook (`window.__reel`, `src/dev/testHooks.ts`) exists only when main passes `--reel-dev` (unpackaged builds; `appInfo.dev`).
-- File access: the renderer reads/writes only dialog-picked files and `~/.reel-studio/{templates,autosave}` (`electron/fileAccess.ts`); reading a project authorises its source video.
+- Workspace (`electron/engine/workspace.ts`, `shared/workspace.ts`): every project is a folder under `<workspace>/projects/` (default `~/Videos/Reel Studio`, `REEL_WORKSPACE` in tests) with `project.reelproj` (saved continuously), `source/` (a copy of the video; never touch the original), `exports/<date time>/` (one run per export with `.reel/run.json`) and `history.json`.
+- Exports never overwrite: each batch makes a new run folder. Retry/resume re-runs from the run manifest (exact frames, names, design PNGs), never by re-planning from the current project. Failed parts auto-retry (`MAX_ATTEMPTS`).
+- File access: the renderer reads/writes only dialog-picked files, `~/.reel-studio/{templates,autosave}` and `project.reelproj` files in the workspace (`electron/fileAccess.ts`); folders it opens or exports to must be in the workspace. Reading a project authorises only a video path.
 - Fonts: only bundled families (`src/render/fontCatalog.ts`); emoji is `Reel Emoji` (see `src/assets/fonts/README.md`). Never rely on system fonts.
 
 ## Rules
@@ -52,3 +54,4 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–4 at the top). Read the r
 - [x] Phase 6: Export manager
 - [x] Phase 7: Projects and templates
 - [x] Phase 8: Packaging
+- [x] Revision 5 (0.4.0): workspace, copied sources, export runs, history, auto-retry, resume

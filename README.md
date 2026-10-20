@@ -24,8 +24,9 @@ The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set
 
 ## Workflow
 
-1. **Import video** (or drop it on the window): the source is streamed from disk, never copied.
-   Phone videos in HEVC, other formats the preview can't play, and HDR get a light **preview copy**
+1. **Import video** (or drop it on the window): the video is **copied into its own project folder** in
+   the workspace (`~/Videos/Reel Studio` by default), and your original file is never changed. The
+   welcome screen lists your projects. Phone videos in HEVC, other formats the preview can't play, and HDR get a light **preview copy**
    automatically (once, cached). Exports always use the original, and HDR is converted to standard colour. The canvas starts at the video's own
    size, so you can go straight to splitting.
 2. **Canvas and video (optional)**:
@@ -47,13 +48,22 @@ The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set
    with the preview.
 6. **Export** (Ctrl+E):
    - Choose the parts, size (100 / 75 / 66.7 / 50 % of the canvas), frame rate, quality, and encoder. NVENC is offered if your GPU passes a test encode.
-   - Set the file names and folder. Pre-flight warns about text that doesn't fit, layers in the safe area, and disk space.
+   - Set the file names. Every export goes to a new dated folder inside the project
+     (`exports/2026-10-20 14-05-09/`), so earlier exports are never overwritten. Pre-flight warns about
+     text that doesn't fit, layers in the safe area, and disk space.
    - **Fast split:** when nothing changes the picture (Original canvas, no layers), parts are copied
      without re-encoding. That takes seconds instead of minutes, at original quality, with cuts snapped
      to keyframes. The drawer says why when it isn't possible (e.g. open-GOP HEVC).
-   - Export runs in the background, one part at a time, with progress, cancel and **retry failed
-     parts**. The computer won't sleep during it, and a notification appears when it's done.
-7. **Save** (Ctrl+S): work is also autosaved, and restored if the app closes unexpectedly.
+   - Export runs in the background, one part at a time, with progress and cancel. The computer won't
+     sleep during it, and a notification appears when it's done.
+   - **Retry:**
+     - A part that fails is retried automatically (up to 3 attempts).
+     - **Retry** re-runs unfinished parts exactly as they were first exported: same frames, names and
+       design, even if you've edited since.
+     - An export cut short by quitting or a crash is found on the next launch, and **History** resumes it.
+7. **Save:** projects are saved into their folder automatically. **History** lists every export (open
+   its folder, retry or resume it) and everything that happened to the project. Shift-click Save to
+   save a copy of the project file elsewhere.
 
 ### Shortcuts
 
@@ -132,7 +142,8 @@ test suites.
 
 | Path                                                       | What                                      |
 | ---------------------------------------------------------- | ----------------------------------------- |
-| `~/.reel-studio/autosave/`                                 | Unsaved work, restored on the next launch |
+| `~/Videos/Reel Studio/projects/<name>/`                    | A project: `project.reelproj`, `source/` (copied video), `exports/<date time>/` (parts + `.reel/run.json`), `history.json` |
+| `~/.reel-studio/autosave/`                                 | Work without a project folder yet, restored on the next launch |
 | `~/.reel-studio/templates/`                                | Your templates                            |
 | `~/.reel-studio/thumbs/`                                   | Cached thumbnails (safe to delete)        |
 | `~/.reel-studio/config.json`, `window.json`, `recent.json` | Settings                                  |

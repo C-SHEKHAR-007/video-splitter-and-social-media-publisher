@@ -114,6 +114,53 @@ split video… do not restrict a same frame or size"*. So:
 - **Fix:** selection handles are drawn in an unclipped layer. They used to be half-hidden (and hard to
   grab) whenever the video filled the canvas.
 
+### Revision 5: the workspace, retry and resume (0.4.0)
+- **Workspace:** the app owns one folder (default `~/Videos/Reel Studio`, i.e. the XDG Videos folder;
+  changeable on the welcome screen; `REEL_WORKSPACE` overrides it for tests). Each project is a folder:
+  - `project.reelproj`: saved continuously (2 s after the last change). Save confirms; Shift-click saves a
+    copy elsewhere.
+  - `source/`: a **copy** of the imported video. The original is never touched. The copy is a reflink
+    where the file system supports one, else a streamed copy with progress and cancel. It is refused up
+    front when the disk is too full, and written as `.copying`, then renamed.
+  - `exports/<YYYY-MM-DD HH-MM-SS>/`: one folder per export, so nothing is ever overwritten. Its
+    `.reel/run.json` manifest records the exact frames, file names, settings and per-part status and
+    attempts. `.reel/` also holds the design frame PNGs (deleted once every part is done) and the
+    project snapshot.
+  - `history.json`: created, video copied in, project brought in, export started, finished, retried and
+    interrupted.
+- **Retry:**
+  - **Automatic:** a failed part is re-run up to 3 attempts (2 s, then 6 s apart). Errors a retry can't
+    fix (disk full, permissions, missing file) fail immediately.
+  - **Manual, any time:** Retry re-runs a run's unfinished parts **from its manifest**, into the same
+    folder. Edits made since then don't change what a retry produces. Main re-validates keyframes for
+    fast split.
+- **Resume:** on launch, a run still marked running was cut short by a quit or crash. Its unfinished
+  parts become `interrupted` and their partial files are removed. Opening the project says so, and
+  History offers **Resume**. Quitting during an export no longer records anything
+  (`ExportQueue.shutdown()`), so the next launch sees it as interrupted.
+- **Older projects:** a `.reelproj` opened from elsewhere is brought into the workspace (new folder,
+  video copied in, `project-imported` in its history). A missing video that the user locates is copied
+  in too.
+- **Crash copies:** `~/.reel-studio/autosave` is only used for work without a project folder yet (no
+  video imported and never saved).
+- **File access:**
+  - The page may read and write only `project.reelproj` files in the workspace, plus dialog-picked and
+    app-folder files as before.
+  - Folders opened, inspected or exported to must be in the workspace.
+  - Videos in the workspace are always streamable. A project file can authorise only a video path.
+- **Review fixes in the same release:**
+  - Undo stuck after a text field was unmounted.
+  - The audio fade was lost when converting 29.97 to 30 fps.
+  - A double submit is refused.
+  - ffmpeg is stopped on quit.
+  - File names are kept under 255 bytes; subset names are stable.
+  - MKV/WebM frame counts.
+  - Shadows scale with the export size.
+  - Proportional shrink for canvases over 4096.
+  - Preview-copy races; atomic caches with 60-day eviction.
+  - Preflight now checks for an off-canvas video, uses the 60 fps disk estimate, and warns about heavy
+    auto-fit shrink.
+
 ## 1. Goal
 
 Import one landscape video, then:

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { listPackage } from '@electron/asar'
@@ -19,7 +19,13 @@ async function launchPackaged(
   homes.push(home)
   const app = await electron.launch({
     args: [ASAR],
-    env: { ...cleanSnapEnv(process.env), REEL_HOME: home, REEL_WORKSPACE: join(home, 'workspace'), REEL_QUIT_WITHOUT_ASKING: '1', ...env } as Record<string, string>,
+    env: {
+      ...cleanSnapEnv(process.env),
+      REEL_HOME: home,
+      REEL_WORKSPACE: join(home, 'workspace'),
+      REEL_QUIT_WITHOUT_ASKING: '1',
+      ...env,
+    } as Record<string, string>,
   })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -50,9 +56,13 @@ describe.skipIf(!existsSync(ASAR))('packaged app (app.asar)', () => {
   })
 
   it('launches, imports a video and exports a frame-exact part', async () => {
-    const { app, page } = await launchPackaged()
-    const out = mkdtempSync(join(tmpdir(), 'reel-packaged-out-'))
-    homes.push(out)
+    const { app, page, home } = await launchPackaged()
+    // The part lands in the project's newest run folder in the workspace.
+    const exportsDir = join(home, 'workspace', 'projects', 'burned_1080p2997', 'exports')
+    const part = () => {
+      const run = existsSync(exportsDir) ? readdirSync(exportsDir)[0] : undefined
+      return run ? join(exportsDir, run, 'burned_1080p2997_part_01.mp4') : ''
+    }
     try {
       await app.evaluate(({ dialog }, p) => {
         dialog.showOpenDialog = (async () => ({
@@ -65,19 +75,18 @@ describe.skipIf(!existsSync(ASAR))('packaged app (app.asar)', () => {
       await page.getByRole('button', { name: 'Text', exact: true }).click()
       await page.getByTestId('text-input').fill('Part {part}/{total} 🔥')
       await page.keyboard.press('Escape')
-      await app.evaluate(({ dialog }, p) => {
-        dialog.showOpenDialog = (async () => ({
-          canceled: false,
-          filePaths: [p],
-        })) as unknown as typeof dialog.showOpenDialog
-      }, out)
       await page.getByTestId('export-part-button').click()
-      const file = join(out, 'burned_1080p2997_part_01.mp4')
       await expect
-        .poll(() => existsSync(file) && streams(file).find((s) => s.codec_type === 'video')?.nb_frames, {
-          timeout: 120_000,
-        })
+        .poll(
+          () => {
+            const file = part()
+            return existsSync(file) && streams(file).find((s) => s.codec_type === 'video')?.nb_frames
+          },
+          { timeout: 120_000 },
+        )
         .toBe('899')
+      // The video was copied into the project; the export read the copy.
+      expect(existsSync(join(exportsDir, '..', 'source', 'burned_1080p2997.mp4'))).toBe(true)
       expect(await page.evaluate(() => document.fonts.check('80px "Reel Emoji"', '🔥'))).toBe(true)
     } finally {
       await app.close()
@@ -105,7 +114,12 @@ describe.skipIf(!existsSync(ASAR))('packaged app (app.asar)', () => {
     await app.close()
     const second = await electron.launch({
       args: [ASAR],
-      env: { ...cleanSnapEnv(process.env), REEL_HOME: home, REEL_WORKSPACE: join(home, 'workspace'), REEL_QUIT_WITHOUT_ASKING: '1' } as Record<string, string>,
+      env: {
+        ...cleanSnapEnv(process.env),
+        REEL_HOME: home,
+        REEL_WORKSPACE: join(home, 'workspace'),
+        REEL_QUIT_WITHOUT_ASKING: '1',
+      } as Record<string, string>,
     })
     try {
       await second.firstWindow()
