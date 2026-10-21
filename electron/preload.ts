@@ -5,6 +5,12 @@ import type { AudioLevels } from '@shared/audio'
 import type { EngineStatus } from '@shared/engine'
 import type { MediaInfo } from '@shared/media'
 import type { CopyResult, ProjectHistory, WorkspaceInfo, WorkspaceProject } from '@shared/workspace'
+import type {
+  CallResult,
+  PublishingAppSettings,
+  PublishingEvent,
+  PublishingPlatform,
+} from '@shared/publishing'
 import {
   mediaUrlFor,
   type DirEntry,
@@ -14,6 +20,28 @@ import {
 } from '@shared/platform'
 
 const isDev = process.argv.includes('--reel-dev')
+
+const publishing: PublishingPlatform = {
+  call: async (method, params) => {
+    const result = (await ipcRenderer.invoke(IPC.publishingCall, { method, params })) as CallResult<never>
+    if (!result.ok) throw new Error(result.error)
+    return result.value
+  },
+  onEvent: (cb) => {
+    const listener = (_e: unknown, event: PublishingEvent) => cb(event)
+    ipcRenderer.on(IPC.publishingEvent, listener)
+    return () => ipcRenderer.removeListener(IPC.publishingEvent, listener)
+  },
+  appSettings: () => ipcRenderer.invoke(IPC.publishingApp) as Promise<PublishingAppSettings>,
+  setAppSettings: (patch) => ipcRenderer.invoke(IPC.publishingSetApp, patch) as Promise<PublishingAppSettings>,
+  pickVideos: () => ipcRenderer.invoke(IPC.publishingPickVideos) as Promise<string[]>,
+  pickFolder: (title) => ipcRenderer.invoke(IPC.publishingPickFolder, title) as Promise<string | null>,
+  registerRun: (runDir, afterExport) =>
+    ipcRenderer.invoke(IPC.publishingRegisterRun, { runDir, afterExport }) as Promise<{ registered: number }>,
+  saveCsv: (csv) => ipcRenderer.invoke(IPC.publishingSaveCsv, csv) as Promise<string | null>,
+  openCsv: () => ipcRenderer.invoke(IPC.publishingOpenCsv) as Promise<string | null>,
+  openExternal: (url) => ipcRenderer.invoke(IPC.openExternal, url) as Promise<void>,
+}
 
 const api: Platform = {
   appInfo: {
@@ -120,6 +148,7 @@ const api: Platform = {
   },
   openFolder: (path) => ipcRenderer.invoke(IPC.openFolder, path) as Promise<void>,
   renderTestFrame: (req) => ipcRenderer.invoke(IPC.testFrame, req) as Promise<string>,
+  publishing,
 }
 
 contextBridge.exposeInMainWorld('reel', api)

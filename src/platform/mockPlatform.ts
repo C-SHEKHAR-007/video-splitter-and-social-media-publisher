@@ -1,7 +1,25 @@
 import { mediaUrlFor, type Platform } from '@shared/platform'
+import type { PublishingPlatform } from '@shared/publishing'
 
 function unavailable(): Promise<never> {
   return Promise.reject(new Error('Not available outside Electron'))
+}
+
+/** Publishing outside Electron: nothing to talk to; tests pass their own `call`. */
+export function createMockPublishing(overrides: Partial<PublishingPlatform> = {}): PublishingPlatform {
+  return {
+    call: unavailable,
+    onEvent: () => () => {},
+    appSettings: async () => ({ background: true, startAtLogin: false, mockMeta: false }),
+    setAppSettings: async () => ({ background: true, startAtLogin: false, mockMeta: false }),
+    pickVideos: async () => [],
+    pickFolder: async () => null,
+    registerRun: unavailable,
+    saveCsv: async () => null,
+    openCsv: async () => null,
+    openExternal: async () => {},
+    ...overrides,
+  }
 }
 
 /** Used in tests and when the renderer is opened in a plain browser. */
@@ -54,6 +72,7 @@ export function createMockPlatform(overrides: Partial<Platform> = {}): Platform 
     onQueueEvent: () => () => {},
     openFolder: unavailable,
     renderTestFrame: unavailable,
+    publishing: createMockPublishing(),
     ...overrides,
   }
 }

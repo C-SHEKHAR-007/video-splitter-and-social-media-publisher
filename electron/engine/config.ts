@@ -8,6 +8,10 @@ export interface AppConfig {
   ffprobePath?: string
   /** The workspace folder, when the user moved it from the default. */
   workspaceRoot?: string
+  /** Keep publishing in the tray when the window closes (default on). */
+  publishingBackground?: boolean
+  /** Start in the tray at login. */
+  startAtLogin?: boolean
 }
 
 const file = () => join(appRoot(), 'config.json')

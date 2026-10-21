@@ -45,6 +45,8 @@ import {
   writeTextSchema,
 } from './ipcSchemas'
 import { allowMediaPath, isMediaPathAllowed, isVideoPath } from './mediaAccess'
+import { publisherHost } from './publisherHost'
+import { registerPublishingIpc } from './publishingIpc'
 
 /** Only our own page may call into main. */
 function assertTrustedSender(event: IpcMainInvokeEvent): void {
@@ -75,6 +77,10 @@ function handle<T>(channel: string, fn: (event: IpcMainInvokeEvent, ...args: unk
 export const exportQueue = new ExportQueue()
 
 export function registerIpc(): void {
+  // Finished parts of a run that asked for "After export" go to publishing as they finish.
+  exportQueue.onPartDone((runDir, manifest, job) => publisherHost.partDone(runDir, manifest, job))
+  registerPublishingIpc(handle)
+
   // Broadcast queue changes to every window, so a reloaded window can pick up where it was (fix A2).
   exportQueue.onChange((state, done) => {
     setBusy('export', state.running)
@@ -294,6 +300,8 @@ export function registerIpc(): void {
     const dir = result.canceled ? null : result.filePaths[0]
     if (!dir) return null
     await updateConfig({ workspaceRoot: dir })
+    // Publishing data lives in the workspace (publishing/), so it moves with it.
+    await publisherHost.setWorkspace(workspaceInfo().root)
     return workspaceInfo()
   })
 

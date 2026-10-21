@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { app, BrowserWindow, dialog } from 'electron'
 import { evictStale } from './engine/cacheFiles'
 import { cleanStaleTemp } from './engine/queue'
@@ -8,8 +9,38 @@ import { logAppLifecycle } from './lifecycleLog'
 import { handleMediaProtocol, registerMediaScheme } from './mediaProtocol'
 import { projectFilesFromArgv, queueOpenFiles, sendOpenFiles } from './openFiles'
 import { createMainWindow } from './window'
+import { publisherHost } from './publisherHost'
+import { publishingAppSettings } from './publishingIpc'
+import { destroyTray, ensureTray } from './tray'
+import type { Overview } from '@shared/publishing'
 
 logAppLifecycle()
+
+// A separate app home (REEL_HOME: tests, a second profile) gets its own Electron profile, so its
+// single-instance lock, cookies and caches never collide with the everyday app running alongside.
+if (process.env['REEL_HOME']) app.setPath('userData', join(process.env['REEL_HOME'], 'electron'))
+
+/** Started at login (--background): tray and publisher only, no window until asked for. */
+const startInBackground = process.argv.includes('--background')
+
+function openWindow(): void {
+  const win = BrowserWindow.getAllWindows()[0]
+  if (win) {
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  } else createMainWindow()
+}
+
+/** Something is scheduled or on its way: closing the window should keep publishing going. */
+async function hasPendingPublishing(): Promise<boolean> {
+  const r = await publisherHost.call('overview', {})
+  if (!r.ok) return false
+  const o = r.value as Overview
+  const fb = o.counts.READY + o.counts.HELD + o.counts.SCHEDULED + o.counts.UPLOADING + o.counts.PROCESSING + o.counts.FINISHING
+  const ig = (o.instagramCounts.READY ?? 0) + (o.instagramCounts.UPLOADED ?? 0) + (o.instagramCounts.HELD ?? 0)
+  return fb + ig > 0
+}
 
 // One window: a second launch (e.g. double-clicking a project) hands its files to the running app.
 if (!app.requestSingleInstanceLock()) {
@@ -19,8 +50,10 @@ if (!app.requestSingleInstanceLock()) {
   queueOpenFiles(projectFilesFromArgv(process.argv))
 
   app.on('second-instance', (_event, argv, cwd) => {
+    if (!BrowserWindow.getAllWindows().length) createMainWindow()
     const win = BrowserWindow.getAllWindows()[0]
     if (!win) return
+    win.show()
     if (win.isMinimized()) win.restore()
     win.focus()
     sendOpenFiles(win, projectFilesFromArgv(argv, cwd))
@@ -44,7 +77,9 @@ if (!app.requestSingleInstanceLock()) {
     // Caches unused for 60 days (preview copies of long videos are hundreds of MB).
     void evictStale(['proxies', 'thumbs', 'analysis']).catch(() => {})
     registerIpc()
-    createMainWindow()
+    publisherHost.start()
+    if (startInBackground) ensureTray(openWindow)
+    else createMainWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
     })
@@ -73,12 +108,29 @@ if (!app.requestSingleInstanceLock()) {
     }
     quitConfirmed = true
   })
-  app.on('will-quit', () => {
+  // The publisher stops at a safe point (uploads in flight are left for reconcile) before the app exits.
+  let publisherStopped = false
+  app.on('will-quit', (event) => {
     exportQueue.shutdown()
     killAllFfmpeg()
+    if (publisherStopped) return
+    event.preventDefault()
+    void publisherHost.stop().finally(() => {
+      publisherStopped = true
+      destroyTray()
+      app.quit()
+    })
   })
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit()
+    // "Keep publishing in the background": with posts scheduled, the app stays in the tray.
+    if (process.env['REEL_QUIT_WITHOUT_ASKING'] || !publishingAppSettings().background) {
+      app.quit()
+      return
+    }
+    void hasPendingPublishing().then((pending) => {
+      if (pending) ensureTray(openWindow)
+      else app.quit()
+    })
   })
 }

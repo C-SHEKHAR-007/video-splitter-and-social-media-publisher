@@ -40,7 +40,15 @@ const alias = { '@shared': resolve(__dirname, 'shared') }
 export default defineConfig({
   main: {
     resolve: { alias },
-    build: { rollupOptions: { input: { index: resolve(__dirname, 'electron/main.ts') } } },
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'electron/main.ts'),
+          // The publisher process (utilityProcess): publishing engine, jobs, scheduler.
+          publisher: resolve(__dirname, 'electron/publisher/process.ts'),
+        },
+      },
+    },
   },
   preload: {
     resolve: { alias },

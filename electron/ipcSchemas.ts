@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AfterExportSchema } from '@shared/publishing'
 
 const rect = z.object({
   x: z.number().int(),
@@ -68,6 +69,7 @@ export const exportBatchSchema = z
       .max(1000),
     pngs: z.array(png).max(1000),
     snapshot: z.unknown(),
+    afterExport: AfterExportSchema.optional(),
   })
   .refine((b) => outputSize.safeParse(b.output).success, 'Unsupported output size')
   .refine(

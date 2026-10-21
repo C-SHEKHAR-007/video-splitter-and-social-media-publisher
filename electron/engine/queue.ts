@@ -14,6 +14,8 @@ import { runFfmpeg } from './runner'
 import { appendHistory, createRunDir, readManifest, runStatus, summarize, writeManifest } from './workspace'
 
 type Listener = (state: QueueState, done: boolean) => void
+/** A part finished: its run folder, the run's manifest and the part (for publishing). */
+export type PartDoneListener = (runDir: string, manifest: RunManifest, job: RunJob) => void
 type Run = { job: RunJob; args: string[]; outputPath: string }
 
 /** Waits before an automatic retry: 2 s, then 6 s. */
@@ -35,12 +37,19 @@ export class ExportQueue {
   private state: QueueState = { batchId: null, runDir: null, running: false, jobs: [] }
   private controllers = new Map<string, AbortController>()
   private listeners = new Set<Listener>()
+  private partListeners = new Set<PartDoneListener>()
   private submitting = false
   private stopping = false
 
   onChange(listener: Listener): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  /** Called once per part that finishes (after the manifest records it), on first runs and retries alike. */
+  onPartDone(listener: PartDoneListener): () => void {
+    this.partListeners.add(listener)
+    return () => this.partListeners.delete(listener)
   }
 
   getState(): QueueState {
@@ -96,6 +105,7 @@ export class ExportQueue {
           encoder: batch.encoder,
           includeAudio: batch.includeAudio,
           audioFades: batch.audioFades,
+          ...(batch.afterExport ? { afterExport: batch.afterExport } : {}),
           jobs: batch.jobs.map((j) => {
             const endFrame = Math.min(j.endFrame, info.frameCount)
             return {
@@ -285,6 +295,14 @@ export class ExportQueue {
       this.controllers.delete(job.id)
       this.emit()
       await save()
+      if (job.status === 'done')
+        for (const l of this.partListeners) {
+          try {
+            l(runDir, manifest, job)
+          } catch (err) {
+            console.error('[reel] part-done listener:', err)
+          }
+        }
     }
     if (this.stopping) return
 

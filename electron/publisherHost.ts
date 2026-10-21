@@ -1,0 +1,243 @@
+import { join, relative, resolve, sep } from 'node:path'
+import { BrowserWindow, Notification, shell, utilityProcess, type UtilityProcess } from 'electron'
+import { IPC } from '@shared/ipc'
+import type {
+  CallResult,
+  MainRequests,
+  MainToPublisher,
+  PublisherToMain,
+  PublishingEvent,
+  PublishingMethod,
+  VideoDetail,
+  VideoPage,
+  VideoSummary,
+} from '@shared/publishing'
+import type { HistoryEventType, RunJob, RunManifest } from '@shared/workspace'
+import { binaryPath } from './engine/binaries'
+import { appendHistory, projectDirOf, workspaceRoot } from './engine/workspace'
+import { allowMediaPath, isVideoPath } from './mediaAccess'
+import { setBusy } from './powerSave'
+
+const HISTORY_TYPES: ReadonlySet<string> = new Set<HistoryEventType>([
+  'publish-queued',
+  'publish-scheduled',
+  'published-facebook',
+  'published-instagram',
+  'publish-failed',
+  'publish-skipped',
+])
+const CALL_TIMEOUT_MS = 120_000
+const RESTART_DELAYS_MS = [1000, 3000, 10_000, 30_000]
+
+type Pending = { resolve: (r: CallResult<unknown>) => void; timer: NodeJS.Timeout }
+
+/**
+ * Starts the publisher process (Electron utilityProcess), relays the window's calls to it and its
+ * events to every window, writes its history entries into project files (main owns them), and
+ * restarts it if it crashes.
+ */
+export class PublisherHost {
+  private child: UtilityProcess | null = null
+  private ready: Promise<void> | null = null
+  private pending = new Map<number, Pending>()
+  private nextId = 1
+  private restarts = 0
+  private stopping = false
+  private listeners = new Set<(e: PublishingEvent) => void>()
+  private lastEvent: PublishingEvent | null = null
+
+  start(): void {
+    if (this.child || this.stopping) return
+    const child = utilityProcess.fork(join(__dirname, 'publisher.js'), [], {
+      serviceName: 'Reel Studio publisher',
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        REEL_PUBLISHER_WORKSPACE: workspaceRoot(),
+        REEL_FFMPEG: binaryPath('ffmpeg'),
+        REEL_FFPROBE: binaryPath('ffprobe'),
+      },
+    })
+    this.child = child
+    let markReady!: () => void
+    this.ready = new Promise((r) => (markReady = r))
+    child.on('message', (msg: PublisherToMain) => {
+      if (msg.kind === 'ready') {
+        this.restarts = 0
+        markReady()
+      } else this.onMessage(msg)
+    })
+    child.on('exit', (code) => {
+      this.child = null
+      this.ready = null
+      this.uploading.clear()
+      setBusy('publishing', false)
+      for (const [id, p] of this.pending) {
+        clearTimeout(p.timer)
+        p.resolve({ ok: false, error: 'The publisher stopped; it restarts by itself. Try again.' })
+        this.pending.delete(id)
+      }
+      if (this.stopping) return
+      console.error(`[reel] publisher exited (${code}); restarting`)
+      const delay = RESTART_DELAYS_MS[Math.min(this.restarts, RESTART_DELAYS_MS.length - 1)] ?? 30_000
+      this.restarts += 1
+      setTimeout(() => this.start(), delay)
+    })
+  }
+
+  /** A call from the window (already validated in ipc.ts). */
+  async call(method: PublishingMethod, params: unknown): Promise<CallResult<unknown>> {
+    const result = await this.send({ kind: 'call', requestId: 0, method, params })
+    if (result.ok) this.allowStreaming(method, result.value)
+    return result
+  }
+
+  request<M extends keyof MainRequests>(method: M, params: MainRequests[M]): Promise<CallResult<unknown>> {
+    return this.send({ kind: 'main', requestId: 0, method, params })
+  }
+
+  onEvent(fn: (e: PublishingEvent) => void): () => void {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+
+  /** The most recent event (status strip, tray tooltip). */
+  latest(): PublishingEvent | null {
+    return this.lastEvent
+  }
+
+  /** A finished export part whose run asked for "After export". */
+  partDone(runDir: string, manifest: RunManifest, job: RunJob): void {
+    if (!manifest.afterExport?.enabled) return
+    const projectDir = projectDirOf(runDir)
+    if (!projectDir) return
+    void this.request('registerExportPart', {
+      projectDir,
+      projectRel: relative(workspaceRoot(), projectDir),
+      runDir,
+      runId: relative(join(projectDir, 'exports'), runDir),
+      projectName: manifest.projectName,
+      part: {
+        // Its number among the parts exported (excluded parts aren't in the run): "Part 3/8".
+        index:
+          [...manifest.jobs].sort((a, b) => a.partIndex - b.partIndex).findIndex((j) => j.id === job.id) + 1,
+        total: manifest.jobs.length,
+        label: job.label,
+        fileName: job.fileName,
+        durationSec: job.durationSec,
+      },
+      afterExport: manifest.afterExport,
+    }).then((r) => {
+      if (!r.ok) console.error('[reel] register part:', r.error)
+    })
+  }
+
+  async setWorkspace(root: string): Promise<void> {
+    await this.request('setWorkspace', { root })
+  }
+
+  async stop(): Promise<void> {
+    this.stopping = true
+    const child = this.child
+    if (!child) return
+    await Promise.race([
+      this.send({ kind: 'main', requestId: 0, method: 'shutdown', params: {} }),
+      new Promise((r) => setTimeout(r, 8000)),
+    ])
+    child.kill()
+  }
+
+  private async send(msg: MainToPublisher): Promise<CallResult<unknown>> {
+    if (!this.child) this.start()
+    await this.ready
+    const child = this.child
+    if (!child) return { ok: false, error: 'The publisher is not running.' }
+    const requestId = this.nextId++
+    return new Promise((resolvePromise) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(requestId)
+        resolvePromise({ ok: false, error: 'The publisher did not answer in time.' })
+      }, CALL_TIMEOUT_MS)
+      this.pending.set(requestId, { resolve: resolvePromise, timer })
+      child.postMessage({ ...msg, requestId })
+    })
+  }
+
+  private onMessage(msg: PublisherToMain): void {
+    switch (msg.kind) {
+      case 'result': {
+        const p = this.pending.get(msg.requestId)
+        if (!p) return
+        clearTimeout(p.timer)
+        this.pending.delete(msg.requestId)
+        p.resolve(msg.result)
+        return
+      }
+      case 'event':
+        this.lastEvent = msg.event
+        for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.publishingEvent, msg.event)
+        for (const l of this.listeners) l(msg.event)
+        if (msg.event.type === 'notify') notify(msg.event.title, msg.event.body)
+        if (msg.event.type === 'job')
+          this.trackUploads(msg.event.job.id, msg.event.job.kind, msg.event.job.status)
+        return
+      case 'history':
+        void this.writeHistory(msg)
+        return
+      case 'open-url':
+        // Only the Facebook and Instagram login pages may be opened from the publisher.
+        if (
+          /^https:\/\/www\.facebook\.com\/v\d+\.\d+\/dialog\/oauth\?/.test(msg.url) ||
+          /^https:\/\/www\.instagram\.com\/oauth\/authorize\?/.test(msg.url)
+        )
+          void shell.openExternal(msg.url)
+        return
+      case 'log':
+        ;(msg.level === 'error' ? console.error : console.log)(`[publisher] ${msg.message}`)
+        return
+      default:
+        return
+    }
+  }
+
+  private readonly uploading = new Set<string>()
+
+  /** While anything is being sent to Meta, the computer must not sleep (an upload would be cut off). */
+  private trackUploads(id: string, kind: string, status: string): void {
+    if (!['publish', 'instagram-cycle', 'reconcile'].includes(kind)) return
+    if (status === 'running' || status === 'queued') this.uploading.add(id)
+    else this.uploading.delete(id)
+    setBusy('publishing', this.uploading.size > 0)
+  }
+
+  /** Publishing entries in a project's history.json; only for project folders inside the workspace. */
+  private async writeHistory(msg: Extract<PublisherToMain, { kind: 'history' }>): Promise<void> {
+    if (!HISTORY_TYPES.has(msg.type)) return
+    const root = workspaceRoot()
+    const dir = resolve(root, msg.project)
+    if (!dir.startsWith(root + sep) || projectDirOf(dir) !== dir) return
+    const run = msg.run ? resolve(dir, 'exports', msg.run) : undefined
+    await appendHistory(dir, {
+      type: msg.type as HistoryEventType,
+      message: msg.message.slice(0, 500),
+      ...(run && run.startsWith(join(dir, 'exports') + sep) ? { run } : {}),
+    }).catch((err: unknown) => console.error('[reel] publishing history:', err))
+  }
+
+  /** The window may stream videos the publishing library returned to it, and nothing else (P14). */
+  private allowStreaming(method: PublishingMethod, value: unknown): void {
+    const allow = (v: VideoSummary | null | undefined) => {
+      if (v?.filePath && isVideoPath(v.filePath)) allowMediaPath(v.filePath)
+    }
+    if (method === 'listVideos') for (const v of (value as VideoPage).items) allow(v)
+    else if (method === 'getVideo' || method === 'updateVideo') allow(value as VideoDetail | null)
+  }
+}
+
+function notify(title: string, body: string): void {
+  const focused = BrowserWindow.getFocusedWindow()
+  if (focused || !Notification.isSupported()) return
+  new Notification({ title, body, silent: false }).show()
+}
+
+export const publisherHost = new PublisherHost()

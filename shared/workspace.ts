@@ -7,6 +7,7 @@
 //   <root>/projects/<name>/history.json            everything that happened to the project
 import type { Encoder, ExportMode, JobStatus, Quality } from './export'
 import type { FpsFraction } from './media'
+import type { AfterExport } from './publishing'
 
 export const PROJECT_FILE = 'project.reelproj'
 
@@ -64,6 +65,8 @@ export interface RunManifest {
   encoder: Encoder
   includeAudio: boolean
   audioFades: boolean
+  /** "After export" as asked at submit; finished parts (also from a later Retry) go to publishing. */
+  afterExport?: AfterExport
   jobs: RunJob[]
 }
 
@@ -87,6 +90,12 @@ export type HistoryEventType =
   | 'export-finished'
   | 'export-retried'
   | 'export-interrupted'
+  | 'publish-queued'
+  | 'publish-scheduled'
+  | 'published-facebook'
+  | 'published-instagram'
+  | 'publish-failed'
+  | 'publish-skipped'
 
 export interface HistoryEvent {
   at: string

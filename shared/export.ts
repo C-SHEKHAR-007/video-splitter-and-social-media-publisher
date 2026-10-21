@@ -1,5 +1,6 @@
 // Export contract between renderer and main (PLAN §7.4).
 import type { FpsFraction } from './media'
+import type { AfterExport } from './publishing'
 
 export type Quality = 'fast' | 'balanced' | 'high'
 export type Encoder = 'libx264' | 'h264_vaapi' | 'h264_nvenc'
@@ -47,6 +48,8 @@ export interface ExportBatch {
   pngs: Uint8Array[]
   /** Immutable project snapshot taken at submit time (serialized Project), kept for the record. */
   snapshot: unknown
+  /** What publishing does with each finished part ("After export"); absent = nothing. */
+  afterExport?: AfterExport
 }
 
 export type JobStatus = 'waiting' | 'rendering' | 'done' | 'error' | 'cancelled'

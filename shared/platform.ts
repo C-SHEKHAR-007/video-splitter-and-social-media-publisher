@@ -3,6 +3,7 @@ import type { AudioLevels } from './audio'
 import type { EngineStatus } from './engine'
 import type { MediaInfo } from './media'
 import type { CopyResult, ProjectHistory, WorkspaceInfo, WorkspaceProject } from './workspace'
+import type { PublishingPlatform } from './publishing'
 
 export interface FileFilter {
   name: string
@@ -94,6 +95,8 @@ export interface Platform {
   openFolder(path: string): Promise<void>
   /** One frame through the real export pipeline, as a PNG data URL (PLAN §7.5). */
   renderTestFrame(req: TestFrameRequest): Promise<string>
+  /** Facebook and Instagram publishing (the publisher process, through main). */
+  publishing: PublishingPlatform
 }
 
 export interface PreviewStatus {
