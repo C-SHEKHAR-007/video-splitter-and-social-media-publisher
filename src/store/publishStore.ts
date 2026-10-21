@@ -1,0 +1,285 @@
+import { useEffect, useRef, useState } from 'react'
+import { create } from 'zustand'
+import {
+  DEFAULT_AFTER_EXPORT,
+  type AfterExport,
+  type JobView,
+  type InstagramLoginState,
+  type LoginState,
+  type Overview,
+  type PublishingAppSettings,
+  type PublishingEvent,
+  type PublishingMethod,
+  type PublishingParams,
+  type PublishingResults,
+  type SchedulerState,
+} from '@shared/publishing'
+import { platform } from '@/platform'
+import { useUiStore } from '@/store/uiStore'
+
+export type Mode = 'studio' | 'publish'
+export type PublishScreen =
+  | 'home'
+  | 'facebook'
+  | 'queue'
+  | 'library'
+  | 'calendar'
+  | 'instagram'
+  | 'jobs'
+  | 'activity'
+  | 'analytics'
+  | 'accounts'
+  | 'settings'
+
+const AFTER_EXPORT_KEY = 'reel.afterExport'
+
+function loadAfterExport(): AfterExport {
+  try {
+    const raw = localStorage.getItem(AFTER_EXPORT_KEY)
+    // Sending to publishing is always off until ticked for this session's exports.
+    return raw
+      ? { ...DEFAULT_AFTER_EXPORT, ...(JSON.parse(raw) as Partial<AfterExport>), enabled: false }
+      : DEFAULT_AFTER_EXPORT
+  } catch {
+    return DEFAULT_AFTER_EXPORT
+  }
+}
+
+interface PublishState {
+  mode: Mode
+  screen: PublishScreen
+  /** The video open in the Video panel (any screen). */
+  videoId: number | null
+  /** The job open in the job panel. */
+  jobId: string | null
+  overview: Overview | null
+  scheduler: SchedulerState | null
+  login: LoginState
+  instagramLogin: InstagramLoginState
+  /** Publishing jobs, newest first (live). */
+  jobs: JobView[]
+  app: PublishingAppSettings | null
+  /** Bumps when videos change, so open screens refetch. */
+  videosVersion: number
+  settingsVersion: number
+  lastEventId: number
+  connected: boolean
+  error: string | null
+  afterExport: AfterExport
+  setMode: (mode: Mode) => void
+  go: (screen: PublishScreen) => void
+  openVideo: (id: number | null) => void
+  openJob: (id: string | null) => void
+  setAfterExport: (patch: Partial<AfterExport>) => void
+}
+
+export const usePublishStore = create<PublishState>()((set) => ({
+  mode: 'studio',
+  screen: 'home',
+  videoId: null,
+  jobId: null,
+  overview: null,
+  scheduler: null,
+  login: { state: 'idle' },
+  instagramLogin: { state: 'idle' },
+  jobs: [],
+  app: null,
+  videosVersion: 0,
+  settingsVersion: 0,
+  lastEventId: 0,
+  connected: false,
+  error: null,
+  afterExport: loadAfterExport(),
+  setMode: (mode) => set({ mode }),
+  go: (screen) => set({ mode: 'publish', screen }),
+  openVideo: (videoId) => set({ videoId }),
+  openJob: (jobId) => set({ jobId }),
+  setAfterExport: (patch) =>
+    set((s) => {
+      const afterExport = { ...s.afterExport, ...patch }
+      try {
+        localStorage.setItem(AFTER_EXPORT_KEY, JSON.stringify(afterExport))
+      } catch {
+        /* per-session only */
+      }
+      return { afterExport }
+    }),
+}))
+
+/** One call to the publisher; errors become rejected promises with readable messages. */
+export function pub<M extends PublishingMethod>(
+  method: M,
+  params: PublishingParams<M>,
+): Promise<PublishingResults[M]> {
+  return platform.publishing.call(method, params)
+}
+
+export function errorText(err: unknown): string {
+  const m = err instanceof Error ? err.message : String(err)
+  return m.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+}
+
+let overviewTimer: ReturnType<typeof setTimeout> | null = null
+function refreshOverview(): void {
+  if (overviewTimer) return
+  overviewTimer = setTimeout(() => {
+    overviewTimer = null
+    pub('overview', {})
+      .then((overview) =>
+        usePublishStore.setState({ overview, scheduler: overview.scheduler, connected: true, error: null }),
+      )
+      .catch((err: unknown) => usePublishStore.setState({ error: errorText(err) }))
+  }, 150)
+}
+
+function apply(e: PublishingEvent): void {
+  const s = usePublishStore.getState()
+  if (e.id <= s.lastEventId) return
+  const patch: Partial<PublishState> = { lastEventId: e.id }
+  switch (e.type) {
+    case 'job': {
+      const rest = s.jobs.filter((j) => j.id !== e.job.id)
+      patch.jobs = [e.job, ...rest].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 100)
+      if (e.job.status !== 'running' && e.job.status !== 'queued') refreshOverview()
+      break
+    }
+    case 'videos':
+      patch.videosVersion = s.videosVersion + 1
+      break
+    case 'overview':
+      refreshOverview()
+      break
+    case 'login':
+      patch.login = e.login
+      if (e.login.state === 'done') refreshOverview()
+      break
+    case 'instagram-login':
+      patch.instagramLogin = e.login
+      if (e.login.state === 'done') refreshOverview()
+      break
+    case 'scheduler':
+      patch.scheduler = e.scheduler
+      break
+    case 'settings':
+      patch.settingsVersion = s.settingsVersion + 1
+      refreshOverview()
+      break
+    case 'notify':
+      // OS notifications only show when the window is in the background; in the app it's a toast.
+      useUiStore.getState().notify(`${e.title}: ${e.body}`, e.level === 'info' ? 'info' : 'warn')
+      break
+    default:
+      break
+  }
+  usePublishStore.setState(patch)
+}
+
+/**
+ * Runs a publisher call started from a button: errors become a toast instead of an unhandled rejection;
+ * `done` (optional) is the toast on success. Resolves with the value, or null on failure.
+ */
+export async function act<T>(call: Promise<T>, done?: string | ((value: T) => string)): Promise<T | null> {
+  try {
+    const value = await call
+    if (done) useUiStore.getState().notify(typeof done === 'function' ? done(value) : done)
+    return value
+  } catch (err) {
+    useUiStore.getState().notify(errorText(err), 'warn')
+    return null
+  }
+}
+
+/** After the workspace moved: the publisher opened another database, whose event ids start again. */
+export function resyncPublishing(): void {
+  usePublishStore.setState((s) => ({
+    lastEventId: 0,
+    videosVersion: s.videosVersion + 1,
+    settingsVersion: s.settingsVersion + 1,
+  }))
+  void loadPublishingState()
+}
+
+async function loadPublishingState(): Promise<void> {
+  try {
+    const [overview, jobs, app, accounts] = await Promise.all([
+      pub('overview', {}),
+      pub('listJobs', { limit: 100 }),
+      platform.publishing.appSettings(),
+      pub('accounts', {}),
+    ])
+    usePublishStore.setState({
+      overview,
+      scheduler: overview.scheduler,
+      jobs,
+      app,
+      login: accounts.login,
+      instagramLogin: accounts.instagramLogin,
+      connected: true,
+      error: null,
+    })
+  } catch (err) {
+    usePublishStore.setState({ error: errorText(err) })
+  }
+}
+
+/** Mirrors the publisher (like connectExportQueue): live events, and the full state after a (re)load. */
+export function connectPublishing(): () => void {
+  const off = platform.publishing.onEvent(apply)
+  void loadPublishingState()
+  return off
+}
+
+
+/**
+ * Loads one publisher query and reloads it when videos or settings change (live), or when `deps` change.
+ * Keeps the last good value while reloading.
+ */
+export function usePublishQuery<M extends PublishingMethod>(
+  method: M,
+  params: PublishingParams<M>,
+  opts: { enabled?: boolean; live?: 'videos' | 'settings' | 'both' | 'none' } = {},
+): { data: PublishingResults[M] | null; error: string | null; loading: boolean; reload: () => void } {
+  const live = opts.live ?? 'both'
+  const videosVersion = usePublishStore((s) => (live === 'videos' || live === 'both' ? s.videosVersion : 0))
+  const settingsVersion = usePublishStore((s) =>
+    live === 'settings' || live === 'both' ? s.settingsVersion : 0,
+  )
+  const [tick, setTick] = useState(0)
+  const key = JSON.stringify(params)
+  // Which request the shown data answers; anything else means a newer one is on its way.
+  const request = `${method}|${key}|${videosVersion}|${settingsVersion}|${tick}`
+  const [state, setState] = useState<{
+    request: string
+    data: PublishingResults[M] | null
+    error: string | null
+  }>({
+    request: '',
+    data: null,
+    error: null,
+  })
+  const seq = useRef(0)
+  useEffect(() => {
+    if (opts.enabled === false) return
+    const mine = ++seq.current
+    const timer = setTimeout(() => {
+      pub(method, JSON.parse(key) as PublishingParams<M>)
+        .then((data) => mine === seq.current && setState({ request, data, error: null }))
+        .catch(
+          (err: unknown) =>
+            mine === seq.current && setState((s) => ({ ...s, request, error: errorText(err) })),
+        )
+    }, 60)
+    return () => clearTimeout(timer)
+  }, [method, key, request, opts.enabled])
+  return {
+    data: state.data,
+    error: state.error,
+    loading: state.request !== request,
+    reload: () => setTick((t) => t + 1),
+  }
+}
+
+/** A key that makes one click one publish job, however often it's clicked. */
+export function newIdempotencyKey(): string {
+  return `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}

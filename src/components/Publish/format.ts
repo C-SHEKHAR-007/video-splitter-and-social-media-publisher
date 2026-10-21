@@ -1,0 +1,78 @@
+import type { PostState, VideoState } from '@shared/publishing'
+import { STATE_LABEL } from './labels'
+
+export const stateLabel = (s: VideoState | PostState) => STATE_LABEL[s] ?? s
+
+/** "in 2 h 5 min" / "5 min ago". */
+export function relative(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return ''
+  const diff = Date.parse(iso) - now
+  const abs = Math.abs(diff)
+  const min = Math.round(abs / 60_000)
+  const text =
+    min < 1
+      ? 'less than a minute'
+      : min < 60
+        ? `${min} min`
+        : min < 48 * 60
+          ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`
+          : `${Math.round(min / 1440)} days`
+  return diff >= 0 ? `in ${text}` : `${text} ago`
+}
+
+export function when(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+/** Value for <input type="datetime-local"> from an ISO time, and back. */
+export function toLocalInput(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+export function fromLocalInput(value: string): string | null {
+  if (!value) return null
+  const ms = new Date(value).getTime()
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString()
+}
+
+export const inputClass =
+  'h-8 rounded-md border border-line bg-app px-2 text-[13px] focus:border-faint focus:outline-none disabled:opacity-50'
+
+/** The project folder relative to the workspace root, as the publisher stores it. */
+export function projectRel(projectDir: string | null, root: string | null): string | null {
+  if (!projectDir || !root || !projectDir.startsWith(`${root}/`)) return null
+  return projectDir.slice(root.length + 1)
+}
+
+/** A job's result as readable rows: labels in words, empty values left out, lists and objects summarised. */
+export function resultRows(result: unknown): Array<[string, string]> {
+  if (result === null || typeof result !== 'object') return [['Result', String(result)]]
+  const rows: Array<[string, string]> = []
+  for (const [key, value] of Object.entries(result as Record<string, unknown>)) {
+    if (value === null || value === undefined || value === '') continue
+    if (Array.isArray(value) && value.length === 0) continue
+    const label = key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase())
+    const text = Array.isArray(value)
+      ? `${value.length} item${value.length === 1 ? '' : 's'}`
+      : typeof value === 'object'
+        ? Object.entries(value as Record<string, unknown>)
+            .map(([k, v]) => `${k}: ${String(v)}`)
+            .join(', ')
+        : typeof value === 'boolean'
+          ? value
+            ? 'yes'
+            : 'no'
+          : String(value)
+    rows.push([label, text])
+  }
+  return rows.length ? rows : [['Result', 'nothing to report']]
+}
