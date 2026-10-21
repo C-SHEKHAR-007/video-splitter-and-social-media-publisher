@@ -60,6 +60,19 @@ export function CanvasProps() {
           </button>
         ))}
       </div>
+      <button
+        type="button"
+        data-testid="preset-fb-ig-reel"
+        title="9:16 at 1080 × 1920, safe area shown, parts at most 90 s (Instagram’s Reel limit)"
+        className="mb-2 h-7 w-full rounded-md border border-line bg-raised text-[12px] text-muted hover:text-fg"
+        onClick={() => {
+          setCanvasSize('9:16')
+          useEditorStore.getState().setExportSettings({ maxPartSeconds: 90 })
+          if (!useUiStore.getState().showSafeArea) useUiStore.getState().toggleSafeArea()
+        }}
+      >
+        Facebook + Instagram Reel
+      </button>
       <Row label="Size">
         <input
           aria-label="Canvas width"

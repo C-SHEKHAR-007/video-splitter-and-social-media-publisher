@@ -6,8 +6,10 @@ import { openProject } from '@/services/project/projectActions'
 import { loadWorkspaceInfo } from '@/services/workspace'
 import { useDocumentStore } from '@/store/documentStore'
 import { useEditorStore } from '@/store/editorStore'
+import { resyncPublishing } from '@/store/publishStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { formatWhen } from '@/utils/formatWhen'
+import { ProjectPublishingLine } from '../Publish/ProjectPublishing'
 import { RunStatusBadge } from './RunStatusBadge'
 
 /** The workspace's projects (welcome screen), and where the workspace is. */
@@ -31,10 +33,11 @@ export function ProjectList() {
     if (useDocumentStore.getState().projectDir)
       useDocumentStore.getState().markNew(useEditorStore.getState().project)
     await loadWorkspaceInfo()
+    resyncPublishing() // publishing data lives in the workspace: it moved too
   }
 
   return (
-    <div className="w-full max-w-[560px]" data-testid="project-list">
+    <div className="w-full" data-testid="project-list">
       <div className="mb-2 flex items-center gap-2">
         <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Projects</h2>
         <span
@@ -68,7 +71,7 @@ export function ProjectList() {
           Your projects will appear here. Each one is a folder with a copy of its video and all its exports.
         </p>
       ) : (
-        <ul className="max-h-[260px] space-y-1 overflow-y-auto">
+        <ul className="grid max-h-[360px] grid-cols-2 gap-2 overflow-y-auto">
           {projects.map((p) => (
             <li key={p.dir}>
               <button
@@ -86,6 +89,7 @@ export function ProjectList() {
                     {p.sourceName ?? 'No video yet'} · {formatWhen(p.modifiedMs)}
                     {p.runs ? ` · ${p.runs} export${p.runs === 1 ? '' : 's'}` : ''}
                   </span>
+                  {p.runs > 0 && <ProjectPublishingLine projectDir={p.dir} />}
                 </span>
                 {p.lastRun && p.lastRun.status !== 'done' && <RunStatusBadge status={p.lastRun.status} />}
               </button>

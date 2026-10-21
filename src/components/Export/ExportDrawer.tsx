@@ -25,6 +25,7 @@ import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { formatClock, formatDuration, fpsValue } from '@/utils/time'
 import { Segmented, Select, Toggle } from '../ui/controls'
+import { AfterExportSection } from './AfterExport'
 import { FastSplitStatus } from './FastSplitStatus'
 import { useFastSplitErrors } from './useFastSplitErrors'
 
@@ -326,6 +327,8 @@ export function ExportDrawer() {
               Every export gets its own folder, so earlier exports are never overwritten.
             </p>
           </Section>
+
+          {source && <AfterExportSection jobs={jobs} />}
 
           <Section title="Checks">
             {checks === null ? (

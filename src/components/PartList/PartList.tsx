@@ -7,6 +7,10 @@ import { player } from '@/services/player'
 import { useEditorStore } from '@/store/editorStore'
 import { usePlaybackStore } from '@/store/playbackStore'
 import { formatClock, formatDuration } from '@/utils/time'
+import { useDocumentStore } from '@/store/documentStore'
+import type { ProjectPublishing } from '@shared/publishing'
+import { useProjectPublishing } from '@/services/projectPublishing'
+import { PartPublishingBadge } from '../Publish/ProjectPublishing'
 
 export function PartList() {
   const source = useEditorStore((s) => s.project.source)
@@ -14,6 +18,7 @@ export function PartList() {
   const partMeta = useEditorStore((s) => s.project.partMeta)
   const maxPart = useEditorStore((s) => s.project.export.maxPartSeconds)
   const currentIndex = usePlaybackStore((s) => partIndexAt(splits, s.currentFrame))
+  const publishing = useProjectPublishing(useDocumentStore((s) => s.projectDir))
   const parts = useMemo(
     () => (source ? computeParts(splits, source.frameCount, source.fps, partMeta) : []),
     [source, splits, partMeta],
@@ -46,6 +51,7 @@ export function PartList() {
           path={source.path}
           current={p.index === currentIndex}
           over={maxPart !== null && p.duration > maxPart + 1e-6}
+          publishing={publishing}
         />
       ))}
     </div>
@@ -58,12 +64,14 @@ function PartCard({
   path,
   current,
   over,
+  publishing,
 }: {
   part: Part
   total: number
   path: string
   current: boolean
   over: boolean
+  publishing: ProjectPublishing | null
 }) {
   const setPartMeta = useEditorStore((s) => s.setPartMeta)
   const thumb = useThumbnail(path, (part.start + part.end) / 2)
@@ -139,6 +147,7 @@ function PartCard({
             {over && <TriangleAlert size={11} />}
             {formatDuration(part.duration)}
           </span>
+          <PartPublishingBadge info={publishing} exportNumber={part.exportNumber} />
           <span className="rounded bg-app px-1 font-mono text-faint" data-testid="part-export-number">
             {part.exportNumber === null ? 'skip' : `${part.exportNumber}/${total}`}
           </span>

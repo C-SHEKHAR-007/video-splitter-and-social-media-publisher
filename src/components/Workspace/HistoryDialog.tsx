@@ -8,6 +8,10 @@ import { useExportStore } from '@/store/exportStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { formatWhen } from '@/utils/formatWhen'
 import { RunStatusBadge } from './RunStatusBadge'
+import { errorText, usePublishStore } from '@/store/publishStore'
+import { useUiStore } from '@/store/uiStore'
+import { ProjectPublishingLine } from '../Publish/ProjectPublishing'
+import { PlatformMark } from '../Publish/ui'
 
 /** The project's export runs (with Retry / Resume) and everything that happened to it. */
 export function HistoryDialog() {
@@ -62,6 +66,9 @@ export function HistoryDialog() {
           </button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          <div className="mb-3">
+            <ProjectPublishingLine projectDir={projectDir} />
+          </div>
           <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">Exports</h3>
           {history === null ? (
             <p className="text-muted">Loading…</p>
@@ -79,7 +86,14 @@ export function HistoryDialog() {
             {(history?.events ?? []).map((e, i) => (
               <li key={i} className="grid grid-cols-[150px_1fr] gap-2 text-[12px]" data-type={e.type}>
                 <span className="text-faint">{formatWhen(e.at)}</span>
-                <span className="break-words">{e.message}</span>
+                <span className="flex items-start gap-1.5 break-words">
+                  {e.type === 'published-instagram' ? (
+                    <PlatformMark platform="instagram" size={12} />
+                  ) : e.type.startsWith('publish') ? (
+                    <PlatformMark platform="facebook" size={12} />
+                  ) : null}
+                  {e.message}
+                </span>
               </li>
             ))}
           </ul>
@@ -117,6 +131,7 @@ function RunRow({ run, busy }: { run: RunSummary; busy: boolean }) {
       >
         <FolderOpen size={14} />
       </button>
+      {run.done > 0 && <SendToPublishing run={run} />}
       {resumable && (
         <button
           type="button"
@@ -134,5 +149,31 @@ function RunRow({ run, busy }: { run: RunSummary; busy: boolean }) {
         </button>
       )}
     </li>
+  )
+}
+
+/** Sends a run's finished parts to publishing with the export drawer's "After export" settings. */
+function SendToPublishing({ run }: { run: RunSummary }) {
+  return (
+    <button
+      type="button"
+      data-testid="history-send-to-publishing"
+      title="Add this export's finished parts to the Publish queue (caption and schedule from “After export”)"
+      className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2 text-[12px]"
+      onClick={async () => {
+        const notify = useUiStore.getState().notify
+        try {
+          const { registered } = await platform.publishing.registerRun(run.dir, {
+            ...usePublishStore.getState().afterExport,
+            enabled: true,
+          })
+          notify(`${registered} part(s) sent to publishing`)
+        } catch (err) {
+          notify(errorText(err), 'warn')
+        }
+      }}
+    >
+      <PlatformMark platform="facebook" size={11} /> Publish
+    </button>
   )
 }

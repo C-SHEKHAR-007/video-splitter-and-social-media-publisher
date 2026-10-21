@@ -1,6 +1,7 @@
 import { platform } from '@/platform'
 import { useEditorStore } from '@/store/editorStore'
 import { useExportStore } from '@/store/exportStore'
+import { usePublishStore } from '@/store/publishStore'
 import { usePlaybackStore } from '@/store/playbackStore'
 import { useUiStore } from '@/store/uiStore'
 import { buildBatch, planJobs, submit, type PlannedJob } from './exportService'
@@ -38,7 +39,9 @@ export async function runExport(jobs: PlannedJob[]): Promise<void> {
       projectDir,
       onProgress: (done, total) => exportStore.setPreparing(`Preparing frames… ${done}/${total}`),
     })
-    await submit(batch)
+    // "After export": each finished part goes to publishing (recorded in the run, so a Retry keeps it).
+    const afterExport = usePublishStore.getState().afterExport
+    await submit(afterExport.enabled ? { ...batch, afterExport } : batch)
   } catch (err) {
     const message = errorText(err)
     exportStore.setError(message)
