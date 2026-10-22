@@ -200,6 +200,7 @@ describe('Phase 7 / revision 5: projects in the workspace, and templates', () =>
   it('keeps a crash copy of work that has no project folder yet, and offers it back', async () => {
     await page.getByRole('button', { name: 'New' }).click()
     if (await page.getByTestId('confirm-dialog').count()) await page.getByTestId('confirm-ok').click()
+    await page.getByTestId('welcome-blank').click() // design first, video later
     await page.getByTestId('project-name').fill('Sketch')
     await blurInputs(page)
     await page.getByRole('button', { name: 'Text', exact: true }).click()

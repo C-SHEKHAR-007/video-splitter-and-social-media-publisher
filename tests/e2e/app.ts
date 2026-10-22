@@ -20,7 +20,9 @@ export interface AppHandle {
  * Launches the built app with an isolated ~/.reel-studio and a clean desktop environment.
  * Pass `home` to reuse one across launches (it is then left for the caller to delete).
  */
-export async function launchApp(opts: { home?: string } = {}): Promise<AppHandle> {
+export async function launchApp(
+  opts: { home?: string; env?: Record<string, string> } = {},
+): Promise<AppHandle> {
   ensureFixtures()
   const home = opts.home ?? mkdtempSync(join(tmpdir(), 'reel-e2e-'))
   const app = await electron.launch({
@@ -30,6 +32,7 @@ export async function launchApp(opts: { home?: string } = {}): Promise<AppHandle
       REEL_HOME: home,
       REEL_WORKSPACE: join(home, 'workspace'),
       REEL_QUIT_WITHOUT_ASKING: '1',
+      ...opts.env,
     } as Record<string, string>,
   })
   const logs: string[] = []
@@ -60,7 +63,10 @@ export async function stubOpenDialog(app: ElectronApplication, path: string): Pr
 
 export async function importVideo(handle: AppHandle, path: string, expectedFrames: string): Promise<void> {
   await stubOpenDialog(handle.app, path)
-  await handle.page.getByRole('button', { name: /Import video|Replace video/ }).click()
+  await handle.page
+    .getByRole('button', { name: /Import video|Replace video|Choose a video/ })
+    .first()
+    .click()
   await handle.page
     .getByTestId('source-frames')
     .filter({ hasText: expectedFrames })

@@ -15,7 +15,10 @@ const previewState = () => page.getByTestId('preview-video').getAttribute('data-
 
 async function importFile(path: string, frames: string): Promise<void> {
   await stubOpenDialog(h.app, path)
-  await page.getByRole('button', { name: /Import video|Replace video/ }).click()
+  await page
+    .getByRole('button', { name: /Import video|Replace video|Choose a video/ })
+    .first()
+    .click()
   await page.getByTestId('source-frames').filter({ hasText: frames }).waitFor({ timeout: 15_000 })
 }
 

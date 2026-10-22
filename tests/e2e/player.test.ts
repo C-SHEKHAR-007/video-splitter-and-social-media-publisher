@@ -108,7 +108,7 @@ describe('Phase 2 in the real Electron app', () => {
   })
 
   it('imports a video and shows its probe values', async () => {
-    await page.getByRole('button', { name: 'Import video' }).click()
+    await page.getByTestId('welcome-import').click()
     await expect.poll(() => page.getByTestId('source-frames').textContent(), { timeout: 15_000 }).toBe('899')
     await page.waitForFunction(
       () => document.querySelector<HTMLVideoElement>('[data-testid=preview-video]')!.readyState >= 2,

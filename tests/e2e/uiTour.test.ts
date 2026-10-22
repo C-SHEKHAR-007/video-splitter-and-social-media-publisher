@@ -1,0 +1,247 @@
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { fixture } from '../engine/helpers'
+import { blurInputs, importVideo, launchApp, type AppHandle } from './app'
+
+// A walk through every screen at the smallest window the app allows (1280×800 outside), with mock Meta.
+// It fails on layout gaps a user would see: anything wider than the window, a header that doesn't fit
+// or wraps, controls cut off, page errors. REEL_SCREENSHOT_DIR=<dir> saves each screen as ui-<name>.png.
+let h: AppHandle
+let page: Page
+const errors: string[] = []
+const problems: string[] = []
+const shots = process.env['REEL_SCREENSHOT_DIR']
+
+/** Waits for loading placeholders to go, then checks the layout and takes the screenshot. */
+async function audit(name: string): Promise<void> {
+  await expect.poll(() => page.getByText(/^Loading…$|^Loading\.\.\.$/).count(), { timeout: 15_000 }).toBe(0)
+  await page.waitForTimeout(250) // transitions settle
+  const found = await page.evaluate(() => {
+    const out: string[] = []
+    const doc = document.documentElement
+    if (doc.scrollWidth > doc.clientWidth + 1) out.push(`page is ${doc.scrollWidth}px wide`)
+    const header =
+      document.querySelector<HTMLElement>('[data-testid=app-header]') ?? document.querySelector('header')
+    if (header) {
+      const box = header.getBoundingClientRect()
+      if (header.scrollWidth > header.clientWidth + 1) out.push('header content overflows')
+      if (box.height > 52) out.push(`header is ${Math.round(box.height)}px tall`)
+      for (const el of header.querySelectorAll<HTMLElement>('button, a, [data-testid]')) {
+        // Menus and dialogs rendered from the header float over the page; they are not header items.
+        let floating = false
+        for (let p: HTMLElement | null = el; p && p !== header; p = p.parentElement) {
+          const pos = getComputedStyle(p).position
+          if (pos === 'fixed' || pos === 'absolute') floating = true
+        }
+        const r = el.getBoundingClientRect()
+        if (floating || r.width === 0) continue
+        if (r.height > 40) out.push(`header item wraps: “${el.textContent?.trim().slice(0, 30)}”`)
+        if (r.right > box.right + 1 || r.left < box.left - 1)
+          out.push(`header item cut off: “${el.textContent?.trim().slice(0, 30)}”`)
+      }
+    }
+    // Buttons whose label doesn't fit (clipped text without an ellipsis).
+    for (const b of document.querySelectorAll<HTMLElement>('button')) {
+      const r = b.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0) continue
+      const style = getComputedStyle(b)
+      if (
+        style.overflow === 'hidden' &&
+        b.scrollWidth > b.clientWidth + 2 &&
+        style.textOverflow !== 'ellipsis'
+      )
+        out.push(`clipped button: “${b.textContent?.trim().slice(0, 30)}”`)
+    }
+    return out
+  })
+  for (const f of found) problems.push(`${name}: ${f}`)
+  if (shots) {
+    mkdirSync(shots, { recursive: true })
+    await page.screenshot({ path: join(shots, `ui-${name}.png`) })
+  }
+}
+
+const call = <T>(method: string, params: unknown = {}) =>
+  page.evaluate(
+    ([m, p]) =>
+      (
+        window as unknown as { reel: { publishing: { call: (m: string, p: unknown) => Promise<unknown> } } }
+      ).reel.publishing.call(m as string, p) as Promise<unknown>,
+    [method, params] as const,
+  ) as Promise<T>
+
+beforeAll(async () => {
+  h = await launchApp({ env: { REEL_MOCK_META: '1' } })
+  page = h.page
+  page.on('pageerror', (err) => errors.push(String(err.stack)))
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  await h.app.evaluate(async ({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]!
+    if (win.isMaximized()) win.unmaximize()
+    if (win.isFullScreen()) win.setFullScreen(false)
+    win.setBounds({ x: 40, y: 40, width: 1280, height: 800 })
+    await new Promise((r) => setTimeout(r, 500))
+    win.setContentSize(1280, 767) // what a 1280×800 window leaves inside its frame
+  })
+  // The window's minimum size (electron/window.ts): the content is a little shorter than 800 px.
+  await page.waitForFunction(() => window.innerWidth <= 1281)
+})
+afterAll(async () => {
+  await h?.close()
+})
+
+describe('UI tour at 1280×800', () => {
+  it('Studio: home, editor, export drawer', async () => {
+    await page.getByTestId('welcome').waitFor()
+    await audit('studio-home')
+    await page.getByTestId('welcome-blank').click()
+    await page.getByTestId('stage-import').waitFor()
+    await audit('studio-blank-canvas')
+    await importVideo(h, fixture('burned_1080p2997.mp4'), '899')
+    await page.getByTestId('preset-fb-ig-reel').click()
+    await page.getByTestId('auto-split-button').click()
+    await page.getByTestId('auto-split-seconds').fill('10')
+    await page.getByTestId('auto-split-apply').click()
+    await expect.poll(() => page.getByTestId('part-card').count()).toBe(3)
+    await page.getByRole('button', { name: 'Text', exact: true }).click()
+    await page.getByTestId('text-input').fill('Part {part}/{total}')
+    await blurInputs(page)
+    await audit('studio-editor')
+    await page.keyboard.press('Escape')
+    await audit('studio-canvas-panel')
+
+    await page.keyboard.press('Control+e')
+    await page.getByTestId('after-export-enabled').check()
+    await page.getByTestId('checks-ok').waitFor({ timeout: 30_000 })
+    await audit('studio-export')
+    await page.getByTestId('export-start').click()
+    await page.getByRole('button', { name: 'Close export' }).click()
+    await page.getByTestId('export-status').waitFor({ timeout: 30_000 })
+    await audit('studio-exporting')
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() =>
+            (
+              window as unknown as { __reel: { queue: () => { running: boolean; jobs: unknown[] } } }
+            ).__reel.queue(),
+          ),
+        { timeout: 180_000 },
+      )
+      .toMatchObject({ running: false, jobs: expect.arrayContaining([expect.anything()]) })
+    await page.keyboard.press('Control+e')
+    await audit('studio-export-done')
+    await page.getByRole('button', { name: 'Close export' }).click()
+    await expect
+      .poll(async () => (await call<{ total: number }>('listVideos', {})).total, { timeout: 30_000 })
+      .toBe(3)
+  }, 240_000)
+
+  it('Studio dialogs', async () => {
+    await page.getByTestId('history-button').click()
+    await page.getByTestId('history-dialog').waitFor()
+    await audit('studio-history')
+    await page.keyboard.press('Escape')
+    await page.getByTestId('templates-button').click()
+    await page.getByTestId('template-picker').waitFor()
+    await audit('studio-templates')
+    await page.getByRole('button', { name: 'Close templates' }).click()
+    await page.keyboard.press('?')
+    await page.getByTestId('shortcuts').waitFor()
+    await audit('studio-shortcuts')
+    await page.keyboard.press('Escape')
+  })
+
+  it('Publish: every screen', async () => {
+    await page.getByTestId('mode-publish').click()
+    await page.getByTestId('publish-nav-instagram').click()
+    await page.getByTestId('ig-way-direct').click()
+    await audit('publish-instagram-connect')
+    await page.getByTestId('publish-nav-facebook').click()
+    await page.getByTestId('connect-facebook').click()
+    await page.getByTestId('facebook-card').filter({ hasText: 'Mock Page' }).waitFor({ timeout: 20_000 })
+    await page.getByTestId('publish-nav-instagram').click()
+    await page.getByTestId('link-instagram-page').click()
+    await page.getByTestId('instagram-card').filter({ hasText: 'mock.reels' }).waitFor({ timeout: 15_000 })
+    for (const screen of [
+      'home',
+      'facebook',
+      'queue',
+      'library',
+      'calendar',
+      'instagram',
+      'jobs',
+      'activity',
+      'analytics',
+      'settings',
+    ]) {
+      await page.getByTestId(`publish-nav-${screen}`).click()
+      await audit(`publish-${screen}`)
+    }
+  })
+
+  it('Publish: panels and dialogs', async () => {
+    await page.getByTestId('publish-nav-library').click()
+    await page.getByTestId('publish-video-row').first().click()
+    await page.getByTestId('video-panel').filter({ hasText: 'Facebook' }).waitFor({ timeout: 15_000 })
+    await audit('publish-video-panel')
+    await page.keyboard.press('Escape')
+    await call('updateSettings', { values: { MIN_UPLOAD_GAP_SECONDS: '0' } })
+    await page.getByTestId('publish-nav-queue').click()
+    await page.getByTestId('open-publish-plan').click()
+    await page
+      .getByTestId('publish-plan')
+      .filter({ hasText: 'Schedule on Facebook' })
+      .waitFor({ timeout: 15_000 })
+    await audit('publish-plan')
+    await page.getByTestId('publish-confirm').click()
+    await page.getByTestId('job-panel').filter({ hasText: 'succeeded' }).waitFor({ timeout: 60_000 })
+    await audit('publish-job-panel')
+    await page.keyboard.press('Escape')
+    await page.getByTestId('jobs-dock').click()
+    await page.getByTestId('jobs-dock-panel').waitFor()
+    await audit('jobs-dock')
+    await page.keyboard.press('Escape')
+  })
+
+  it('back in Studio, everything is where it was', async () => {
+    await page.getByTestId('mode-studio').click()
+    await expect.poll(() => page.getByTestId('part-publishing').count(), { timeout: 10_000 }).toBe(3)
+    await audit('studio-badges')
+  })
+
+  it('switches tabs with Ctrl+1 / Ctrl+2, and Studio keys do nothing while Publish is shown', async () => {
+    const layers = () =>
+      page.evaluate(
+        () => (window as unknown as { __reel: { layers: () => unknown[] } }).__reel.layers().length,
+      )
+    await page.getByTestId('layer-row').first().click()
+    await blurInputs(page)
+    const before = await layers()
+    await page.keyboard.press('Control+2')
+    await page.getByTestId('publish-app').waitFor()
+    await page.keyboard.press('Delete')
+    await page.keyboard.press('s')
+    await page.keyboard.press('Control+1')
+    await expect.poll(() => page.getByTestId('studio').isVisible()).toBe(true)
+    expect(await layers()).toBe(before)
+    expect(await page.getByTestId('part-card').count()).toBe(3)
+  })
+
+  it('at the default window size (1440×900) labels appear and still fit', async () => {
+    await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 867))
+    await page.waitForFunction(() => window.innerWidth >= 1440)
+    await expect.poll(() => page.getByTestId('app-header').getByText('Templates').isVisible()).toBe(true)
+    await audit('studio-1440')
+    await page.getByTestId('mode-publish').click()
+    await audit('publish-1440')
+    await page.getByTestId('mode-studio').click()
+  })
+
+  it('found no layout problems or page errors', () => {
+    expect(errors).toEqual([])
+    expect(problems).toEqual([])
+  })
+})
