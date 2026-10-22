@@ -161,6 +161,155 @@ split video… do not restrict a same frame or size"*. So:
   - Preflight now checks for an off-canvas video, uses the 60 fps disk estimate, and warns about heavy
     auto-fit shrink.
 
+### Revision 6: publishing to Facebook and Instagram (0.5.0)
+Reel Studio becomes one app that edits, splits **and publishes**. reel-cli's publishing engine moved in
+(no CLI); the full plan is `docs/plan-reel-studio.md` in the reel-cli repository.
+- **Engine:** reel-cli's services live in `electron/publisher/core/` (framework-free Node, like
+  `electron/engine/`): scan, specs, CSV, scheduling, the Facebook publisher (leases, never-resend,
+  368 pause, reconcile), Instagram (prepare/publish cycle), login. Its tests moved to `tests/publisher/`
+  and run on Electron's own Node (`npm run test:publisher`). Its Drizzle migrations are bundled; a
+  database migrated by reel-cli is recognised (same hashes) and only the app's migration (`0004_app`)
+  is applied.
+- **Publisher process:** `electron/publisher/process.ts` runs in an Electron `utilityProcess`: SQLite,
+  hashing, uploads and re-encodes never block the editor or the export queue, and a crash can't close
+  the app (main restarts it). The service layer (`electron/publisher/app/`) adds jobs (stored, with
+  timelines; one Meta job of a kind at a time; idempotency keys; interrupted on restart), a stored
+  event stream (replayed after a window reload), the scheduler, the login controller, views, the
+  reel-cli import and mock Meta.
+- **Data:** `<workspace>/publishing/` (`publishing.db`, `media/`, `logs/`, `backups/`), so it moves with the
+  workspace; project links are stored relative to the workspace root. Settings live in the database,
+  validated by reel-cli's rules; the Meta app secret and tokens live in the keyring under
+  `reel-studio-publishing` (a 0600 file when there is no keyring).
+- **Protocol:** `shared/publishing.ts` (zod). The window calls `platform.publishing.call(method, params)`;
+  main validates (`parseCall`), checks that files and folders came from a dialog, and forwards; the
+  publisher validates again. Events come back through `platform.publishing.onEvent`. The renderer never
+  sees a token. Main writes the publisher's history entries into `history.json` (main owns project
+  files) and lets the window stream only videos the library returned.
+- **Export runs → publishing:** the export queue gains an additive `onPartDone` hook. With **After
+  export** ticked (off by default), each finished part is registered from the run (keyed by project, run
+  and part, so a Retry or Resume never registers twice), marked Instagram-ready, captioned from a
+  template (`{part} {total} {name} {label}`) and scheduled (next free slots, from a date, or not at
+  all). Parts over 90 s go to Facebook only. The run manifest keeps `afterExport`, so a later Retry
+  applies it too. History offers **Publish** for runs exported earlier.
+- **Screens:** Studio | Publish tabs in the header (Ctrl+1 / Ctrl+2), with the jobs menu and status
+  pill on the right (UI pass below). Publish has Home, Queue, Library, Calendar,
+  Instagram, Jobs, Activity, Analytics, Accounts and Settings; a Video panel and a Job panel open from
+  anywhere. Studio gains the After export section, the "Facebook + Instagram Reel" preset (9:16, safe
+  area, parts ≤ 90 s), publishing badges on part cards and project cards, and publishing events in
+  History.
+- **Safety:** every post goes through a plan and a confirmation; the catch-up rule never posts overdue
+  Instagram posts in a burst (Reschedule to free slots, Post spaced, or Skip); autopilot is off by
+  default; the scheduler refuses to run while reel-cli's worker holds its lock; the reel-cli import works
+  on a copy (SQLite files copied, never written) and leaves the scheduler paused until you start it.
+- **Background:** with posts scheduled, closing the window keeps the app in the tray (setting); Start at
+  login writes `~/.config/autostart/reel-studio.desktop` with `--background`.
+- **Mock Meta:** `REEL_MOCK_META=1` replaces graph.facebook.com, rupload and the login with a local
+  stand-in (tokens in a file under `publishing/`, never the keyring). Used by the e2e test.
+- **Fixes carried over:** an Instagram post that is already prepared can be moved without re-uploading;
+  Facebook videos stuck "processing" for 2 hours show in Home with Check again.
+
+### Facebook and Instagram, separately (0.5.0)
+- **Screens:** Publish has a **Facebook** screen and an **Instagram** screen, each with its own
+  connection and its own list of posts.
+  - The Accounts screen is gone.
+  - Facebook: connect, verify, switch Page, disconnect and analytics access. Then lists of planned (with
+    **Send**), scheduled on Facebook, failed (with **Retry**) and live posts, plus Publish plan,
+    Auto-schedule, Check with Facebook and the limits.
+  - Instagram: the connection, its own **Auto-schedule** (`instagramSchedule`: free Instagram slots,
+    independent of Facebook), quota, catch-up and queue.
+  - The video panel has **Post on Facebook / Instagram** switches. Each platform keeps its own action
+    and time.
+- **Independent connections:**
+  - "Connect with Facebook" no longer adds Instagram unless ticked.
+  - `disconnectInstagram` is new.
+  - Disconnecting the Page removes only a Page-linked Instagram.
+  - The Facebook set-up attention items become optional when Instagram is connected directly.
+- **Two ways to connect Instagram** (`app_state.instagram_login` = `page` | `direct`):
+  - **page:** Instagram API with Facebook Login, as before. Page token, resumable upload to rupload.
+  - **direct:** Instagram API with Instagram Login (`core/instagram/ig-login.ts`).
+    - Browser login through the same localhost callback, or a pasted dashboard token. The token lives
+      in the keychain as `instagram-user`.
+    - Its 60-day expiry is renewed by the scheduler when 30 days or less are left (checked every 6 h).
+    - Publishing goes to `graph.instagram.com`.
+    - Meta documents resumable upload for Facebook Login only, so Reels go by `video_url`.
+      `core/hosting/s3.ts` (SigV4, no SDK, checked against AWS's published example signatures) uploads
+      to the user's S3-compatible bucket and gives Instagram a 24-hour presigned link (or a public URL).
+      The copy is deleted once the container is FINISHED, ERROR or EXPIRED.
+    - Settings: `ig.appId` and `storage.*`; secrets `instagram-app-secret` and `storage-secret-key`.
+    - **Test** uploads, fetches anonymously through the link, and deletes.
+    - Attention items: `instagram-login` (expired or expiring) and `instagram-storage`.
+    - Instagram insights stay Page-only.
+- **Open (needs a real account):** Meta may require an HTTPS redirect URI for the Instagram login. If so,
+  the pasted-token route works.
+- **Tests:**
+  - Publisher: the direct flow end to end on mock Meta and mock S3 (login, storage test, publish by
+    link, copy removed, token renewed, independent disconnects), plus storage missing.
+  - SigV4 against AWS's published example signatures.
+  - e2e `publishingDirect.test.ts`: the direct path through the UI.
+
+### Publishing review (0.5.0)
+An audit of every reel-cli command, setting and behaviour against Reel Studio. Every UI → IPC → publisher →
+engine path is connected. The engine is the reel-cli code, with UI wording and cancel support added.
+Instagram uses Meta's resumable upload (no public URL). Fixed:
+- **Planned Facebook posts never went out by themselves.** Only Publish plan sent them to Facebook, and a
+  post whose time passed was then silently skipped.
+  - Home now flags them (`facebook-pending`, with **Send to Facebook**).
+  - Missed ones get the catch-up rule (`facebook-overdue`, `catchUp` with `platform: 'facebook'`).
+  - Autopilot now also sends READY scheduled and post-now videos (through the same publish run, limits
+    and gaps). It checks every tick and pauses a minute after a hand-off.
+  - Home has an **Automatic publishing** card (background loop and autopilot switches), and the export
+    drawer offers autopilot.
+- **Login:**
+  - Instagram and analytics permissions are optional (`optionalScopes`), so declining them still
+    connects the Page, with a note.
+  - "Reconnect / switch Page" really lets you pick another Page (`switchPage`).
+- **Catch-up never skips silently** when no free slot is found; the post is left as it is.
+- **Mock Meta** keeps its data in `publishing-mock/`. It had written a fake Page and app ID into the real
+  `publishing/` data.
+- **Process and wiring:**
+  - Keep-awake while publish, Instagram and reconcile jobs run.
+  - A publisher that can't open its data says why, instead of "starting" forever.
+  - Export-part registration is serialized: the auto hook and History → Publish can't race.
+  - The "from a date" Instagram time uses the publishing timezone.
+  - A workspace move resets the live-event cursor.
+  - REEL_HOME runs get their own Electron profile, so tests run alongside the everyday app.
+- **UI:**
+  - In-app toasts for publisher notifications.
+  - Every button's publisher error becomes a toast (`act`).
+  - A **Get publishing set up** guide on Home.
+  - Library filters for Reel/Page video and project, plus **Check** (validate), **Recheck files** and
+    **Check with Facebook** (reconcile).
+  - Row quick actions: Send to Facebook, Retry, Skip.
+  - The video panel gains "Post as Reel / Page video", **Recheck file** and **Open project in Studio**.
+- **Tests:**
+  - Publisher: pending and autopilot, Facebook catch-up, declined Instagram.
+  - e2e `publishingFlow.test.ts`: the whole road through the UI, on mock Meta.
+
+### UI pass (0.5.0)
+- **One header for both modes.** The left mode rail is gone. The header now holds:
+  - the brand and the **Studio | Publish** tabs (`mode-studio` / `mode-publish`, Ctrl+1 / Ctrl+2);
+  - in Studio: the project name, file actions, undo and redo;
+  - on the right: the publishing status pill, the **Jobs** menu (export runs and publishing jobs,
+    opening downwards), shortcuts and Export.
+  - At 1280 px the file actions are icons; their labels appear from 1440 px. The Electron/Chromium
+    versions moved to About.
+  - Publish keeps its own section list.
+- **Studio home.** With nothing open, Studio is a full-window home: choose a video, open a project, or
+  **Empty canvas** (design first). That replaces an empty editor with panels and a timeline for no
+  video. The empty-canvas editor shows a slim "No video yet" prompt over the canvas instead of covering
+  it, and there's no timeline until a video is chosen.
+- **Studio keys are Studio-only.** Space, S, Delete, the arrows, Ctrl+Z and the rest do nothing while
+  Publish is shown; before, they edited the hidden project. Dropping a file switches to Studio.
+- **Readable values:**
+  - Times in History and Activity messages use the publishing timezone ("Fri 23 Oct, 09:00"), not
+    ISO strings.
+  - The Instagram queue says "prepares Thu 11:00".
+  - Job results are labelled rows without `null` or `[]`.
+  - Empty analytics charts say so.
+- **Guard:** `tests/e2e/uiTour.test.ts` walks every Studio and Publish screen at the minimum window size
+  (1280×800) and at 1440×900. It fails on horizontal overflow, a header that overflows or wraps,
+  clipped buttons, or page errors. `REEL_SCREENSHOT_DIR` saves every screen.
+
 ## 1. Goal
 
 Import one landscape video, then:

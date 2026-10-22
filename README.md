@@ -5,7 +5,9 @@
 A local-only desktop app for **splitting a video into parts**. You decide the output frame (the video's
 own size, 9:16, 16:9, 1:1, 4:5, or any custom size) and where and how big the video sits in it. You can
 add text, emoji, images or a logo anywhere, and every part is exported as an MP4 with the same design.
-Rendering uses the ffmpeg on your computer, and nothing is uploaded.
+Rendering uses the ffmpeg on your computer. Since 0.5.0 it also **publishes the parts to your Facebook
+Page and Instagram** (see [Publishing](#publishing)); nothing is uploaded unless you set that up and confirm
+a publish plan.
 
 - Spec and build log: [`docs/PLAN.md`](docs/PLAN.md) (§0 lists every design decision and the fixes)
 - Rules for contributors and Claude: [`CLAUDE.md`](CLAUDE.md)
@@ -14,7 +16,7 @@ Rendering uses the ffmpeg on your computer, and nothing is uploaded.
 
 ```bash
 npm install && npm run dist                        # builds dist/reel-studio_<version>_amd64.deb and an AppImage
-sudo apt install ./dist/reel-studio_0.4.0_amd64.deb   # pulls in ffmpeg; sets up the sandbox (AppArmor on 24.04+)
+sudo apt install ./dist/reel-studio_0.5.0_amd64.deb   # pulls in ffmpeg and libsecret; sets up the sandbox (AppArmor on 24.04+)
 ```
 
 **Releases.** `dist/` is rewritten by every build, so released installers are kept outside it:
@@ -96,6 +98,51 @@ The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set
 | Colour            | Within ±3 of the source (BT.709).                                                                                       |
 | Preview vs export | 99.75% of overlay pixels match within ±24.                                                                              |
 
+## Publishing
+
+Switch to **Publish** with the tab in the header (or Ctrl+2; Ctrl+1 goes back to Studio).
+
+1. **Set up:** Publish → Home shows a short **Get publishing set up** guide until you can post.
+   Facebook and Instagram are separate: each has its own screen, connects and disconnects on its own,
+   and every video can go to Facebook, Instagram, or both (the **Post on** switches in the video panel).
+   - **Facebook screen:** add your Meta app ID and secret (Settings → Publishing; the secret goes to
+     the system keyring), then **Connect with Facebook** (the login opens in your browser) and pick the
+     Page.
+   - **Instagram screen**, two ways:
+     - **Through your Facebook Page**: links the professional account connected to the Page; videos
+       upload straight from this computer.
+     - **Log in to Instagram directly** (no Facebook Page needed): add the Instagram app ID and secret
+       (Meta app → Instagram → API setup with Instagram login), register `http://localhost:8585/callback`
+       as a redirect URL there, then log in, or paste a token from the dashboard's *Generate token*. The
+       60-day login is renewed automatically.
+     - Meta only takes Reels from the direct login **by link**, so you also need **video storage**: any
+       S3-compatible bucket (AWS S3, Cloudflare R2, B2, Wasabi, MinIO). Each video is uploaded just
+       before Instagram prepares it, Instagram gets a link valid for 24 hours (the bucket can stay
+       private), and the copy is deleted once Instagram has it. **Test** checks the whole path. Coming from reel-cli? Settings →
+   **Import from reel-cli** brings over the videos, posts, schedules, settings and the Page connection
+   from a copy; the reel-cli folder is never changed, and background publishing stays paused until you
+   start it.
+2. **Export with "After export"** ticked in the export drawer: each part joins the Publish **Queue** as
+   it finishes, with a caption from a template (`{part} {total} {name} {label}`), your hashtags and a
+   schedule on Facebook and Instagram (parts over 90 s go to Facebook only). The **Facebook + Instagram
+   Reel** button under Canvas sets 9:16 and a 90 s part limit.
+3. **Send to Facebook.** Planned posts are in Reel Studio only until they are sent to Facebook, which
+   then schedules each one natively (it goes live at its time even with Reel Studio closed). Either
+   review in Queue or Calendar and press **Publish plan → confirm** (Home shows **Send to Facebook** while
+   anything is waiting), or turn on **Autopilot for Facebook** (Home → Automatic publishing, or in the
+   export drawer) and planned posts are sent by themselves. Instagram posts are prepared and posted by
+   the background loop at their time.
+4. **Follow** it in Home (attention list, next posts, limits), Jobs, Activity and Analytics. Closing the
+   window while posts are scheduled keeps Reel Studio in the tray (Settings → Background).
+
+Safety rules carried over from reel-cli: the same daily limits and gap between uploads, never posting
+twice, the 368 pause (only **Resume publishing** restarts), and the catch-up rule (posts missed while the
+app was closed wait for you: reschedule, post spaced out, or skip). The catch-up rule also covers
+Facebook posts whose time passed before they were sent to Facebook (they would otherwise never go out).
+
+`REEL_MOCK_META=1 npm run dev` runs everything against a local stand-in for Facebook and Instagram. Mock
+mode keeps its data in the workspace's `publishing-mock/` folder, never in the real `publishing/` one.
+
 ## Develop
 
 Requirements: Node 20.19+, and `ffmpeg` and `ffprobe` on PATH.
@@ -106,6 +153,7 @@ npm run dev            # Electron + HMR
 npm test               # unit tests (fast)
 npm run fixtures       # generate test videos into tests/fixtures/
 npm run test:engine    # real ffmpeg: frame accuracy, colour, queue, NVENC (skipped without a GPU)
+npm run test:publisher # publishing engine + service (Electron's Node, mock Graph API)
 npm run test:e2e       # builds, then drives the real app with Playwright
 npm run test:packaged  # packages, then smoke-tests the packaged app.asar
 REEL_DOD=1 npx vitest run --project e2e tests/e2e/definitionOfDone.test.ts
@@ -135,7 +183,7 @@ ffmpeg and ffprobe binaries. The paths are saved in `~/.reel-studio/config.json`
 | Path            | What                                                                                                                         |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `src/`          | The app's UI (React renderer), including `index.html` and brand assets in `src/assets/`                                      |
-| `electron/`     | Main process and preload (Node): ffmpeg engine in `electron/engine/`                                                         |
+| `electron/`     | Main process and preload (Node): ffmpeg engine in `electron/engine/`, publisher process in `electron/publisher/`             |
 | `shared/`       | Types shared by `src/` and `electron/`                                                                                       |
 | `tests/`        | `unit/`, `engine/` (real ffmpeg), `e2e/` (Playwright + Electron), `packaged/`; fixtures are generated into `tests/fixtures/` |
 | `scripts/`      | Fixture generator and the Electron launcher                                                                                  |
@@ -148,10 +196,11 @@ test suites.
 
 ## Where things live
 
-| Path                                                       | What                                      |
-| ---------------------------------------------------------- | ----------------------------------------- |
+| Path                                                       | What                                                                                                                       |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `~/Videos/Reel Studio/projects/<name>/`                    | A project: `project.reelproj`, `source/` (copied video), `exports/<date time>/` (parts + `.reel/run.json`), `history.json` |
-| `~/.reel-studio/autosave/`                                 | Work without a project folder yet, restored on the next launch |
-| `~/.reel-studio/templates/`                                | Your templates                            |
-| `~/.reel-studio/thumbs/`                                   | Cached thumbnails (safe to delete)        |
-| `~/.reel-studio/config.json`, `window.json`, `recent.json` | Settings                                  |
+| `~/Videos/Reel Studio/publishing/`                         | Publishing: `publishing.db`, re-encoded media, logs, backups                                                               |
+| `~/.reel-studio/autosave/`                                 | Work without a project folder yet, restored on the next launch                                                             |
+| `~/.reel-studio/templates/`                                | Your templates                                                                                                             |
+| `~/.reel-studio/thumbs/`                                   | Cached thumbnails (safe to delete)                                                                                         |
+| `~/.reel-studio/config.json`, `window.json`, `recent.json` | Settings                                                                                                                   |

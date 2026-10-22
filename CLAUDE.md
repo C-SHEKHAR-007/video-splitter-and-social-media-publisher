@@ -1,15 +1,17 @@
 # Reel Studio
 
-Local-only Electron app whose core job is **splitting a video into parts**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
+Local-only Electron app whose core job is **splitting a video into parts**, and (since 0.5.0) **publishing them to Facebook and Instagram**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
-The full spec is `docs/PLAN.md` (v2 plus revisions 3–5 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
+The full spec is `docs/PLAN.md` (v2 plus revisions 3–6 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
 
 ## Commands
 - `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
 - `npm test`: Vitest unit tests (Node, fast)
 - `npm run fixtures`: generate test videos into `tests/fixtures/` (gitignored)
 - `npm run test:engine`: real ffmpeg against the fixtures (frame accuracy, colour, variants)
+- `npm run test:publisher`: the publishing engine and service tests, on Electron's own Node (mock Graph API, temp workspaces, in-memory tokens)
 - `npm run test:e2e`: builds, then drives the real Electron app with Playwright
+  - `tests/e2e/uiTour.test.ts` checks every screen at 1280×800 and 1440×900 for overflow, header wrapping and clipped buttons; run it after any UI change (`REEL_SCREENSHOT_DIR=<dir>` saves screenshots).
 - `npm run typecheck`: tsc for renderer, electron/node, and e2e
 - `npm run lint`: ESLint
 - `npm run build`: production build into `out/`
@@ -18,15 +20,17 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–5 at the top). Read the r
 
 ## Layout
 - `electron/`: main process (Node) and preload. `electron/engine/` is framework-free Node (probe, ffmpeg args, runner, queue).
+- `electron/publisher/`: the publisher process (utilityProcess entry `process.ts`). `core/` is reel-cli's engine (framework-free; keep its rules and tests), `app/` the service layer (jobs, events, scheduler, login, views, import, mock Meta). Main side: `publisherHost.ts`, `publishingIpc.ts`, `tray.ts`. Protocol: `shared/publishing.ts`.
 - `src/`: renderer (React). It must not import from `electron/`.
 - `shared/`: types shared by main and renderer.
-- `tests/`: `unit/` (Node), `engine/` (real ffmpeg), `e2e/` (Playwright + Electron), `packaged/`. One `vitest.config.ts` with named projects (`--project unit|engine|e2e|packaged`).
+- `tests/`: `unit/` (Node), `publisher/` (publishing, on Electron's Node), `engine/` (real ffmpeg), `e2e/` (Playwright + Electron), `packaged/`. One `vitest.config.ts` with named projects (`--project unit|publisher|engine|e2e|packaged`).
 - TypeScript: root `tsconfig.json` holds the shared options; `src/`, `electron/` and `tests/` each have their own `tsconfig.json`.
 - `docs/`: `PLAN.md` and the original brief `base.md`.
 - The E2E test hook (`window.__reel`, `src/dev/testHooks.ts`) exists only when main passes `--reel-dev` (unpackaged builds; `appInfo.dev`).
 - Workspace (`electron/engine/workspace.ts`, `shared/workspace.ts`): every project is a folder under `<workspace>/projects/` (default `~/Videos/Reel Studio`, `REEL_WORKSPACE` in tests) with `project.reelproj` (saved continuously), `source/` (a copy of the video; never touch the original), `exports/<date time>/` (one run per export with `.reel/run.json`) and `history.json`.
 - Exports never overwrite: each batch makes a new run folder. Retry/resume re-runs from the run manifest (exact frames, names, design PNGs), never by re-planning from the current project. Failed parts auto-retry (`MAX_ATTEMPTS`).
 - File access: the renderer reads/writes only dialog-picked files, `~/.reel-studio/{templates,autosave}` and `project.reelproj` files in the workspace (`electron/fileAccess.ts`); folders it opens or exports to must be in the workspace. Reading a project authorises only a video path.
+- Publishing data: `<workspace>/publishing/` (database, re-encoded media, logs, backups). Secrets only in the keyring (`reel-studio-publishing`). `REEL_MOCK_META=1` swaps Meta for a local stand-in (e2e).
 - Fonts: only bundled families (`src/render/fontCatalog.ts`); emoji is `Reel Emoji` (see `src/assets/fonts/README.md`). Never rely on system fonts.
 
 ## Rules
@@ -43,6 +47,8 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–5 at the top). Read the r
 - The video is always overlay's main input (see PLAN §7.2, fix F9).
 - `playbackStore` is never undoable; `editorStore` always is; drags use transactions.
 - The renderer process never gets Node access (contextIsolation + sandbox). IPC payloads are zod-validated in main.
+- Publishing: nothing posts without a plan and a confirmation; never post twice (leases, idempotency keys, reconcile before resend); overdue Instagram posts wait for a decision (catch-up rule); tests never touch a real Page, the real keyring or reel-cli's data (fixtures and copies only).
+- The publisher writes only under `<workspace>/publishing/`; main writes project files (history) for it.
 - Don't rewrite working code unnecessarily. After each phase: list the changes and how to test them.
 
 ## Phase status
@@ -56,3 +62,4 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–5 at the top). Read the r
 - [x] Phase 7: Projects and templates
 - [x] Phase 8: Packaging
 - [x] Revision 5 (0.4.0): workspace, copied sources, export runs, history, auto-retry, resume
+- [x] Revision 6 (0.5.0): publishing (Facebook, Instagram), publisher process, After export, Publish screens, tray
