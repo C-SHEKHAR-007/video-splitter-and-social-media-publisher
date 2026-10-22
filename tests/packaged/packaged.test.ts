@@ -37,6 +37,28 @@ afterAll(() => {
 })
 
 describe.skipIf(!existsSync(ASAR))('packaged app (app.asar)', () => {
+  it('starts the publisher process with its native modules (SQLite, keyring)', async () => {
+    const files = listPackage(ASAR, { isPack: false })
+    expect(files).toEqual(expect.arrayContaining(['/out/main/publisher.js']))
+    const unpacked = resolve(ASAR, '..', 'app.asar.unpacked', 'node_modules')
+    expect(existsSync(join(unpacked, 'better-sqlite3', 'prebuilds', 'linux-x64.node'))).toBe(true)
+    // Mock Meta: nothing leaves the machine, tokens stay out of the keyring.
+    const { app, page, home } = await launchPackaged({ REEL_MOCK_META: '1' })
+    try {
+      const health = (await page.evaluate(() =>
+        (
+          window as unknown as { reel: { publishing: { call: (m: string, p: unknown) => Promise<unknown> } } }
+        ).reel.publishing.call('health', {}),
+      )) as Array<{ name: string; status: string }>
+      expect(health.find((c) => c.name === 'database')?.status).toBe('ok')
+      // Mock Meta keeps its own data; the real publishing folder is never touched.
+      expect(existsSync(join(home, 'workspace', 'publishing-mock', 'publishing.db'))).toBe(true)
+      expect(existsSync(join(home, 'workspace', 'publishing'))).toBe(false)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('contains the built app, the bundled emoji font, and nothing from src/ or tests/', () => {
     const files = listPackage(ASAR, { isPack: false })
     expect(files).toEqual(
@@ -70,7 +92,7 @@ describe.skipIf(!existsSync(ASAR))('packaged app (app.asar)', () => {
           filePaths: [p],
         })) as unknown as typeof dialog.showOpenDialog
       }, fixture('burned_1080p2997.mp4'))
-      await page.getByRole('button', { name: 'Import video' }).click()
+      await page.getByTestId('welcome-import').click()
       await page.getByTestId('source-frames').filter({ hasText: '899' }).waitFor({ timeout: 20_000 })
       await page.getByRole('button', { name: 'Text', exact: true }).click()
       await page.getByTestId('text-input').fill('Part {part}/{total} 🔥')
@@ -107,9 +129,19 @@ describe.skipIf(!existsSync(ASAR))('packaged app (app.asar)', () => {
 
   it('remembers the window size between launches', async () => {
     const { app, home } = await launchPackaged()
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]!.setBounds({ x: 40, y: 40, width: 1300, height: 820 }),
-    )
+    // Window managers may ignore a resize sent right after the window appears: ask until it takes.
+    await expect
+      .poll(
+        () =>
+          app.evaluate(async ({ BrowserWindow }) => {
+            const win = BrowserWindow.getAllWindows()[0]!
+            win.setBounds({ x: 40, y: 40, width: 1300, height: 820 })
+            await new Promise((r) => setTimeout(r, 300))
+            return win.getBounds().width
+          }),
+        { timeout: 10_000 },
+      )
+      .toBeLessThanOrEqual(1302)
     await new Promise((r) => setTimeout(r, 800))
     await app.close()
     const second = await electron.launch({
