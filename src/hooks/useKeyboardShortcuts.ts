@@ -4,6 +4,7 @@ import { redo, undo, useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 import { jumpToSplit, splitAtPlayhead } from '@/components/Timeline/timelineActions'
 import { newProject, openProject, saveProject } from '@/services/project/projectActions'
+import { usePublishStore } from '@/store/publishStore'
 
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -21,6 +22,15 @@ export function useKeyboardShortcuts(): void {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
+      // Ctrl+1 / Ctrl+2: Studio / Publish, from anywhere.
+      if (mod && !e.shiftKey && (key === '1' || key === '2')) {
+        e.preventDefault()
+        if (key === '2') useUiStore.getState().setExportOpen(false)
+        usePublishStore.getState().setMode(key === '1' ? 'studio' : 'publish')
+        return
+      }
+      // Everything else edits the project: only while Studio is shown (it stays mounted, hidden, in Publish).
+      if (usePublishStore.getState().mode !== 'studio') return
       // File shortcuts work even while typing in a field.
       if (mod && key === 's') {
         e.preventDefault()

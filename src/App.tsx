@@ -21,10 +21,23 @@ import { Timeline } from './components/Timeline/Timeline'
 import { Transport } from './components/Timeline/Transport'
 import { TopBar } from './components/TopBar/TopBar'
 import { Toast } from './components/ui/Toast'
+import { Welcome } from './components/Brand/Welcome'
+import { useUiStore } from './store/uiStore'
+import { PublishApp } from './components/Publish/PublishApp'
+import { JobPanel } from './components/Publish/JobsScreen'
+import { VideoPanel } from './components/Publish/VideoPanel'
+import { connectPublishing, usePublishStore } from './store/publishStore'
 
 export function App() {
+  const mode = usePublishStore((s) => s.mode)
+  // Nothing open yet: the full-window home (projects, choose a video) instead of an empty editor.
+  const empty = useEditorStore((s) => !s.project.source && s.project.layers.length === 0)
+  const blankCanvas = useUiStore((s) => s.blankCanvas)
+  const home = empty && !blankCanvas
+  const hasSource = useEditorStore((s) => s.project.source !== null)
   useKeyboardShortcuts()
   useEffect(() => connectExportQueue(), [])
+  useEffect(() => connectPublishing(), [])
   useEffect(() => void loadWorkspaceInfo().catch(() => {}), [])
   // Project files opened from the file manager or command line.
   useEffect(() => platform.onOpenFiles((paths) => paths[0] && void openProject(paths[0])), [])
@@ -44,18 +57,36 @@ export function App() {
   }, [])
 
   return (
-    <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[48px_minmax(0,1fr)_auto]">
+    <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[48px_minmax(0,1fr)]">
       <TopBar />
-      <main className="grid min-h-0 grid-cols-[240px_minmax(0,1fr)_300px]">
-        <LayerPanel />
-        <VideoStage />
-        <PropertiesPanel />
-      </main>
-      <footer className="min-w-0 border-t border-line bg-panel">
-        <PartList />
-        <Timeline />
-        <Transport />
-      </footer>
+      {/* Studio stays mounted while you publish, so switching back is instant. */}
+      <div
+        className={`min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] ${mode === 'studio' ? 'grid' : 'hidden'}`}
+        data-testid="studio"
+      >
+        {home ? (
+          <Welcome />
+        ) : (
+          <>
+            <main className="grid min-h-0 grid-cols-[240px_minmax(0,1fr)_300px]">
+              <LayerPanel />
+              <VideoStage />
+              <PropertiesPanel />
+            </main>
+            {/* Parts and the timeline need a video; an empty canvas gets the whole height. */}
+            {hasSource && (
+              <footer className="min-w-0 border-t border-line bg-panel">
+                <PartList />
+                <Timeline />
+                <Transport />
+              </footer>
+            )}
+          </>
+        )}
+      </div>
+      {mode === 'publish' && <PublishApp />}
+      <VideoPanel />
+      <JobPanel />
       <ExportDrawer />
       <Toast />
       <ConfirmDialog />

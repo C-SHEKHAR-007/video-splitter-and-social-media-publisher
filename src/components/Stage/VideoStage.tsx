@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useRenderInput } from '@/hooks/useRenderInput'
 import { useStageScale } from '@/hooks/useStageScale'
 import { useUiStore } from '@/store/uiStore'
@@ -7,7 +7,8 @@ import { InteractionLayer } from './InteractionLayer'
 import { BackgroundCanvas, OverlayCanvas } from './RenderCanvases'
 import { SafeAreaOverlay } from './SafeAreaOverlay'
 import { VideoPreview } from './VideoPreview'
-import { Welcome } from '../Brand/Welcome'
+import { Film } from 'lucide-react'
+import { importVideo } from '@/services/importVideo'
 import { PreviewStatus } from './PreviewStatus'
 
 /**
@@ -27,11 +28,7 @@ export function VideoStage() {
       ref={containerRef}
       className="relative flex min-h-0 items-center justify-center overflow-hidden bg-app"
     >
-      {!project.source && (
-        <div className="absolute inset-0 z-10 bg-app">
-          <Welcome />
-        </div>
-      )}
+      {!project.source && <NoVideoPrompt />}
       {project.source && <PreviewStatus path={project.source.path} />}
       {scale > 0 && (
         <div
@@ -76,7 +73,25 @@ export function VideoStage() {
 function EmptyVideoPlaceholder({ width, height }: { width: number; height: number }) {
   return (
     <div className="absolute inset-0 flex items-center justify-center text-faint" style={{ width, height }}>
-      <span style={{ fontSize: Math.round(Math.min(width, height) / 24) }}>Import a video to start</span>
+      <span style={{ fontSize: Math.round(Math.min(width, height) / 24) }}>The video goes here</span>
+    </div>
+  )
+}
+
+/** Editing on an empty canvas: a slim prompt above it, so the design underneath stays visible. */
+function NoVideoPrompt() {
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <div className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-full border border-line bg-raised/95 py-1 pl-4 pr-1 shadow-xl">
+      <span className="text-muted">{error ?? 'No video yet'}</span>
+      <button
+        type="button"
+        data-testid="stage-import"
+        className="bg-brand-gradient flex h-7 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-white"
+        onClick={async () => setError(await importVideo())}
+      >
+        <Film size={13} /> Choose a video…
+      </button>
     </div>
   )
 }

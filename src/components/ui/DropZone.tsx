@@ -6,6 +6,7 @@ import { fileToAsset } from '@/services/importImage'
 import { importVideo } from '@/services/importVideo'
 import { openProject } from '@/services/project/projectActions'
 import { useEditorStore } from '@/store/editorStore'
+import { usePublishStore } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
 
 /** Drop a video (import / replace), a .reelproj (open) or an image (add as a layer) anywhere on the window. */
@@ -38,6 +39,8 @@ export function DropZone() {
       const notify = useUiStore.getState().notify
       try {
         const dropped = await platform.dropFile(file)
+        // Videos, projects and images all go to the editor: show it if Publish was open.
+        if (dropped.kind !== 'other') usePublishStore.getState().setMode('studio')
         if (dropped.kind === 'video') {
           const error = await importVideo(dropped.path)
           if (error) notify(error, 'warn')

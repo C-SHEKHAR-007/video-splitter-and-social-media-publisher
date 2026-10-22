@@ -49,6 +49,7 @@ export async function newProject(): Promise<void> {
   useEditorStore.getState().loadProject(project)
   useDocumentStore.getState().markNew(project)
   useUiStore.getState().select({ kind: 'none' })
+  useUiStore.getState().setBlankCanvas(false) // back to the home screen
 }
 
 /**

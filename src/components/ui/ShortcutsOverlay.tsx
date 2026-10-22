@@ -35,9 +35,10 @@ const GROUPS: { title: string; items: [string, string][] }[] = [
     title: 'Files',
     items: [
       ['Ctrl + O / Ctrl + S', 'Open / save project'],
-      ['Ctrl + Shift + S', 'Save as'],
+      ['Ctrl + Shift + S', 'Save a copy elsewhere'],
       ['Ctrl + N', 'New project'],
       ['Ctrl + E', 'Export'],
+      ['Ctrl + 1 / Ctrl + 2', 'Studio / Publish'],
       ['?', 'This list'],
     ],
   },

@@ -22,6 +22,9 @@ interface UiState {
   shortcutsOpen: boolean
   setShortcutsOpen: (open: boolean) => void
   setTemplatesOpen: (open: boolean) => void
+  /** Editing without a video ("Start with an empty canvas"), so the home screen gives way to the editor. */
+  blankCanvas: boolean
+  setBlankCanvas: (blankCanvas: boolean) => void
   notice: { id: number; text: string; tone: 'info' | 'warn' } | null
   notify: (text: string, tone?: 'info' | 'warn') => void
 }
@@ -43,6 +46,8 @@ export const useUiStore = create<UiState>()((set) => ({
   shortcutsOpen: false,
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   setTemplatesOpen: (templatesOpen) => set({ templatesOpen }),
+  blankCanvas: false,
+  setBlankCanvas: (blankCanvas) => set({ blankCanvas }),
   notice: null,
   notify: (text, tone = 'info') => set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, text, tone } })),
 }))
