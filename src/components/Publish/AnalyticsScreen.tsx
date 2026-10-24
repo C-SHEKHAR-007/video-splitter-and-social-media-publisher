@@ -5,7 +5,7 @@ import { errorText, pub, usePublishQuery, usePublishStore } from '@/store/publis
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { Segmented } from '../ui/controls'
-import { Card, ErrorNote, PageHeader, PlatformMark, Spinner, Stat } from './ui'
+import { Card, ErrorNote, FileName, PageHeader, PlatformMark, Spinner, Stat } from './ui'
 import { relative } from './format'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -105,7 +105,7 @@ export function AnalyticsScreen() {
                   {data.topPosts.map((p) => (
                     <li key={`${p.platform}-${p.videoId}`} className="flex items-center gap-2">
                       <PlatformMark platform={p.platform} size={13} />
-                      <span className="min-w-0 flex-1 truncate">{p.filename}</span>
+                      <FileName name={p.filename} className="flex-1" />
                       <span className="tabular-nums text-muted">{p.views.toLocaleString()} views</span>
                     </li>
                   ))}

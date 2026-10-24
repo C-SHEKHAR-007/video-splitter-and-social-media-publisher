@@ -84,6 +84,10 @@ export interface InstagramPostView {
   version: number
 }
 
+/** Auto-schedule orders; posts go out in the chosen order, Reels and Page videos alike. */
+export const SCHEDULE_ORDERS = ['filename', 'filename-desc', 'id', 'duration', 'random'] as const
+export type ScheduleOrder = (typeof SCHEDULE_ORDERS)[number]
+
 /** Instagram takes Reels up to 90 s; longer videos go to Facebook only. */
 export const INSTAGRAM_MAX_SECONDS = 90
 
@@ -573,7 +577,7 @@ const ScheduleOptions = z.object({
   ids: ids.optional(),
   days: z.number().int().min(1).max(365).optional(),
   limit: z.number().int().min(1).max(1000).optional(),
-  order: z.enum(['filename', 'id', 'duration', 'random']).optional(),
+  order: z.enum(SCHEDULE_ORDERS).optional(),
   reset: z.boolean().optional(),
   from: iso.optional(),
 })

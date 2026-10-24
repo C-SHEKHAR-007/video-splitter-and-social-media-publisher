@@ -352,6 +352,12 @@ Walked the Publish tab the way it is used: a batch of 3-minute parts with long t
   use the app's state names.
 - **Guard:** `tests/e2e/publishReview.test.ts` (that batch, every Publish screen and dialog; fails on
   cut-off text without a tooltip, overflow or page errors) and `tests/publisher/app/publish-review.test.ts`.
+- **Name order (0.5.3).** Auto-schedule offers **By name, A → Z** and **Z → A** (numeric: part 2
+  before part 10). The app plans `inOrder`: posts go out in the chosen order across Reels and Page
+  videos (each takes its kind's first free slot after the one before; a slot may stay empty). Before,
+  each kind filled its own slots, so a short part could jump ahead of longer ones. reel-cli's core
+  keeps its per-kind fill when `inOrder` is off. Lists show file names with their end kept in view
+  (`FileName`), so part numbers stay readable when a long title is cut short.
 
 ## 1. Goal
 

@@ -101,4 +101,29 @@ describe('publishing long videos without captions', () => {
     expect(attention.some((a) => a.kind === 'no-caption')).toBe(false)
     expect(attention.find((a) => a.kind === 'facebook-pending')?.count).toBe(2)
   })
+
+  it('auto-schedules in name order, A → Z or Z → A, across Reels and Page videos', async () => {
+    // part-2, part-5 and part-9 are short (Reels); the rest 3 minutes (Page videos).
+    ctx = makeService({
+      probe: async (file: string) => mediaInfo({ durationS: /part-[259]\.mp4$/.test(file) ? 30 : 180 }),
+    })
+    await addLong(10)
+    const names = async (order: 'filename' | 'filename-desc') => {
+      const plan = await ctx.call('schedulePreview', { order })
+      const times = plan.rows.map((r) => Date.parse(r.at))
+      expect(times).toEqual([...times].sort((a, b) => a - b))
+      expect(new Set(plan.rows.map((r) => r.target))).toEqual(new Set(['REEL', 'VIDEO']))
+      return plan.rows.map((r) => r.filename.replace('.mp4', ''))
+    }
+    const az = Array.from({ length: 10 }, (_, i) => `part-${i + 1}`)
+    expect(await names('filename')).toEqual(az)
+    expect(await names('filename-desc')).toEqual([...az].reverse())
+
+    await ctx.call('scheduleApply', { order: 'filename' })
+    const saved = (await ctx.call('listVideos', {})).items
+      .slice()
+      .sort((a, b) => Date.parse(a.scheduledAt!) - Date.parse(b.scheduledAt!))
+      .map((v) => v.filename.replace('.mp4', ''))
+    expect(saved).toEqual(az)
+  })
 })

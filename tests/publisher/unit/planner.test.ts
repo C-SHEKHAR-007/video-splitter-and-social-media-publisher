@@ -126,4 +126,50 @@ describe('planSchedule', () => {
       /invalid start date/,
     )
   })
+
+  describe('in order (the app: posts go out in the chosen order)', () => {
+    it('keeps the order across Reels and Page videos, leaving a slot empty when needed', () => {
+      // Page video 100, Reels 1 and 2, Page video 101: Reel slots 09/14/20, Page video slots 12/18.
+      const candidates = [vids(1)[0]!, ...reels(2), vids(1, 101)[0]!]
+      const r = planSchedule(input({ candidates, inOrder: true }))
+      expect(r.assignments.map((a) => [a.id, ist(a.at)])).toEqual([
+        [100, '2026-09-27 12:00'],
+        [1, '2026-09-27 14:00'],
+        [2, '2026-09-27 20:00'],
+        [101, '2026-09-28 12:00'],
+      ])
+      const times = r.assignments.map((a) => a.at.getTime())
+      expect(times).toEqual([...times].sort((a, b) => a - b))
+    })
+
+    it('matches the per-target fill when every video is the same kind', () => {
+      const a = planSchedule(input({ candidates: reels(7) }))
+      const b = planSchedule(input({ candidates: reels(7), inOrder: true }))
+      expect(b.assignments).toEqual(a.assignments)
+    })
+
+    it('skips taken slots and keeps the Reel quota', () => {
+      const taken = new Date('2026-09-27T03:30:00.000Z').getTime() // 09:00 IST
+      const r = planSchedule(
+        input({
+          candidates: reels(3),
+          occupied: [{ target: 'REEL', at: taken }],
+          quotaPer24h: 2,
+          inOrder: true,
+        }),
+      )
+      expect(r.assignments.map((a) => ist(a.at))).toEqual([
+        '2026-09-27 14:00',
+        // 20:00 would be a third Reel within 24 h.
+        '2026-09-28 09:00',
+        '2026-09-28 14:00',
+      ])
+    })
+
+    it('leaves the rest unplaced once one is beyond the horizon, so the order holds', () => {
+      const r = planSchedule(input({ candidates: [...reels(4), ...vids(1)], maxDays: 1, inOrder: true }))
+      expect(r.assignments.map((a) => a.id)).toEqual([1, 2, 3])
+      expect(r.unassigned.map((u) => u.id)).toEqual([4, 100])
+    })
+  })
 })

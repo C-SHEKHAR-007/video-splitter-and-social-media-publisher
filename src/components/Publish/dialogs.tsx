@@ -4,6 +4,7 @@ import type {
   CsvImportView,
   PublishPlan,
   PublishPlanItem,
+  ScheduleOrder,
   SchedulePlanView,
   VideoPatch,
 } from '@shared/publishing'
@@ -12,7 +13,7 @@ import { errorText, newIdempotencyKey, pub, usePublishQuery, usePublishStore } f
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { Modal } from './Modal'
-import { Badge, ErrorNote, Spinner } from './ui'
+import { Badge, ErrorNote, FileName, Spinner } from './ui'
 import { inputClass, toLocalInput, fromLocalInput, when } from './format'
 
 /** Publish plan → confirm: shows exactly what will be sent before anything is. */
@@ -129,7 +130,7 @@ export function PublishPlanDialog({ ids, onClose }: { ids?: number[]; onClose: (
                   {items.slice(0, 50).map((i) => (
                     <li key={i.videoId} className="flex gap-2">
                       <span className="w-12 text-faint">#{i.videoId}</span>
-                      <span className="min-w-0 flex-1 truncate">{i.filename}</span>
+                      <FileName name={i.filename} className="flex-1" />
                       <span className="text-muted">
                         {i.decision.kind === 'schedule'
                           ? when(i.decision.at)
@@ -157,7 +158,7 @@ export function PublishPlanDialog({ ids, onClose }: { ids?: number[]; onClose: (
                 {plan.leftOut.slice(0, 50).map((i) => (
                   <li key={i.videoId} className="flex gap-2">
                     <span className="w-12 text-faint">#{i.videoId}</span>
-                    <span className="min-w-0 flex-1 truncate">{i.filename}</span>
+                    <FileName name={i.filename} className="flex-1" />
                     <span className="text-muted">{i.reason}</span>
                   </li>
                 ))}
@@ -182,7 +183,7 @@ export function PublishPlanDialog({ ids, onClose }: { ids?: number[]; onClose: (
 export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: () => void }) {
   const [from, setFrom] = useState('')
   const [days, setDays] = useState('')
-  const [order, setOrder] = useState<'filename' | 'id' | 'duration' | 'random'>('filename')
+  const [order, setOrder] = useState<ScheduleOrder>('filename')
   const [reset, setReset] = useState(false)
   const [instagram, setInstagram] = useState(true)
   const [plan, setPlan] = useState<SchedulePlanView | null>(null)
@@ -280,10 +281,12 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
           <span className="text-muted">Order</span>
           <select
             className={inputClass}
+            data-testid="schedule-order"
             value={order}
             onChange={(e) => setOrder(e.target.value as typeof order)}
           >
-            <option value="filename">By file name (part order)</option>
+            <option value="filename">By name, A → Z (part 1 first)</option>
+            <option value="filename-desc">By name, Z → A</option>
             <option value="id">Oldest first</option>
             <option value="duration">Shortest first</option>
             <option value="random">Shuffled</option>
@@ -308,7 +311,7 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
             {plan.rows.map((r) => (
               <li key={r.videoId} className="flex items-center gap-2">
                 <span className="w-40 shrink-0 text-muted">{when(r.at)}</span>
-                <span className="min-w-0 flex-1 truncate">{r.filename}</span>
+                <FileName name={r.filename} className="flex-1" />
                 {!r.hasCaption && (
                   <span className="shrink-0 text-warn" title="Add a caption before it’s due">
                     no caption

@@ -184,6 +184,24 @@ export function PlatformMark({ platform, size = 14 }: { platform: SocialPlatform
   )
 }
 
+/**
+ * A file name that keeps its end in view when space runs short ("Long title…_part_09 (2).mp4"), so
+ * parts of one video stay told apart. The full name is the tooltip.
+ */
+export function FileName({ name, className = '' }: { name: string; className?: string }) {
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const keep = Math.min(stem.length, 14)
+  const head = stem.slice(0, stem.length - keep)
+  const tail = name.slice(head.length)
+  return (
+    <span className={`flex min-w-0 whitespace-nowrap ${className}`} title={name}>
+      <span className="truncate">{head}</span>
+      <span className="shrink-0">{tail}</span>
+    </span>
+  )
+}
+
 export function Empty({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line px-6 py-10 text-center">

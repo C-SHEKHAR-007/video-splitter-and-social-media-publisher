@@ -7,7 +7,7 @@ import { Button } from '../ui/Button'
 import { CatchUpDialog } from './CatchUpDialog'
 import { InstagramConnection } from './InstagramConnection'
 import { Modal } from './Modal'
-import { Badge, Card, ErrorNote, Meter, PageHeader, Spinner, StateBadge } from './ui'
+import { Badge, Card, ErrorNote, FileName, Meter, PageHeader, Spinner, StateBadge } from './ui'
 import { inputClass, relative, when } from './format'
 import { STATE_LABEL } from './labels'
 
@@ -210,10 +210,10 @@ function List({
           <StateBadge state={i.state} />
           <button
             type="button"
-            className="min-w-0 flex-1 truncate text-left hover:underline"
+            className="flex min-w-0 flex-1 text-left hover:underline"
             onClick={() => open(i.videoId)}
           >
-            {i.filename}
+            <FileName name={i.filename} />
           </button>
           <span className="w-44 text-[12px] text-muted">{i.dueAt ? when(i.dueAt) : 'now'}</span>
           <span className="w-72 truncate text-[12px]" title={reasonText(i) || undefined}>
@@ -282,7 +282,7 @@ function InstagramScheduleDialog({ onClose }: { onClose: () => void }) {
         <ul className="max-h-72 space-y-1 overflow-y-auto">
           {data.rows.map((r) => (
             <li key={r.videoId} className="flex justify-between gap-3">
-              <span className="truncate">{r.filename}</span>
+              <FileName name={r.filename} />
               <span className="shrink-0 text-muted">{when(r.at)}</span>
             </li>
           ))}

@@ -166,6 +166,17 @@ describe('Publish review: long titles, 3-minute videos, no captions', () => {
     await page.getByTestId('bulk-bar').getByRole('button', { name: 'Schedule' }).click()
     await page.getByText(/video\(s\) get a time/).waitFor({ timeout: 15_000 })
     await audit('auto-schedule')
+    // Name order holds across Reels (part 49 is short) and Page videos, both ways; each name shows its
+    // part number even when cut short.
+    const order = () =>
+      page
+        .getByTestId('auto-schedule')
+        .locator('li')
+        .evaluateAll((lis) => lis.map((li) => /part_(\d+)/.exec(li.textContent ?? '')?.[1]))
+    await expect.poll(order).toEqual(['01', '02', '03', '04', '05', '49'])
+    await page.getByTestId('schedule-order').selectOption('filename-desc')
+    await expect.poll(order).toEqual(['49', '05', '04', '03', '02', '01'])
+    await audit('auto-schedule-desc')
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Publish selected' }).click()
     await page.getByTestId('publish-plan').waitFor()

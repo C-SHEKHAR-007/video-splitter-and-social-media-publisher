@@ -63,4 +63,4 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–7 at the top). Read the r
 - [x] Phase 8: Packaging
 - [x] Revision 5 (0.4.0): workspace, copied sources, export runs, history, auto-retry, resume
 - [x] Revision 6 (0.5.0): publishing (Facebook, Instagram), publisher process, After export, Publish screens, tray
-- [x] Revision 7 (0.5.2): Publish tab review (long Facebook Reels, tooltips for cut-off text, caption and plan warnings)
+- [x] Revision 7 (0.5.2–0.5.3): Publish tab review (long Facebook Reels, tooltips for cut-off text, caption and plan warnings, name-order scheduling)

@@ -18,6 +18,11 @@ export interface PlanInput {
   now: Date
   quotaPer24h: number
   maxDays?: number
+  /**
+   * Keep the candidates' order across targets: each one goes out after the one before it, Reel or
+   * Page video (a slot may stay empty). Without it, each target fills its own slots independently.
+   */
+  inOrder?: boolean
 }
 
 export interface Assignment {
@@ -43,6 +48,7 @@ export function planSchedule(input: PlanInput): PlanResult {
   if (!start.isValid) throw new Error(`invalid start date: ${input.startDate}`)
   const earliest = input.now.getTime() + MIN_SCHEDULE_LEAD_MS
   const maxDays = Math.min(input.maxDays ?? SAFETY_MAX_DAYS, SAFETY_MAX_DAYS)
+  if (input.inOrder) return planInOrder(input, start, earliest, maxDays)
 
   for (const target of ['REEL', 'VIDEO'] as const) {
     const queue = input.candidates.filter((c) => c.target === target)
@@ -74,6 +80,51 @@ export function planSchedule(input: PlanInput): PlanResult {
     }
     for (const c of queue.slice(next))
       result.unassigned.push({ id: c.id, target, reason: `beyond the ${maxDays}-day planning horizon` })
+  }
+  return result
+}
+
+/** One sequence over both targets: each candidate takes its target's first free slot after the last. */
+function planInOrder(input: PlanInput, start: DateTime, earliest: number, maxDays: number): PlanResult {
+  const result: PlanResult = { assignments: [], unassigned: [] }
+  const taken = new Set(input.occupied.map((o) => `${o.target}@${o.at}`))
+  const reelTimes = input.occupied.filter((o) => o.target === 'REEL').map((o) => o.at)
+  let after = earliest - 1
+  let firstDay = 0
+  let horizonReached = false
+  for (const c of input.candidates) {
+    const slots = input.slots[c.target]
+    if (!slots.length) {
+      result.unassigned.push({ id: c.id, target: c.target, reason: 'no posting slots configured' })
+      continue
+    }
+    let found: number | null = null
+    for (let day = firstDay; !horizonReached && day < maxDays && found === null; day++) {
+      const date = start.plus({ days: day })
+      for (const slot of slots) {
+        const [hour, minute] = slot.split(':').map(Number)
+        const at = date.set({ hour, minute, second: 0, millisecond: 0 }).toMillis()
+        if (at <= after || taken.has(`${c.target}@${at}`)) continue
+        if (c.target === 'REEL' && wouldExceedQuota(reelTimes, at, input.quotaPer24h)) continue
+        found = at
+        firstDay = day
+        break
+      }
+    }
+    if (found === null) {
+      // Later candidates must come after this one, so they can't be placed either.
+      horizonReached = true
+      result.unassigned.push({
+        id: c.id,
+        target: c.target,
+        reason: `beyond the ${maxDays}-day planning horizon`,
+      })
+      continue
+    }
+    result.assignments.push({ id: c.id, target: c.target, at: new Date(found) })
+    taken.add(`${c.target}@${found}`)
+    if (c.target === 'REEL') reelTimes.push(found)
+    after = found
   }
   return result
 }

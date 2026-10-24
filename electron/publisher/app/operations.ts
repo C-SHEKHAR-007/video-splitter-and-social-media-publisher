@@ -40,6 +40,8 @@ export function scheduleOptions(
     reset: o.reset,
     maxDays: o.days,
     limit: o.limit,
+    // The app promises the chosen order: posts go out in it, Reels and Page videos alike.
+    inOrder: true,
   }
 }
 

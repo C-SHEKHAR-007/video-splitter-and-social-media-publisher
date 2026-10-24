@@ -9,7 +9,7 @@ import { toIso } from '../utils/time.js'
 import { planSchedule, type Assignment } from './planner.js'
 import { MAX_NATIVE_SCHEDULE_MS } from './windows.js'
 
-export const SCHEDULE_ORDERS = ['filename', 'id', 'duration', 'random'] as const
+export const SCHEDULE_ORDERS = ['filename', 'filename-desc', 'id', 'duration', 'random'] as const
 export type ScheduleOrder = (typeof SCHEDULE_ORDERS)[number]
 
 /** Rows the planner may (re)schedule. */
@@ -28,6 +28,8 @@ export interface ScheduleOptions {
   reset?: boolean
   maxDays?: number
   limit?: number
+  /** Posts go out in `order` across Reels and Page videos (see PlanInput.inOrder). */
+  inOrder?: boolean
 }
 
 export interface PlannedRow extends Assignment {
@@ -98,6 +100,7 @@ export function buildSchedulePlan(db: Db, opts: ScheduleOptions): SchedulePlan {
     now: opts.now,
     quotaPer24h: opts.quotaPer24h,
     maxDays: opts.maxDays,
+    inOrder: opts.inOrder,
   })
 
   const byId = new Map(candidates.map((c) => [c.id, c]))
@@ -178,6 +181,8 @@ function sortCandidates(rows: Video[], order: ScheduleOrder, seed: number): Vide
   switch (order) {
     case 'filename':
       return copy.sort((a, b) => collator.compare(a.filename, b.filename) || a.id - b.id)
+    case 'filename-desc':
+      return copy.sort((a, b) => collator.compare(b.filename, a.filename) || a.id - b.id)
     case 'id':
       return copy.sort((a, b) => a.id - b.id)
     case 'duration':

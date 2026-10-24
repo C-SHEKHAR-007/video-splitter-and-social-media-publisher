@@ -7,7 +7,7 @@ import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { CatchUpDialog } from './CatchUpDialog'
 import { AutoScheduleDialog, BulkEditDialog, PublishPlanDialog } from './dialogs'
-import { Badge, Card, Empty, ErrorNote, Meter, PageHeader, PlatformMark, Spinner, Stat } from './ui'
+import { Badge, Card, Empty, ErrorNote, FileName, Meter, PageHeader, PlatformMark, Spinner, Stat } from './ui'
 import { relative, when } from './format'
 
 export function HomeScreen() {
@@ -102,10 +102,10 @@ export function HomeScreen() {
                     <PlatformMark platform={n.platform} />
                     <button
                       type="button"
-                      className="min-w-0 flex-1 truncate text-left hover:underline"
+                      className="flex min-w-0 flex-1 text-left hover:underline"
                       onClick={() => usePublishStore.getState().openVideo(n.videoId)}
                     >
-                      {n.filename}
+                      <FileName name={n.filename} />
                     </button>
                     <span className="text-[12px] text-muted" title={when(n.at)}>
                       {relative(n.at)}
