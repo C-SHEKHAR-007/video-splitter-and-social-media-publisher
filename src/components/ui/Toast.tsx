@@ -20,10 +20,13 @@ export function Toast() {
     <div
       role="status"
       data-testid="toast"
-      className={`pointer-events-none fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-md border px-3 py-2 shadow-lg ${
-        notice.tone === 'warn' ? 'border-warn/40 bg-[#2a2210] text-warn' : 'border-line bg-raised text-fg'
+      className={`pointer-events-none fixed top-14 left-1/2 z-[70] flex -translate-x-1/2 animate-toast-in items-center gap-2 rounded-xl border px-3.5 py-2.5 shadow-2xl shadow-black/50 backdrop-blur-xl ${
+        notice.tone === 'warn'
+          ? 'border-warn/40 bg-[#2a2210]/90 text-warn'
+          : 'border-line/80 bg-panel/90 text-fg'
       }`}
     >
+      <span className={`status-dot ${notice.tone === 'warn' ? 'text-warn' : 'text-ok'}`} />
       {notice.text}
     </div>
   )

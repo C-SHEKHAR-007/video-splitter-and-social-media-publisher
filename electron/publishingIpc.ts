@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { app, BrowserWindow, dialog, shell, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
+import { isDeveloperLink } from '@shared/developer'
 import { IPC } from '@shared/ipc'
 import {
   AfterExportSchema,
@@ -171,6 +172,11 @@ export function registerPublishingIpc(handle: Handle): void {
       'www.instagram.com',
       'developers.facebook.com',
     ]
+    // About's developer links are allowed one by one (shared/developer.ts).
+    if (isDeveloperLink(url.toString())) {
+      await shell.openExternal(url.toString())
+      return
+    }
     if (url.protocol !== 'https:' || !allowed.includes(url.hostname))
       throw new Error('Only Facebook and Instagram links open from here')
     await shell.openExternal(url.toString())

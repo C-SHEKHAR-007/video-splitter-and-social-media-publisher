@@ -45,7 +45,7 @@ export function fromLocalInput(value: string): string | null {
 }
 
 export const inputClass =
-  'h-8 rounded-md border border-line bg-app px-2 text-[13px] focus:border-faint focus:outline-none disabled:opacity-50'
+  'h-8 rounded-lg border border-line bg-app/70 px-2.5 text-[13px] transition-colors hover:border-faint/70 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50'
 
 /** The project folder relative to the workspace root, as the publisher stores it. */
 export function projectRel(projectDir: string | null, root: string | null): string | null {

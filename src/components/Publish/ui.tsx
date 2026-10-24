@@ -5,10 +5,10 @@ import { STATE_LABEL } from './labels'
 
 export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="mb-4 flex flex-wrap items-end gap-3">
+    <header className="mb-5 flex animate-fade-up flex-wrap items-end gap-3">
       <div className="min-w-0">
-        <h1 className="text-[20px] font-semibold tracking-tight">{title}</h1>
-        {sub && <p className="mt-0.5 text-muted">{sub}</p>}
+        <h1 className="text-[22px] font-semibold tracking-tight">{title}</h1>
+        {sub && <p className="mt-1 text-muted">{sub}</p>}
       </div>
       {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
@@ -31,12 +31,12 @@ export function Card({
   return (
     <section
       data-testid={testId}
-      className={`rounded-xl border border-line bg-panel/80 p-4 shadow-[0_1px_0_rgba(255,255,255,0.03)_inset] ${className}`}
+      className={`glass rounded-xl border border-line/80 p-4 transition-colors hover:border-line ${className}`}
     >
       {(title || action) && (
         <div className="mb-3 flex items-center gap-2">
           {title && (
-            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted">{title}</h2>
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted/80">{title}</h2>
           )}
           {action && <div className="ml-auto">{action}</div>}
         </div>
@@ -46,46 +46,72 @@ export function Card({
   )
 }
 
+/** A number with a tinted icon tile, the way a dashboard leads. */
 export function Stat({
   label,
   value,
   hint,
   tone,
+  icon,
+  iconTone,
 }: {
   label: string
   value: ReactNode
   hint?: ReactNode
   tone?: Tone
+  icon?: ReactNode
+  /** The icon tile's colour (default: the tone, or violet). */
+  iconTone?: Tone
 }) {
   return (
-    <div className="rounded-lg border border-line bg-app/60 px-3 py-2.5">
-      <div className="text-[11px] uppercase tracking-wider text-faint">{label}</div>
-      <div className={`mt-0.5 text-[22px] font-semibold tabular-nums ${tone ? TONE_TEXT[tone] : ''}`}>
+    <div className="glass animate-fade-up rounded-xl border border-line/80 p-3.5 transition-all hover:border-line hover:shadow-lg hover:shadow-black/30">
+      <div className="flex items-center gap-2.5">
+        {icon && (
+          <span
+            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${TONE_TILE[iconTone ?? tone ?? 'info']}`}
+          >
+            {icon}
+          </span>
+        )}
+        <span className="truncate text-[12px] text-muted">{label}</span>
+      </div>
+      <div
+        className={`mt-2.5 text-[24px] font-semibold tracking-tight tabular-nums ${tone ? TONE_TEXT[tone] : ''}`}
+      >
         {value}
       </div>
-      {hint && <div className="text-[11px] text-muted">{hint}</div>}
+      {hint && <div className="mt-0.5 truncate text-[11px] text-muted">{hint}</div>}
     </div>
   )
 }
 
 export type Tone = 'ok' | 'info' | 'warn' | 'error' | 'muted' | 'live'
 
+const TONE_TILE: Record<Tone, string> = {
+  ok: 'bg-ok/15 text-ok',
+  info: 'bg-accent/15 text-accent',
+  warn: 'bg-warn/15 text-warn',
+  error: 'bg-red-500/15 text-red-400',
+  muted: 'bg-white/[0.06] text-muted',
+  live: 'bg-info/15 text-info',
+}
+
 const TONE_TEXT: Record<Tone, string> = {
-  ok: 'text-emerald-400',
-  info: 'text-brand-azure',
+  ok: 'text-ok',
+  info: 'text-violet-300',
   warn: 'text-warn',
   error: 'text-red-400',
   muted: 'text-muted',
-  live: 'text-brand-teal',
+  live: 'text-info',
 }
 
 const TONE_BADGE: Record<Tone, string> = {
-  ok: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
-  info: 'border-brand-azure/30 bg-brand-azure/10 text-sky-300',
-  warn: 'border-warn/30 bg-warn/10 text-warn',
-  error: 'border-red-500/30 bg-red-500/10 text-red-300',
-  muted: 'border-line bg-raised text-muted',
-  live: 'border-brand-teal/30 bg-brand-teal/10 text-brand-teal',
+  ok: 'border-transparent bg-ok/15 text-ok',
+  info: 'border-transparent bg-accent/15 text-violet-300',
+  warn: 'border-transparent bg-warn/15 text-warn',
+  error: 'border-transparent bg-red-500/15 text-red-300',
+  muted: 'border-line/80 bg-white/[0.04] text-muted',
+  live: 'border-transparent bg-info/15 text-info',
 }
 
 export function Badge({
@@ -204,9 +230,11 @@ export function FileName({ name, className = '' }: { name: string; className?: s
 
 export function Empty({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line px-6 py-10 text-center">
-      {icon && <div className="text-faint">{icon}</div>}
-      <p className="font-medium">{title}</p>
+    <div className="flex animate-fade-up flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-panel/30 px-6 py-10 text-center">
+      {icon && (
+        <div className="mb-1 rounded-full bg-accent/10 p-3 text-accent ring-1 ring-accent/20">{icon}</div>
+      )}
+      <p className="text-[14px] font-semibold">{title}</p>
       {children && <div className="max-w-md text-muted">{children}</div>}
     </div>
   )

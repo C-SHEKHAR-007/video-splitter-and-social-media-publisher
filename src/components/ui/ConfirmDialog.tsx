@@ -18,13 +18,13 @@ export function ConfirmDialog() {
   if (!request) return null
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50"
+      className="fixed inset-0 z-[60] flex animate-overlay-in items-center justify-center bg-black/60 backdrop-blur-sm"
       data-testid="confirm-dialog"
     >
       <div
         role="alertdialog"
         aria-labelledby="confirm-title"
-        className="w-[460px] max-w-[calc(100vw-32px)] rounded-lg border border-line bg-raised p-5 shadow-2xl"
+        className="w-[460px] max-w-[calc(100vw-32px)] animate-dialog-in rounded-xl border border-line/80 bg-panel p-5 shadow-2xl shadow-black/60"
       >
         <h2 id="confirm-title" className="mb-2 text-[15px] font-semibold">
           {request.title}
@@ -33,7 +33,7 @@ export function ConfirmDialog() {
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            className="h-8 rounded-md px-3 text-muted hover:bg-panel"
+            className="h-8 rounded-lg px-3 text-muted transition-colors hover:bg-white/[0.06] hover:text-fg"
             onClick={() => answerConfirm(false)}
           >
             Cancel
@@ -42,7 +42,7 @@ export function ConfirmDialog() {
             <button
               type="button"
               data-testid="confirm-alt"
-              className="h-8 rounded-md border border-line px-3 hover:bg-panel"
+              className="h-8 rounded-lg border border-line bg-raised/70 px-3 transition-colors hover:border-faint/70 hover:bg-raised"
               onClick={() => answerConfirm('alt')}
             >
               {request.altLabel}
@@ -52,7 +52,7 @@ export function ConfirmDialog() {
             type="button"
             data-testid="confirm-ok"
             autoFocus
-            className={`h-8 rounded-md px-3 font-medium text-white ${request.tone === 'danger' ? 'bg-red-600' : 'bg-accent'}`}
+            className={`h-8 rounded-lg px-3 font-medium text-white transition-all hover:brightness-110 ${request.tone === 'danger' ? 'bg-red-600 shadow-[0_4px_18px_-4px_rgba(220,38,38,0.6)]' : 'bg-brand-gradient shadow-[0_4px_18px_-4px_rgba(139,92,246,0.65)]'}`}
             onClick={() => answerConfirm(true)}
           >
             {request.confirmLabel}

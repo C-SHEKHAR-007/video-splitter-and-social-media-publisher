@@ -547,7 +547,7 @@ function PostFacts({ lines, link }: { lines: Array<string | null>; link: string 
       {link && (
         <button
           type="button"
-          className="flex items-center gap-1 text-brand-azure hover:underline"
+          className="flex items-center gap-1 text-violet-300 hover:underline"
           onClick={() => void platform.publishing.openExternal(link)}
         >
           <ExternalLink size={12} /> Open the post
@@ -598,7 +598,7 @@ function PlatformChip(props: {
       }
       onClick={() => props.onToggle(!props.on)}
       className={`flex h-7 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors disabled:opacity-50 ${
-        props.on ? 'border-brand-azure/60 bg-accent-soft text-fg' : 'border-line text-muted hover:text-fg'
+        props.on ? 'border-accent/60 bg-accent-soft text-fg' : 'border-line text-muted hover:text-fg'
       }`}
     >
       <PlatformMark platform={props.platform} size={12} />

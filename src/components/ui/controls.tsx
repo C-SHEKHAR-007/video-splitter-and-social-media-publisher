@@ -17,7 +17,7 @@ function useCommitOnUnmount(): void {
 }
 
 const inputClass =
-  'h-7 w-full min-w-0 rounded-md border border-line bg-app px-2 text-[12px] text-fg focus:border-faint focus:outline-none disabled:opacity-40'
+  'h-7 w-full min-w-0 rounded-md border border-line bg-app/70 px-2 text-[12px] text-fg transition-colors hover:border-faint/70 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-40'
 
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -169,14 +169,14 @@ export function Segmented<T extends string>(props: {
   onChange: (v: T) => void
 }) {
   return (
-    <div className="flex min-w-0 flex-1 rounded-md border border-line bg-app p-0.5">
+    <div className="flex min-w-0 flex-1 rounded-lg border border-line bg-app/70 p-0.5">
       {props.options.map((o) => (
         <button
           key={o.value}
           type="button"
           title={o.title}
           aria-pressed={props.value === o.value}
-          className={`flex h-6 flex-1 items-center justify-center rounded text-[12px] ${props.value === o.value ? 'bg-raised text-fg' : 'text-muted hover:text-fg'}`}
+          className={`flex h-6 flex-1 items-center justify-center rounded text-[12px] ${props.value === o.value ? 'bg-accent/15 text-fg shadow-[inset_0_0_0_1px_rgba(139,92,246,0.3)]' : 'text-muted hover:text-fg'}`}
           onClick={() => props.onChange(o.value)}
         >
           {o.label}
@@ -234,7 +234,7 @@ export function TextArea(props: {
       ref={setEl}
       data-testid={props.testId}
       rows={3}
-      className="w-full resize-y rounded-md border border-line bg-app px-2 py-1.5 text-[13px] text-fg focus:border-faint focus:outline-none"
+      className="w-full resize-y rounded-md border border-line bg-app/70 px-2 py-1.5 text-[13px] text-fg transition-colors focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
       value={props.value}
       {...txn}
       onChange={(e) => props.onChange(e.target.value)}

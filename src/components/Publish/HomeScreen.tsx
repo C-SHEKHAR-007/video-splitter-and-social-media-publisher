@@ -1,5 +1,18 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, ArrowRight, CheckCircle2, Circle, Info, RefreshCw, Send, XCircle } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowRight,
+  CalendarClock,
+  CheckCircle2,
+  Circle,
+  Info,
+  Library,
+  Radio,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  XCircle,
+} from 'lucide-react'
 import type { AttentionItem, Overview } from '@shared/publishing'
 import { askConfirm } from '@/store/confirmStore'
 import { act, errorText, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
@@ -45,7 +58,12 @@ export function HomeScreen() {
       <SetupGuide libraryTotal={o.total} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="home-stats">
-        <Stat label="In the library" value={o.total} hint={`${o.counts.NEW} not planned yet`} />
+        <Stat
+          label="In the library"
+          value={o.total}
+          hint={`${o.counts.NEW} not planned yet`}
+          icon={<Library size={16} />}
+        />
         <Stat
           label="Waiting to post"
           value={
@@ -57,18 +75,22 @@ export function HomeScreen() {
           }
           hint="Facebook and Instagram"
           tone="info"
+          icon={<CalendarClock size={16} />}
         />
         <Stat
           label="Live"
           value={live}
           hint={`${o.counts.PUBLISHED} Facebook · ${o.instagramCounts.PUBLISHED ?? 0} Instagram`}
           tone="live"
+          icon={<Radio size={16} />}
         />
         <Stat
           label="Need a look"
           value={o.counts.FAILED + (o.instagramCounts.FAILED ?? 0)}
           hint="failed"
           tone={o.counts.FAILED + (o.instagramCounts.FAILED ?? 0) ? 'error' : 'muted'}
+          iconTone={o.counts.FAILED + (o.instagramCounts.FAILED ?? 0) ? 'error' : 'ok'}
+          icon={<ShieldAlert size={16} />}
         />
       </div>
 
@@ -146,7 +168,7 @@ function AttentionRow({ item }: { item: AttentionItem }) {
     ) : item.severity === 'warn' ? (
       <AlertTriangle size={16} className="text-warn" />
     ) : (
-      <Info size={16} className="text-brand-azure" />
+      <Info size={16} className="text-info" />
     )
   const run = (p: Promise<unknown>, ok: string) =>
     void p.then(() => notify(ok)).catch((err: unknown) => notify(errorText(err), 'warn'))
@@ -380,7 +402,7 @@ function Switch(props: {
         data-testid={props.testId}
         onClick={() => props.onChange(!props.on)}
         className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${
-          props.on ? 'bg-brand-azure' : 'bg-raised ring-1 ring-line'
+          props.on ? 'bg-accent shadow-[0_0_12px_rgba(139,92,246,0.5)]' : 'bg-raised ring-1 ring-line'
         }`}
       >
         <span
@@ -434,7 +456,7 @@ function SetupGuide({ libraryTotal }: { libraryTotal: number }) {
   return (
     <section
       data-testid="setup-guide"
-      className="mb-4 rounded-xl border border-brand-azure/40 bg-[linear-gradient(120deg,rgba(39,110,253,0.12),rgba(190,78,252,0.08))] p-4"
+      className="glass glow-border mb-4 animate-fade-up rounded-xl p-4"
     >
       <h2 className="mb-3 text-[14px] font-semibold">Get publishing set up</h2>
       <ol className="grid gap-2 md:grid-cols-3">
@@ -444,7 +466,7 @@ function SetupGuide({ libraryTotal }: { libraryTotal: number }) {
             data-testid="setup-step"
             data-done={st.done}
             className={`flex flex-col gap-1.5 rounded-lg border p-3 ${
-              st === next ? 'border-brand-azure/60 bg-app/70' : 'border-line bg-app/40'
+              st === next ? 'border-accent/60 bg-accent/10' : 'border-line bg-app/40'
             }`}
           >
             <span className="flex items-center gap-2 font-medium">

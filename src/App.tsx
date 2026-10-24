@@ -59,43 +59,49 @@ export function App() {
   }, [])
 
   return (
-    <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[48px_minmax(0,1fr)]">
-      <TopBar />
-      {/* Studio stays mounted while you publish, so switching back is instant. */}
-      <div
-        className={`min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] ${mode === 'studio' ? 'grid' : 'hidden'}`}
-        data-testid="studio"
-      >
-        {home ? (
-          <Welcome />
-        ) : (
-          <>
-            <main className="grid min-h-0 grid-cols-[240px_minmax(0,1fr)_300px]">
-              <LayerPanel />
-              <VideoStage />
-              <PropertiesPanel />
-            </main>
-            {/* Parts and the timeline need a video; an empty canvas gets the whole height. */}
-            {hasSource && (
-              <footer className="min-w-0 border-t border-line bg-panel">
-                <PartList />
-                <Timeline />
-                <Transport />
-              </footer>
-            )}
-          </>
-        )}
+    <>
+      {/* The ambient colour behind every surface (index.css). */}
+      <div className="app-backdrop" aria-hidden="true">
+        <div className="grid-layer" />
       </div>
-      {mode === 'publish' && <PublishApp />}
-      <VideoPanel />
-      <JobPanel />
-      <ExportDrawer />
-      <Toast />
-      <ConfirmDialog />
-      <ShortcutsOverlay />
-      <HistoryDialog />
-      <CopyProgress />
-      <DropZone />
-    </div>
+      <div className="relative grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[48px_minmax(0,1fr)]">
+        <TopBar />
+        {/* Studio stays mounted while you publish, so switching back is instant. */}
+        <div
+          className={`min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] ${mode === 'studio' ? 'grid' : 'hidden'}`}
+          data-testid="studio"
+        >
+          {home ? (
+            <Welcome />
+          ) : (
+            <>
+              <main className="grid min-h-0 grid-cols-[240px_minmax(0,1fr)_300px]">
+                <LayerPanel />
+                <VideoStage />
+                <PropertiesPanel />
+              </main>
+              {/* Parts and the timeline need a video; an empty canvas gets the whole height. */}
+              {hasSource && (
+                <footer className="min-w-0 border-t border-line bg-panel/90">
+                  <PartList />
+                  <Timeline />
+                  <Transport />
+                </footer>
+              )}
+            </>
+          )}
+        </div>
+        {mode === 'publish' && <PublishApp />}
+        <VideoPanel />
+        <JobPanel />
+        <ExportDrawer />
+        <Toast />
+        <ConfirmDialog />
+        <ShortcutsOverlay />
+        <HistoryDialog />
+        <CopyProgress />
+        <DropZone />
+      </div>
+    </>
   )
 }

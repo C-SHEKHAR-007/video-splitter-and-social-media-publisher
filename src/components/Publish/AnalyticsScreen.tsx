@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { RefreshCw, ShieldAlert, Timer } from 'lucide-react'
 import type { AnalyticsView } from '@shared/publishing'
 import { errorText, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
@@ -57,17 +57,30 @@ export function AnalyticsScreen() {
       {data && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Posted on Facebook" value={data.posted.facebook} tone="info" />
-            <Stat label="Posted on Instagram" value={data.posted.instagram} tone="live" />
+            <Stat
+              label="Posted on Facebook"
+              value={data.posted.facebook}
+              tone="info"
+              icon={<PlatformMark platform="facebook" size={16} />}
+            />
+            <Stat
+              label="Posted on Instagram"
+              value={data.posted.instagram}
+              tone="live"
+              icon={<PlatformMark platform="instagram" size={16} />}
+            />
             <Stat
               label="Export → live"
               value={data.avgMinutesToLive === null ? '—' : formatMinutes(data.avgMinutesToLive)}
               hint="average, parts made in Reel Studio"
+              icon={<Timer size={16} />}
             />
             <Stat
               label="Failures"
               value={data.failures.reduce((t, f) => t + f.count, 0)}
               tone={data.failures.length ? 'error' : 'muted'}
+              iconTone={data.failures.length ? 'error' : 'ok'}
+              icon={<ShieldAlert size={16} />}
             />
           </div>
           {!data.insightsAvailable && (
@@ -75,7 +88,7 @@ export function AnalyticsScreen() {
               Views and reach need analytics access (one more Facebook login).{' '}
               <button
                 type="button"
-                className="text-brand-azure hover:underline"
+                className="text-violet-300 hover:underline"
                 onClick={() => go('facebook')}
               >
                 Grant it in Accounts
@@ -195,7 +208,7 @@ function UploadBars({ data }: { data: AnalyticsView }) {
       {data.uploadsPerDay.map((d) => (
         <div
           key={d.day}
-          className="flex-1 rounded-t-sm bg-brand-azure/70"
+          className="flex-1 rounded-t-sm bg-accent/70"
           style={{ height: `${(d.uploads / max) * 100}%` }}
           title={`${d.day}: ${d.uploads}`}
         />

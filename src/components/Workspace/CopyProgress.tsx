@@ -9,13 +9,13 @@ export function CopyProgress() {
   const percent = Math.round(copy.fraction * 100)
   return (
     <div
-      className="fixed inset-0 z-[55] flex items-center justify-center bg-black/50"
+      className="fixed inset-0 z-[55] flex animate-overlay-in items-center justify-center bg-black/60 backdrop-blur-sm"
       data-testid="copy-progress"
     >
       <div
         role="dialog"
         aria-labelledby="copy-title"
-        className="w-[420px] rounded-lg border border-line bg-raised p-5 shadow-2xl"
+        className="w-[420px] animate-dialog-in rounded-xl border border-line/80 bg-panel p-5 shadow-2xl shadow-black/60"
       >
         <h2 id="copy-title" className="mb-1 flex items-center gap-2 text-[15px] font-semibold">
           <Loader2 size={15} className="animate-spin" /> Copying the video into the project

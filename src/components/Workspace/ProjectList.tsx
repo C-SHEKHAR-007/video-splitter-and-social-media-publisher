@@ -39,7 +39,7 @@ export function ProjectList() {
   return (
     <div className="w-full" data-testid="project-list">
       <div className="mb-2 flex items-center gap-2">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Projects</h2>
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted/80">Projects</h2>
         <span
           className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-faint"
           title={root ?? ''}
@@ -79,10 +79,12 @@ export function ProjectList() {
                 data-testid="project-item"
                 data-name={p.name}
                 title={p.dir}
-                className="flex w-full items-center gap-3 rounded-md border border-line bg-panel px-3 py-2 text-left hover:border-faint"
+                className="glass flex w-full items-center gap-3 rounded-lg border border-line/80 px-3 py-2.5 text-left transition-all hover:border-accent/40 hover:shadow-lg hover:shadow-black/30"
                 onClick={() => void openProject(p.projectPath)}
               >
-                <Film size={16} className="shrink-0 text-muted" />
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">
+                  <Film size={15} />
+                </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{p.name}</span>
                   <span className="block truncate text-[11px] text-faint">

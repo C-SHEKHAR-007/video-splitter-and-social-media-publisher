@@ -61,7 +61,7 @@ export function LayerPanel() {
   }
 
   return (
-    <aside className="flex min-h-0 flex-col overflow-y-auto border-r border-line bg-panel">
+    <aside className="flex min-h-0 flex-col overflow-y-auto border-r border-line bg-panel/85">
       <PanelSection title="Source">
         <Button
           className="w-full justify-center"
@@ -123,7 +123,7 @@ function AddButton({ icon, label, onClick }: { icon: ReactNode; label: string; o
     <button
       type="button"
       onClick={onClick}
-      className="flex h-14 flex-col items-center justify-center gap-1 rounded-md border border-line bg-raised text-[12px] transition hover:border-faint"
+      className="flex h-14 flex-col items-center justify-center gap-1 rounded-lg border border-line bg-raised/70 text-[12px] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-all hover:border-accent/50 hover:bg-accent/10 hover:text-fg"
     >
       {icon}
       {label}

@@ -104,7 +104,7 @@ function ExportSummary() {
   const rendering = queue.jobs.find((j) => j.status === 'rendering')
   return (
     <div className="flex items-center gap-3">
-      <Clapperboard size={16} className="text-brand-azure" />
+      <Clapperboard size={16} className="text-accent" />
       <span className="flex-1">
         {queue.running ? `Exporting ${rendering?.label ?? ''}` : 'Last export'} · {done}/{queue.jobs.length}{' '}
         parts

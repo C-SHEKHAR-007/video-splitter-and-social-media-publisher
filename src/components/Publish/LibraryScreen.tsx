@@ -255,7 +255,7 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
 
       {ids.length > 0 && (
         <div
-          className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-brand-azure/40 bg-raised/95 px-3 py-2 backdrop-blur"
+          className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-accent/40 bg-panel/90 px-3 py-2 shadow-lg shadow-black/40 backdrop-blur-xl"
           data-testid="bulk-bar"
         >
           <span className="font-medium">{ids.length} selected</span>

@@ -76,8 +76,7 @@ describe('Phase 6: export manager drawer', () => {
 
   it('warns about text that overflows in any part, and about the safe area', async () => {
     await page
-      .getByTestId('export-drawer')
-      .locator('div.bg-black\\/40')
+      .getByTestId('export-drawer-backdrop')
       .click({ position: { x: 10, y: 10 } })
     await page.getByTestId('layer-row').first().click()
     await page.getByTestId('auto-fit').uncheck()
@@ -97,8 +96,7 @@ describe('Phase 6: export manager drawer', () => {
     expect(await page.getByTestId('export-start').isDisabled()).toBe(false)
     await page.keyboard.press('Escape')
     await page
-      .getByTestId('export-drawer')
-      .locator('div.bg-black\\/40')
+      .getByTestId('export-drawer-backdrop')
       .click({ position: { x: 10, y: 10 } })
     await page.keyboard.press('Control+z')
     await page.keyboard.press('Control+z')
@@ -163,8 +161,7 @@ describe('Phase 6: export manager drawer', () => {
 
   it('lists every export in History', async () => {
     await page
-      .getByTestId('export-drawer')
-      .locator('div.bg-black\\/40')
+      .getByTestId('export-drawer-backdrop')
       .click({ position: { x: 10, y: 10 } })
     await page.getByTestId('history-button').click()
     await page.getByTestId('history-dialog').waitFor()

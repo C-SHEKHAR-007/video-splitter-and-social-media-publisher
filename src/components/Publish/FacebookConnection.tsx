@@ -233,7 +233,7 @@ function LoginProgress() {
           {login.url && (
             <button
               type="button"
-              className="text-[12px] text-brand-azure hover:underline"
+              className="text-[12px] text-violet-300 hover:underline"
               onClick={() => void navigator.clipboard.writeText(login.url)}
             >
               Copy the login link

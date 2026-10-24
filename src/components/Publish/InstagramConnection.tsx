@@ -188,7 +188,7 @@ function WayOption(props: {
       aria-pressed={props.active}
       onClick={props.onClick}
       className={`rounded-lg border p-3 text-left transition-colors ${
-        props.active ? 'border-brand-azure/70 bg-accent-soft' : 'border-line bg-app/40 hover:border-faint'
+        props.active ? 'border-accent/70 bg-accent-soft' : 'border-line bg-app/40 hover:border-faint'
       }`}
     >
       <span className="mb-1 block font-medium">{props.title}</span>

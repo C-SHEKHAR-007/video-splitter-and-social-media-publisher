@@ -12,18 +12,39 @@ import { LibraryScreen } from './LibraryScreen'
 import { SettingsScreen } from './SettingsScreen'
 import { PlatformMark } from './ui'
 
-const NAV: Array<{ screen: PublishScreen; label: string; icon: ReactNode }> = [
-  { screen: 'home', label: 'Home', icon: <Gauge size={16} /> },
-  { screen: 'facebook', label: 'Facebook', icon: <PlatformMark platform="facebook" size={15} /> },
-  { screen: 'instagram', label: 'Instagram', icon: <PlatformMark platform="instagram" size={15} /> },
-  { screen: 'queue', label: 'Queue', icon: <ListTodo size={16} /> },
-  { screen: 'library', label: 'Library', icon: <Library size={16} /> },
-  { screen: 'calendar', label: 'Calendar', icon: <CalendarDays size={16} /> },
-  { screen: 'jobs', label: 'Jobs', icon: <ListChecks size={16} /> },
-  { screen: 'activity', label: 'Activity', icon: <Activity size={16} /> },
-  { screen: 'analytics', label: 'Analytics', icon: <BarChart3 size={16} /> },
-  { screen: 'settings', label: 'Settings', icon: <Cog size={16} /> },
+interface NavItem {
+  screen: PublishScreen
+  label: string
+  icon: ReactNode
+}
+
+const NAV: Array<{ label?: string; items: NavItem[] }> = [
+  { items: [{ screen: 'home', label: 'Home', icon: <Gauge size={16} /> }] },
+  {
+    label: 'Platforms',
+    items: [
+      { screen: 'facebook', label: 'Facebook', icon: <PlatformMark platform="facebook" size={15} /> },
+      { screen: 'instagram', label: 'Instagram', icon: <PlatformMark platform="instagram" size={15} /> },
+    ],
+  },
+  {
+    label: 'Content',
+    items: [
+      { screen: 'queue', label: 'Queue', icon: <ListTodo size={16} /> },
+      { screen: 'library', label: 'Library', icon: <Library size={16} /> },
+      { screen: 'calendar', label: 'Calendar', icon: <CalendarDays size={16} /> },
+    ],
+  },
+  {
+    label: 'Insights',
+    items: [
+      { screen: 'jobs', label: 'Jobs', icon: <ListChecks size={16} /> },
+      { screen: 'activity', label: 'Activity', icon: <Activity size={16} /> },
+      { screen: 'analytics', label: 'Analytics', icon: <BarChart3 size={16} /> },
+    ],
+  },
 ]
+const SETTINGS: NavItem = { screen: 'settings', label: 'Settings', icon: <Cog size={16} /> }
 
 /** Publish mode: everything about Facebook and Instagram, next to Studio. */
 export function PublishApp() {
@@ -38,48 +59,43 @@ export function PublishApp() {
   const running = usePublishStore(
     (s) => s.jobs.filter((j) => j.status === 'running' || j.status === 'queued').length,
   )
+  const badgeFor = (s: PublishScreen) =>
+    s === 'home' ? attention : s === 'jobs' ? running : s === 'queue' ? failing : 0
 
   return (
     <div className="grid min-h-0 grid-cols-[200px_minmax(0,1fr)]" data-testid="publish-app">
       <nav
-        className="flex min-h-0 flex-col gap-0.5 border-r border-line bg-panel px-2 py-3"
+        className="flex min-h-0 flex-col border-r border-line/70 bg-panel/70 px-2.5 py-3 backdrop-blur-xl"
         aria-label="Publish"
       >
-        {NAV.map((n) => {
-          const badge =
-            n.screen === 'home'
-              ? attention
-              : n.screen === 'jobs'
-                ? running
-                : n.screen === 'queue'
-                  ? failing
-                  : 0
-          return (
-            <button
-              key={n.screen}
-              type="button"
-              data-testid={`publish-nav-${n.screen}`}
-              aria-current={screen === n.screen ? 'page' : undefined}
-              onClick={() => go(n.screen)}
-              className={`flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-left transition ${
-                screen === n.screen
-                  ? 'bg-accent-soft text-fg shadow-[inset_2px_0_0_var(--color-brand-azure)]'
-                  : 'text-muted hover:bg-raised hover:text-fg'
-              }`}
-            >
-              {n.icon}
-              <span className="flex-1">{n.label}</span>
-              {badge > 0 && (
-                <span className="rounded-full bg-raised px-1.5 text-[11px] tabular-nums text-fg">
-                  {badge}
-                </span>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {NAV.map((section, i) => (
+            <div key={i} className={i ? 'mt-4' : ''}>
+              {section.label && (
+                <p className="px-2.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-faint">
+                  {section.label}
+                </p>
               )}
-            </button>
-          )
-        })}
+              <div className="grid gap-0.5">
+                {section.items.map((n) => (
+                  <NavButton
+                    key={n.screen}
+                    item={n}
+                    active={screen === n.screen}
+                    badge={badgeFor(n.screen)}
+                    go={go}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-2 border-t border-line/60 pt-2">
+          <NavButton item={SETTINGS} active={screen === 'settings'} badge={0} go={go} />
+        </div>
       </nav>
-      <div className="relative min-h-0 overflow-y-auto bg-[radial-gradient(1200px_500px_at_80%_-10%,rgba(39,110,253,0.10),transparent)]">
-        <div className="mx-auto max-w-[1280px] px-6 py-5">
+      <div className="relative min-h-0 overflow-y-auto">
+        <div className="mx-auto max-w-[1280px] px-7 py-6">
           {screen === 'home' && <HomeScreen />}
           {screen === 'queue' && <LibraryScreen mode="queue" />}
           {screen === 'library' && <LibraryScreen mode="library" />}
@@ -93,5 +109,47 @@ export function PublishApp() {
         </div>
       </div>
     </div>
+  )
+}
+
+function NavButton({
+  item,
+  active,
+  badge,
+  go,
+}: {
+  item: NavItem
+  active: boolean
+  badge: number
+  go: (screen: PublishScreen) => void
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={`publish-nav-${item.screen}`}
+      aria-current={active ? 'page' : undefined}
+      onClick={() => go(item.screen)}
+      className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-all duration-150 ${
+        active
+          ? 'bg-accent/15 font-medium text-fg shadow-[inset_0_0_0_1px_rgba(139,92,246,0.25)]'
+          : 'text-muted hover:bg-white/[0.05] hover:text-fg'
+      }`}
+    >
+      <span
+        className={`inline-flex w-4 justify-center ${active ? 'text-accent drop-shadow-[0_0_6px_rgba(139,92,246,0.7)]' : ''}`}
+      >
+        {item.icon}
+      </span>
+      <span className="flex-1">{item.label}</span>
+      {badge > 0 && (
+        <span
+          className={`rounded-full px-1.5 text-[11px] font-medium tabular-nums ${
+            active ? 'bg-accent/25 text-violet-200' : 'bg-white/[0.07] text-fg'
+          }`}
+        >
+          {badge}
+        </span>
+      )}
+    </button>
   )
 }

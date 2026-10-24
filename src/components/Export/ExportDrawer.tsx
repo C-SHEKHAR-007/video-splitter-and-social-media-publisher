@@ -100,8 +100,12 @@ export function ExportDrawer() {
 
   return (
     <div className="fixed inset-0 z-40" data-testid="export-drawer">
-      <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
-      <aside className="absolute bottom-0 right-0 top-0 flex w-[480px] flex-col border-l border-line bg-panel shadow-2xl">
+      <div
+        data-testid="export-drawer-backdrop"
+        className="absolute inset-0 animate-overlay-in bg-black/50 backdrop-blur-[2px]"
+        onClick={() => setOpen(false)}
+      />
+      <aside className="absolute bottom-0 right-0 top-0 flex w-[480px] animate-drawer-in flex-col border-l border-line/80 bg-panel/95 shadow-2xl shadow-black/60 backdrop-blur-xl">
         <header className="flex h-12 items-center gap-2 border-b border-line px-4">
           <h2 className="text-[15px] font-semibold">Export</h2>
           <span className="text-faint">

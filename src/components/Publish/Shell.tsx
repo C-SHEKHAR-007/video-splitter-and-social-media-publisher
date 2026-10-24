@@ -17,14 +17,14 @@ export function ModeTabs() {
   const tab = (active: boolean) =>
     `relative flex h-7 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors ${
       active
-        ? 'bg-raised text-fg shadow-[0_1px_0_rgba(255,255,255,0.04),0_0_0_1px_var(--color-line)]'
-        : 'text-muted hover:text-fg'
+        ? 'bg-accent/15 text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_0_0_1px_rgba(139,92,246,0.35)]'
+        : 'text-muted hover:bg-white/5 hover:text-fg'
     }`
   return (
     <div
       role="tablist"
       aria-label="Mode"
-      className="flex shrink-0 items-center gap-0.5 rounded-lg bg-app p-0.5"
+      className="flex shrink-0 items-center gap-0.5 rounded-lg bg-app/60 p-0.5 ring-1 ring-line/70"
     >
       <button
         type="button"
@@ -35,7 +35,10 @@ export function ModeTabs() {
         className={tab(mode === 'studio')}
         onClick={() => setMode('studio')}
       >
-        <Clapperboard size={14} className={mode === 'studio' ? 'text-brand-azure' : ''} />
+        <Clapperboard
+          size={14}
+          className={mode === 'studio' ? 'text-accent drop-shadow-[0_0_6px_rgba(139,92,246,0.7)]' : ''}
+        />
         Studio
       </button>
       <button
@@ -51,7 +54,10 @@ export function ModeTabs() {
           setMode('publish')
         }}
       >
-        <Send size={14} className={mode === 'publish' ? 'text-brand-azure' : ''} />
+        <Send
+          size={14}
+          className={mode === 'publish' ? 'text-accent drop-shadow-[0_0_6px_rgba(139,92,246,0.7)]' : ''}
+        />
         Publish
         {attention > 0 && (
           <span
@@ -106,16 +112,17 @@ export function JobsMenu() {
         }`}
         onClick={() => setOpen((o) => !o)}
       >
-        <ListChecks size={16} className={count ? 'text-brand-azure' : ''} />
+        <ListChecks size={16} className={count ? 'text-accent' : ''} />
         {count > 0 && (
-          <span className="rounded-full bg-brand-azure px-1.5 text-[11px] font-semibold leading-4 text-white">
+          <span className="rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-4 text-white shadow-[0_0_10px_rgba(139,92,246,0.6)]">
             {count}
           </span>
         )}
       </button>
       {open && (
         <div
-          className="absolute right-0 top-10 z-50 w-96 rounded-xl border border-line bg-raised p-2 shadow-2xl"
+          data-no-drag
+          className="absolute right-0 top-10 z-50 w-96 animate-fade-up rounded-xl border border-line/80 bg-panel/95 p-2 shadow-2xl shadow-black/50 backdrop-blur-xl"
           data-testid="jobs-dock-panel"
         >
           <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -124,7 +131,7 @@ export function JobsMenu() {
           {queue.jobs.length > 0 && (
             <button
               type="button"
-              className="block w-full rounded-lg px-2 py-2 text-left hover:bg-panel"
+              className="block w-full rounded-lg px-2 py-2 text-left hover:bg-white/5"
               onClick={() => {
                 setOpen(false)
                 usePublishStore.getState().setMode('studio')
@@ -132,7 +139,7 @@ export function JobsMenu() {
               }}
             >
               <span className="flex items-center gap-2">
-                <Clapperboard size={14} className="text-brand-azure" />
+                <Clapperboard size={14} className="text-accent" />
                 <span className="flex-1">Export {exporting ? 'running' : 'finished'}</span>
                 <span className="text-[12px] text-muted">
                   {exportDone}/{queue.jobs.length} parts
@@ -144,7 +151,7 @@ export function JobsMenu() {
             <button
               key={j.id}
               type="button"
-              className="block w-full rounded-lg px-2 py-2 text-left hover:bg-panel"
+              className="block w-full rounded-lg px-2 py-2 text-left hover:bg-white/5"
               onClick={() => {
                 setOpen(false)
                 usePublishStore.getState().openJob(j.id)
@@ -165,7 +172,7 @@ export function JobsMenu() {
           )}
           <button
             type="button"
-            className="mt-1 w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-brand-azure hover:bg-panel"
+            className="mt-1 w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-accent hover:bg-white/5"
             onClick={() => {
               setOpen(false)
               usePublishStore.getState().go('jobs')
@@ -202,21 +209,24 @@ export function StatusStrip({ compact = false }: { compact?: boolean }) {
         go('home')
       }}
       title={`${label}${next ? ` · next post ${relative(next.at)}` : ''} · open Publish`}
-      className={`flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-line bg-app/70 text-[12px] text-muted hover:border-faint hover:text-fg ${
+      className={`flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-line/80 bg-panel/60 text-[12px] text-muted shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors hover:border-accent/40 hover:text-fg ${
         compact ? 'gap-2 px-2.5' : 'gap-3 px-3'
       }`}
     >
       <span className="flex items-center gap-1.5">
         <span
-          className={`h-2 w-2 rounded-full ${
+          className={`status-dot ${
             paused || scheduler?.lastError
-              ? 'bg-red-400'
+              ? 'text-red-400'
               : scheduler?.paused
-                ? 'bg-warn'
+                ? 'text-warn'
                 : scheduler?.running
-                  ? 'animate-pulse bg-emerald-400'
-                  : 'bg-faint'
+                  ? 'text-ok'
+                  : 'text-faint'
           }`}
+          data-live={
+            !paused && !scheduler?.lastError && !scheduler?.paused && scheduler?.running ? 'true' : undefined
+          }
         />
         {(!compact || !next) && label}
       </span>

@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { X } from 'lucide-react'
+import { Portal } from '../ui/Portal'
 
 export function Modal({
   title,
@@ -22,33 +23,35 @@ export function Modal({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center" data-testid={testId}>
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div
-        role="dialog"
-        aria-label={typeof title === 'string' ? title : undefined}
-        className="relative flex max-h-[85vh] flex-col rounded-xl border border-line bg-panel shadow-2xl"
-        style={{ width }}
-      >
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
-          <h2 className="text-[15px] font-semibold">{title}</h2>
-          <button
-            type="button"
-            aria-label="Close"
-            className="ml-auto text-muted hover:text-fg"
-            onClick={onClose}
-          >
-            <X size={16} />
-          </button>
-        </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
-        {footer && (
-          <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">
-            {footer}
-          </footer>
-        )}
+    <Portal>
+      <div className="fixed inset-0 z-50 flex items-center justify-center" data-testid={testId}>
+        <div className="absolute inset-0 animate-overlay-in bg-black/60 backdrop-blur-sm" onClick={onClose} />
+        <div
+          role="dialog"
+          aria-label={typeof title === 'string' ? title : undefined}
+          className="relative flex max-h-[85vh] max-w-[calc(100vw-32px)] animate-dialog-in flex-col rounded-xl border border-line/80 bg-panel shadow-2xl shadow-black/60"
+          style={{ width }}
+        >
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line/70 px-4">
+            <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
+            <button
+              type="button"
+              aria-label="Close"
+              className="ml-auto rounded-md p-1 text-muted transition-colors hover:bg-white/[0.06] hover:text-fg"
+              onClick={onClose}
+            >
+              <X size={16} />
+            </button>
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+          {footer && (
+            <footer className="flex shrink-0 items-center gap-2 rounded-b-xl border-t border-line/70 bg-app/40 px-4 py-3">
+              {footer}
+            </footer>
+          )}
+        </div>
       </div>
-    </div>
+    </Portal>
   )
 }
 
@@ -70,14 +73,19 @@ export function SidePanel({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-40" data-testid={testId}>
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <aside
-        className="absolute bottom-0 right-0 top-0 flex flex-col border-l border-line bg-panel shadow-2xl"
-        style={{ width }}
-      >
-        {children}
-      </aside>
-    </div>
+    <Portal>
+      <div className="fixed inset-0 z-40" data-testid={testId}>
+        <div
+          className="absolute inset-0 animate-overlay-in bg-black/50 backdrop-blur-[2px]"
+          onClick={onClose}
+        />
+        <aside
+          className="absolute bottom-0 right-0 top-0 flex animate-drawer-in flex-col border-l border-line/80 bg-panel/95 shadow-2xl shadow-black/60 backdrop-blur-xl"
+          style={{ width }}
+        >
+          {children}
+        </aside>
+      </div>
+    </Portal>
   )
 }

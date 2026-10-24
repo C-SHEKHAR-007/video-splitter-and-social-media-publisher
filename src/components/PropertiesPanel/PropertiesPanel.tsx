@@ -13,7 +13,10 @@ export function PropertiesPanel() {
   const source = useEditorStore((s) => s.project.source)
 
   return (
-    <aside className="min-h-0 overflow-y-auto border-l border-line bg-panel" data-testid="properties-panel">
+    <aside
+      className="min-h-0 overflow-y-auto border-l border-line bg-panel/85"
+      data-testid="properties-panel"
+    >
       {layer ? (
         <LayerProps key={layer.id} layer={layer} />
       ) : selection.kind === 'video' ? (

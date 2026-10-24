@@ -83,9 +83,9 @@ beforeAll(async () => {
     if (win.isFullScreen()) win.setFullScreen(false)
     win.setBounds({ x: 40, y: 40, width: 1280, height: 800 })
     await new Promise((r) => setTimeout(r, 500))
-    win.setContentSize(1280, 767) // what a 1280×800 window leaves inside its frame
+    win.setContentSize(1280, 800) // no system title bar: the content is the whole window
   })
-  // The window's minimum size (electron/window.ts): the content is a little shorter than 800 px.
+  // The window's minimum size (electron/window.ts).
   await page.waitForFunction(() => window.innerWidth <= 1281)
 })
 afterAll(async () => {
@@ -93,6 +93,33 @@ afterAll(async () => {
 })
 
 describe('UI tour at 1280×800', () => {
+  it('the header is the title bar: draggable, with room for the window buttons', async () => {
+    const bar = await page.evaluate(() => {
+      const header = document.querySelector<HTMLElement>('[data-testid=app-header]')!
+      const wco = (
+        navigator as { windowControlsOverlay?: { visible: boolean; getTitlebarAreaRect(): DOMRect } }
+      ).windowControlsOverlay
+      const area = wco?.getTitlebarAreaRect()
+      const last = [...header.querySelectorAll('button')].at(-1)!.getBoundingClientRect()
+      return {
+        overlay: wco?.visible ?? false,
+        free: area ? area.x + area.width : window.innerWidth,
+        lastButtonRight: last.right,
+        drag:
+          getComputedStyle(header).getPropertyValue('-webkit-app-region') ||
+          getComputedStyle(header).getPropertyValue('app-region'),
+        buttonDrag:
+          getComputedStyle(header.querySelector('button')!).getPropertyValue('-webkit-app-region') ||
+          getComputedStyle(header.querySelector('button')!).getPropertyValue('app-region'),
+      }
+    })
+    expect(bar.overlay).toBe(true)
+    expect(bar.free).toBeLessThan(1280 - 60) // the window buttons take the right end
+    expect(bar.lastButtonRight).toBeLessThanOrEqual(bar.free)
+    expect(bar.drag).toBe('drag')
+    expect(bar.buttonDrag).toBe('no-drag')
+  })
+
   it('Studio: home, editor, export drawer', async () => {
     await page.getByTestId('welcome').waitFor()
     await audit('studio-home')
@@ -231,13 +258,35 @@ describe('UI tour at 1280×800', () => {
   })
 
   it('at the default window size (1440×900) labels appear and still fit', async () => {
-    await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 867))
+    await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900))
     await page.waitForFunction(() => window.innerWidth >= 1440)
     await expect.poll(() => page.getByTestId('app-header').getByText('Templates').isVisible()).toBe(true)
     await audit('studio-1440')
     await page.getByTestId('mode-publish').click()
     await audit('publish-1440')
     await page.getByTestId('mode-studio').click()
+  })
+
+  it('About names the developer, with every profile link opening in the browser', async () => {
+    await h.app.evaluate(({ shell }) => {
+      const g = globalThis as unknown as { opened: string[] }
+      g.opened = []
+      shell.openExternal = (async (url: string) => {
+        g.opened.push(url)
+      }) as typeof shell.openExternal
+    })
+    await page.getByTestId('brand').click()
+    const about = page.getByTestId('about-dialog')
+    await expect
+      .poll(() => about.getByTestId('about-developer').textContent())
+      .toContain('Chandra Shekhar Chaudhary')
+    expect(await about.locator('[data-testid^=about-link-]').count()).toBe(7)
+    await audit('about')
+    await about.getByTestId('about-link-linkedin').click()
+    await expect
+      .poll(() => h.app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened))
+      .toEqual(['https://www.linkedin.com/in/chandra-shekhar-chaudhary'])
+    await page.keyboard.press('Escape')
   })
 
   it('found no layout problems or page errors', () => {

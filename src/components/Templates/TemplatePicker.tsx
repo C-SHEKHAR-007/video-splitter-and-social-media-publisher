@@ -138,10 +138,10 @@ export function TemplatePicker({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-8"
+      className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-black/60 p-8 backdrop-blur-sm"
       data-testid="template-picker"
     >
-      <div className="flex max-h-full w-full max-w-[920px] flex-col rounded-lg border border-line bg-panel shadow-2xl">
+      <div className="flex max-h-full w-full max-w-[920px] animate-dialog-in flex-col rounded-xl border border-line/80 bg-panel shadow-2xl shadow-black/60">
         <header className="flex items-center border-b border-line px-4 py-3">
           <h2 className="text-[15px] font-semibold">Templates</h2>
           <span className="ml-3 text-faint">Previewed with your video's shape and “Part 1/10”.</span>

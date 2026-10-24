@@ -60,12 +60,12 @@ export function ShortcutsOverlay() {
   if (!open) return null
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+      className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-black/60 backdrop-blur-sm"
       onClick={() => setOpen(false)}
       data-testid="shortcuts"
     >
       <div
-        className="w-[720px] rounded-xl border border-line bg-panel p-5 shadow-2xl"
+        className="w-[720px] animate-dialog-in rounded-xl border border-line/80 bg-panel p-5 shadow-2xl shadow-black/60"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center">

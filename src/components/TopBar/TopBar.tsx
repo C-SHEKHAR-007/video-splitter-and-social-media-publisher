@@ -25,6 +25,7 @@ import { TemplatePicker } from '../Templates/TemplatePicker'
 import { AboutDialog } from '../Brand/About'
 import { BrandIcon } from '../Brand/Logo'
 import { Button } from '../ui/Button'
+import { Portal } from '../ui/Portal'
 
 /** An icon button whose label shows only on wide windows; the label is always its accessible name. */
 function HeaderButton({
@@ -61,7 +62,7 @@ export function TopBar() {
   return (
     <header
       data-testid="app-header"
-      className="flex h-12 min-w-0 items-center gap-2 border-b border-line bg-panel px-3"
+      className="app-titlebar relative z-30 flex h-12 min-w-0 items-center gap-2 border-b border-line/70 bg-app/70 px-3 backdrop-blur-xl"
     >
       <button
         type="button"
@@ -70,8 +71,10 @@ export function TopBar() {
         className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md pr-1 hover:opacity-90"
         onClick={() => setAboutOpen(true)}
       >
-        <BrandIcon size={24} />
-        <span className="font-semibold tracking-tight">Reel Studio</span>
+        <span className="inline-flex rounded-lg shadow-[0_0_18px_rgba(139,92,246,0.45)]">
+          <BrandIcon size={24} />
+        </span>
+        <span className="text-[14px] font-bold tracking-tight">Reel Studio</span>
       </button>
       <ModeTabs />
       {mode === 'studio' ? (
@@ -110,8 +113,11 @@ export function TopBar() {
           </>
         )}
       </div>
-      {templatesOpen && <TemplatePicker onClose={() => setTemplatesOpen(false)} />}
-      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
+      {/* In <body>: the frosted header would otherwise contain them. */}
+      <Portal>
+        {templatesOpen && <TemplatePicker onClose={() => setTemplatesOpen(false)} />}
+        {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
+      </Portal>
     </header>
   )
 }
@@ -237,7 +243,8 @@ function OpenMenu() {
       />
       {open && (
         <div
-          className="absolute left-0 top-9 z-30 w-96 rounded-md border border-line bg-raised p-1 shadow-xl"
+          data-no-drag
+          className="absolute left-0 top-9 z-30 w-96 animate-fade-up rounded-xl border border-line/80 bg-panel/95 p-1 shadow-2xl shadow-black/50 backdrop-blur-xl"
           data-testid="recent-menu"
         >
           <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -252,7 +259,7 @@ function OpenMenu() {
                 type="button"
                 data-testid="recent-item"
                 title={p.dir}
-                className="block w-full truncate rounded px-2 py-1.5 text-left hover:bg-panel"
+                className="block w-full truncate rounded-lg px-2 py-1.5 text-left hover:bg-white/[0.06]"
                 onClick={() => {
                   setOpen(false)
                   void openProject(p.projectPath)

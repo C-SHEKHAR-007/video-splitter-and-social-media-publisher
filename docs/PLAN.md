@@ -359,6 +359,25 @@ Walked the Publish tab the way it is used: a batch of 3-minute parts with long t
   keeps its per-kind fill when `inOrder` is off. Lists show file names with their end kept in view
   (`FileName`), so part numbers stay readable when a long title is cut short.
 
+### Revision 8: the look (0.5.4)
+Learned from Agentry One's design language and applied across Studio and Publish:
+- **Theme** (`src/index.css`): a deep navy canvas (#0b0d12) and surfaces (#11141b), violet as the
+  interactive colour (`accent`, #8b5cf6) beside the logo gradient, cyan `info` and green `ok`; Inter (bundled)
+  for the UI; dark native controls (`color-scheme`, `accent-color`); thin scrollbars.
+- **Ambient backdrop** (`.app-backdrop`): two slow colour fields and a fading grid behind every surface;
+  frosted surfaces (`.glass`), a gradient edge for featured cards (`.glow-border`), a live `.status-dot`,
+  and short entrance animations (dialogs rise, drawers slide, toasts drop), all off with reduced motion.
+- **Components:** buttons, cards, stats with tinted icon tiles, pill badges, inputs with a violet focus ring,
+  dialogs and drawers over a blurred backdrop; the Publish sidebar in sections with a glowing active item.
+- **Dialogs render in `<body>`** (`ui/Portal`): `backdrop-filter` makes an element the containing block for
+  `position: fixed`, which trapped dialogs inside frosted cards and the header. The app root has no
+  z-index, so the confirm dialog stays above portalled dialogs.
+- **No separate system title bar:** `titleBarStyle: 'hidden'` with `titleBarOverlay` (Linux and Windows).
+  The header is the title bar (`.app-titlebar`: drag to move; its controls are `no-drag`), and its right
+  end leaves room for the window buttons (`env(titlebar-area-*)`).
+- **About** names the developer with profile links (`shared/developer.ts`); main opens exactly those
+  links (`isDeveloperLink`).
+
 ## 1. Goal
 
 Import one landscape video, then:

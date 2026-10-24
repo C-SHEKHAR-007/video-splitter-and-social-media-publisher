@@ -26,7 +26,7 @@ export function VideoStage() {
   return (
     <div
       ref={containerRef}
-      className="relative flex min-h-0 items-center justify-center overflow-hidden bg-app"
+      className="relative flex min-h-0 items-center justify-center overflow-hidden bg-app/40"
     >
       {!project.source && <NoVideoPrompt />}
       {project.source && <PreviewStatus path={project.source.path} />}

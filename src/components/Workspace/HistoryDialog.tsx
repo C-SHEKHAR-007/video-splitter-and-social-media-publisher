@@ -41,10 +41,10 @@ export function HistoryDialog() {
   if (!open || !projectDir) return null
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-8"
+      className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-black/60 p-8 backdrop-blur-sm"
       data-testid="history-dialog"
     >
-      <div className="flex max-h-full w-full max-w-[720px] flex-col rounded-lg border border-line bg-panel shadow-2xl">
+      <div className="flex max-h-full w-full max-w-[720px] animate-dialog-in flex-col rounded-xl border border-line/80 bg-panel shadow-2xl shadow-black/60">
         <header className="flex items-center gap-2 border-b border-line px-4 py-3">
           <History size={16} />
           <h2 className="text-[15px] font-semibold">History</h2>
