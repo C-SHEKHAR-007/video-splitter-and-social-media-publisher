@@ -24,7 +24,7 @@ export function ConfirmDialog() {
       <div
         role="alertdialog"
         aria-labelledby="confirm-title"
-        className="w-[420px] rounded-lg border border-line bg-raised p-5 shadow-2xl"
+        className="w-[460px] max-w-[calc(100vw-32px)] rounded-lg border border-line bg-raised p-5 shadow-2xl"
       >
         <h2 id="confirm-title" className="mb-2 text-[15px] font-semibold">
           {request.title}
@@ -38,6 +38,16 @@ export function ConfirmDialog() {
           >
             Cancel
           </button>
+          {request.altLabel && (
+            <button
+              type="button"
+              data-testid="confirm-alt"
+              className="h-8 rounded-md border border-line px-3 hover:bg-panel"
+              onClick={() => answerConfirm('alt')}
+            >
+              {request.altLabel}
+            </button>
+          )}
           <button
             type="button"
             data-testid="confirm-ok"

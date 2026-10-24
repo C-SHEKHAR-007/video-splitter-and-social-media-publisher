@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { INSTAGRAM_MAX_SECONDS } from '@shared/publishing'
 import type {
   CsvImportView,
   PublishPlan,
@@ -99,7 +100,9 @@ export function PublishPlanDialog({ ids, onClose }: { ids?: number[]; onClose: (
             {plan
               ? plan.submits
                 ? `${draft ? 'Upload' : 'Publish'} ${plan.submits} on ${plan.pageLabel}`
-                : 'Check pending only'
+                : plan.pendingReconcile
+                  ? 'Check uploads with Facebook'
+                  : 'Nothing to publish'
               : 'Publish'}
           </Button>
         </>
@@ -145,7 +148,26 @@ export function PublishPlanDialog({ ids, onClose }: { ids?: number[]; onClose: (
               </section>
             ) : null,
           )}
-          {plan.items.length === 0 && (
+          {plan.leftOut.length > 0 && (
+            <section data-testid="plan-left-out">
+              <h3 className="mb-1 flex items-center gap-2 font-medium">
+                Not in this plan <Badge>{plan.leftOut.length}</Badge>
+              </h3>
+              <ul className="space-y-0.5 text-[12px]">
+                {plan.leftOut.slice(0, 50).map((i) => (
+                  <li key={i.videoId} className="flex gap-2">
+                    <span className="w-12 text-faint">#{i.videoId}</span>
+                    <span className="min-w-0 flex-1 truncate">{i.filename}</span>
+                    <span className="text-muted">{i.reason}</span>
+                  </li>
+                ))}
+                {plan.leftOut.length > 50 && (
+                  <li className="text-faint">… and {plan.leftOut.length - 50} more</li>
+                )}
+              </ul>
+            </section>
+          )}
+          {plan.items.length === 0 && plan.leftOut.length === 0 && (
             <p className="text-muted">
               Nothing is ready. Give videos a time (Auto-schedule) or “Post now” first.
             </p>
@@ -185,12 +207,23 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
       .catch((err: unknown) => setError(errorText(err)))
   }, [params])
 
+  const noCaption = plan?.rows.filter((r) => !r.hasCaption).length ?? 0
+
   const apply = async () => {
     try {
       const applied = await pub('scheduleApply', params)
+      let ig = 0
       if (instagram && applied.rows.length)
-        await pub('instagramPlan', { offsetMinutes: 0, ids: applied.rows.map((r) => r.videoId), apply: true })
-      notify(`Scheduled ${applied.rows.length} video(s)`)
+        ig = (
+          await pub('instagramPlan', {
+            offsetMinutes: 0,
+            ids: applied.rows.map((r) => r.videoId),
+            apply: true,
+          })
+        ).planned
+      notify(
+        `Scheduled ${applied.rows.length} video(s) on Facebook${instagram ? `, ${ig} on Instagram` : ''}`,
+      )
       onClose()
     } catch (err) {
       setError(errorText(err))
@@ -212,7 +245,7 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
               checked={instagram}
               onChange={(e) => setInstagram(e.target.checked)}
             />
-            Same times on Instagram (≤ 90 s)
+            Same times on Instagram (up to {INSTAGRAM_MAX_SECONDS} s)
           </label>
           <Button className="ml-auto" onClick={onClose}>
             Cancel
@@ -273,13 +306,38 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
           <p className="mb-1 font-medium">{plan.rows.length} video(s) get a time</p>
           <ul className="max-h-64 space-y-0.5 overflow-y-auto text-[12px]">
             {plan.rows.map((r) => (
-              <li key={r.videoId} className="flex gap-2">
-                <span className="w-40 text-muted">{when(r.at)}</span>
+              <li key={r.videoId} className="flex items-center gap-2">
+                <span className="w-40 shrink-0 text-muted">{when(r.at)}</span>
                 <span className="min-w-0 flex-1 truncate">{r.filename}</span>
+                {!r.hasCaption && (
+                  <span className="shrink-0 text-warn" title="Add a caption before it’s due">
+                    no caption
+                  </span>
+                )}
+                {instagram && !r.instagramOk && (
+                  <span
+                    className="shrink-0 text-faint"
+                    title={`Longer than ${INSTAGRAM_MAX_SECONDS} s: Facebook only`}
+                  >
+                    Facebook only
+                  </span>
+                )}
                 <Badge>{r.target === 'REEL' ? 'Reel' : 'Page video'}</Badge>
               </li>
             ))}
           </ul>
+          {noCaption > 0 && (
+            <p className="mt-2 text-[12px] text-warn" data-testid="schedule-no-caption">
+              {noCaption} of them have no caption yet: Facebook won’t take them and Instagram skips them. Add
+              captions (Caption & platforms) before their time.
+            </p>
+          )}
+          {plan.alreadyPlanned > 0 && (
+            <p className="mt-2 text-[12px] text-muted">
+              {plan.alreadyPlanned} already have a time or Post now and stay as they are. Tick “Re-plan videos
+              that already have a time” to move them.
+            </p>
+          )}
           {plan.unscheduled.length > 0 && (
             <p className="mt-2 text-[12px] text-warn">
               Not scheduled: {plan.unscheduled.map((u) => `${u.filename} (${u.reason})`).join(', ')}
@@ -297,23 +355,46 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
   const sets = usePublishQuery('hashtagSets', {}, { live: 'none' })
   const [caption, setCaption] = useState('')
   const [tags, setTags] = useState('')
+  const [facebook, setFacebook] = useState<'keep' | 'REEL' | 'VIDEO' | 'none'>('keep')
   const [instagram, setInstagram] = useState<'keep' | 'same' | 'none'>('keep')
   const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const notify = useUiStore((s) => s.notify)
 
   const apply = async () => {
     const patch: VideoPatch = {}
     if (caption.trim()) patch.caption = caption
     if (tags.trim()) patch.hashtags = tags.split(/[\s,]+/).filter(Boolean)
+    if (facebook === 'REEL' || facebook === 'VIDEO') patch.publishTarget = facebook
+    if (facebook === 'none') {
+      patch.action = 'SKIP'
+      patch.scheduledAt = null
+    }
+    setSaving(true)
     try {
-      let n = 0
-      if (Object.keys(patch).length) n = (await pub('bulkUpdate', { ids, patch })).updated
+      // Videos already sent to a platform can't change: count them and say why.
+      const skipped = new Map<number, string>()
+      if (Object.keys(patch).length)
+        for (const s of (await pub('bulkUpdate', { ids, patch })).skipped) skipped.set(s.id, s.reason)
       if (instagram === 'same') await pub('instagramPlan', { offsetMinutes: 0, ids, apply: true })
-      if (instagram === 'none') await pub('bulkUpdate', { ids, patch: { instagram: { action: null } } })
-      notify(`Updated ${n || ids.length} video(s)`)
-      onClose()
+      if (instagram === 'none')
+        for (const s of (await pub('bulkUpdate', { ids, patch: { instagram: { action: null } } })).skipped)
+          skipped.set(s.id, s.reason)
+      if (skipped.size === 0) {
+        notify(`Updated ${ids.length} video(s)`)
+        onClose()
+        return
+      }
+      const [first] = skipped.entries()
+      setError(
+        `${skipped.size} of ${ids.length} video(s) weren’t changed${
+          first ? ` (#${first[0]}: ${first[1]})` : ''
+        }. The others were updated.`,
+      )
     } catch (err) {
       setError(errorText(err))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -326,7 +407,7 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
           <Button className="ml-auto" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void apply()}>
+          <Button variant="primary" data-testid="bulk-apply" disabled={saving} onClick={() => void apply()}>
             Apply
           </Button>
         </>
@@ -389,7 +470,21 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
           />
         </label>
         <label className="grid gap-1">
-          <span className="text-muted">Instagram</span>
+          <span className="text-muted">Facebook</span>
+          <select
+            className={inputClass}
+            data-testid="bulk-facebook"
+            value={facebook}
+            onChange={(e) => setFacebook(e.target.value as typeof facebook)}
+          >
+            <option value="keep">Keep as it is</option>
+            <option value="REEL">Post as Reels (any length)</option>
+            <option value="VIDEO">Post as Page videos</option>
+            <option value="none">Don’t post on Facebook</option>
+          </select>
+        </label>
+        <label className="grid gap-1">
+          <span className="text-muted">Instagram (up to {INSTAGRAM_MAX_SECONDS} s)</span>
           <select
             className={inputClass}
             value={instagram}

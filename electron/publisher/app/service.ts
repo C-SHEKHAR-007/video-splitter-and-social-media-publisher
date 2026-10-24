@@ -8,6 +8,7 @@ import {
   type PublishingMethod,
   type PublishingParams,
   type PublishingResults,
+  type PublishPlan,
   type PublishPlanItem,
 } from '@shared/publishing'
 import { renderCsv } from '../core/csv/export-service.js'
@@ -15,6 +16,7 @@ import { applyImport, planImport } from '../core/csv/import-service.js'
 import { deleteAppState, getAppState, isPublishingPaused, setAppState } from '../core/db/app-state.js'
 import { insertPost, listPosts, updatePost } from '../core/db/platform-post-repository.js'
 import { instagramBlockers } from '../core/media/instagram-spec.js'
+import { recheckVideos } from '../core/media/recheck-service.js'
 import { updateVideoIfVersion } from '../core/db/video-repository.js'
 import { stateAfterActionChange } from '../core/domain/transitions.js'
 import { captionTemplates, hashtagSets, videos } from '../core/db/schema.js'
@@ -282,13 +284,13 @@ export class PublishingService {
       scanFolder: (p) => ({ jobId: startScan(pub, p.dir) }),
       recheck: (p) => ({ jobId: startRecheck(pub, p.ids) }),
       validate: (p) => ({ jobId: startValidate(pub, p.ids) }),
-      schedulePreview: (p) => planView(buildSchedulePlan(pub.db, scheduleOptions(pub, p))),
+      schedulePreview: (p) => planView(pub.db, buildSchedulePlan(pub.db, scheduleOptions(pub, p))),
       scheduleApply: (p) => {
         const plan = buildSchedulePlan(pub.db, scheduleOptions(pub, p))
         applySchedulePlan(pub.db, plan)
         if (plan.rows.length) pub.audit('you', 'scheduled', `Auto-scheduled ${plan.rows.length} video(s)`)
         changed(plan.rows.map((r) => r.id))
-        return planView(plan)
+        return planView(pub.db, plan)
       },
       scheduleClear: (p) => {
         const rows = findClearable(pub.db, { ids: p.ids })
@@ -356,8 +358,16 @@ export class PublishingService {
                 ? { kind: 'hold', reason: i.decision.reason, until: i.decision.until?.toISOString() ?? null }
                 : i.decision,
         }))
+        const planned = new Set(items.map((i) => i.videoId))
+        const leftOut: PublishPlan['leftOut'] = []
+        for (const id of p.ids ?? []) {
+          if (planned.has(id)) continue
+          const v = pub.db.select().from(videos).where(eq(videos.id, id)).get()
+          if (v) leftOut.push({ videoId: id, filename: v.filename, reason: leftOutReason(v) })
+        }
         return {
           pageLabel: page.pageName ? `"${page.pageName}"` : `Page ${page.pageId}`,
+          leftOut,
           items,
           pendingReconcile: report.pendingReconcile.length,
           submits: items.filter((i) => ['now', 'schedule', 'draft'].includes(i.decision.kind)).length,
@@ -555,9 +565,21 @@ export class PublishingService {
       activity: (p) => views.activity(pub, p),
       settings: () => pub.settings.view(),
       updateSettings: (p) => {
+        const reelMax = pub.config().publishing.reelMaxDurationS
         const problems = pub.settings.update(p.values, p.appSecret)
         if (!problems.length) {
           pub.audit('you', 'settings', 'Publishing settings changed')
+          // A new Reel length re-decides Reel or Page video for the videos you didn't pin by hand.
+          const reelMaxDurationS = pub.config().publishing.reelMaxDurationS
+          if (reelMaxDurationS !== reelMax) {
+            const r = recheckVideos(pub.db, { reelMaxDurationS })
+            if (r.targetChanged.length)
+              pub.audit(
+                'you',
+                'recheck',
+                `Reel max length is now ${reelMaxDurationS} s: ${r.targetChanged.length} video(s) changed between Reel and Page video`,
+              )
+          }
           pub.emit({ type: 'settings' })
           pub.emit({ type: 'scheduler', scheduler: this.scheduler.state() })
           changed([])
@@ -738,4 +760,27 @@ function purgeMockLeftovers(pub: Publisher): void {
   if (getAppState(db, 'instagram_user_id') === MOCK_IG.id)
     for (const k of ['instagram_user_id', 'instagram_username', 'instagram_login'] as const)
       deleteAppState(db, k)
+}
+
+/** Why a chosen video isn't in the Facebook publish plan, in the words the screens use. */
+function leftOutReason(v: { state: string; action: string | null }): string {
+  switch (v.state) {
+    case 'PUBLISHED':
+      return 'already live on Facebook'
+    case 'SCHEDULED':
+      return 'already scheduled on Facebook'
+    case 'UPLOADING':
+    case 'FINISHING':
+    case 'PROCESSING':
+      return 'being sent to Facebook now'
+    case 'FAILED':
+      return 'failed earlier: Retry it first'
+    case 'DRAFT':
+      return 'a private draft: Retry it to publish'
+    case 'SKIPPED':
+      return 'set not to post on Facebook'
+  }
+  if (v.action === 'SKIP') return 'set not to post on Facebook'
+  if (!v.action) return 'no Facebook time yet: Auto-schedule it or choose Post now'
+  return 'not ready'
 }

@@ -6,7 +6,7 @@ import { act, errorText, pub, usePublishQuery, usePublishStore } from '@/store/p
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { CatchUpDialog } from './CatchUpDialog'
-import { PublishPlanDialog } from './dialogs'
+import { AutoScheduleDialog, BulkEditDialog, PublishPlanDialog } from './dialogs'
 import { Badge, Card, Empty, ErrorNote, Meter, PageHeader, PlatformMark, Spinner, Stat } from './ui'
 import { relative, when } from './format'
 
@@ -138,6 +138,8 @@ function AttentionRow({ item }: { item: AttentionItem }) {
   const notify = useUiStore((s) => s.notify)
   const [catchUp, setCatchUp] = useState(false)
   const [plan, setPlan] = useState(false)
+  const [edit, setEdit] = useState(false)
+  const [schedule, setSchedule] = useState(false)
   const icon =
     item.severity === 'error' ? (
       <XCircle size={16} className="text-red-400" />
@@ -197,6 +199,18 @@ function AttentionRow({ item }: { item: AttentionItem }) {
             Send to Facebook
           </Button>
         )
+      case 'no-caption':
+        return (
+          <Button data-testid="add-captions" onClick={() => setEdit(true)}>
+            Add captions
+          </Button>
+        )
+      case 'unplanned':
+        return (
+          <Button data-testid="schedule-unplanned" onClick={() => setSchedule(true)}>
+            Auto-schedule
+          </Button>
+        )
       case 'scheduler':
         return <Button onClick={() => go('jobs')}>Open jobs</Button>
       case 'failed':
@@ -241,6 +255,10 @@ function AttentionRow({ item }: { item: AttentionItem }) {
         />
       )}
       {plan && <PublishPlanDialog ids={item.videoIds} onClose={() => setPlan(false)} />}
+      {edit && item.videoIds && <BulkEditDialog ids={item.videoIds} onClose={() => setEdit(false)} />}
+      {schedule && item.videoIds && (
+        <AutoScheduleDialog ids={item.videoIds} onClose={() => setSchedule(false)} />
+      )}
     </li>
   )
 }

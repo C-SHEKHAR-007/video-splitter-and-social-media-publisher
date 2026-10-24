@@ -216,12 +216,15 @@ describe('CSV export/import', () => {
       rows[1]!.publish_target = 'REEL'
     })
     const plan = planImport(h.db, csv, opts)
-    expect(plan.errors.map((e) => e.messages[0])).toEqual([
-      'publish_target REEL not possible: 300s is longer than the 90s Reel limit (use VIDEO)',
+    // A long Reel chosen by hand is allowed, with a warning.
+    expect(plan.errors).toEqual([])
+    expect(plan.warnings.map((w) => w.message)).toEqual([
+      expect.stringContaining('publish_target REEL: 300s is longer than the 90s Reel limit'),
     ])
-    expect(plan.changes).toHaveLength(1)
+    expect(plan.changes).toHaveLength(2)
     applyImport(h.db, plan.changes)
     expect(get(short.id)).toMatchObject({ publishTarget: 'VIDEO', targetSource: 'manual' })
+    expect(get(long.id)).toMatchObject({ publishTarget: 'REEL', targetSource: 'manual' })
 
     // empty cell → back to automatic
     const back = edited((rows) => (rows[0]!.publish_target = ''))
@@ -229,7 +232,7 @@ describe('CSV export/import', () => {
     expect(plan2.changes[0]?.fields).toEqual(['publish_target'])
     applyImport(h.db, plan2.changes)
     expect(get(short.id)).toMatchObject({ publishTarget: 'REEL', targetSource: 'auto' })
-    expect(get(long.id).publishTarget).toBe('VIDEO')
+    expect(get(long.id).publishTarget).toBe('REEL') // its own pin, untouched by the other row
   })
 
   it('rejects an invalid publish_target', () => {

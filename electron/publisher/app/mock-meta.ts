@@ -85,7 +85,10 @@ export function createMockMeta(
             granular_scopes:
               pagesMode === 'none'
                 ? []
-                : ['pages_show_list', 'pages_manage_posts'].map((scope) => ({ scope, target_ids: [MOCK_PAGE.id] })),
+                : ['pages_show_list', 'pages_manage_posts'].map((scope) => ({
+                    scope,
+                    target_ids: [MOCK_PAGE.id],
+                  })),
             scopes: SCOPES.filter((s) => !opts.declineScopes?.includes(s)),
             expires_at: page ? 0 : Math.floor(Date.now() / 1000) + 5_184_000,
           },
@@ -96,19 +99,27 @@ export function createMockMeta(
     if (path === 'me/accounts')
       return {
         body: {
-          data: pagesMode !== 'listed' ? [] : [
-            {
-              id: MOCK_PAGE.id,
-              name: MOCK_PAGE.name,
-              access_token: MOCK_PAGE.token,
-              tasks: ['CREATE_CONTENT'],
-            },
-          ],
+          data:
+            pagesMode !== 'listed'
+              ? []
+              : [
+                  {
+                    id: MOCK_PAGE.id,
+                    name: MOCK_PAGE.name,
+                    access_token: MOCK_PAGE.token,
+                    tasks: ['CREATE_CONTENT'],
+                  },
+                ],
         },
       }
     if (path === MOCK_PAGE.id && p.fields?.includes('access_token'))
       return {
-        body: { id: MOCK_PAGE.id, name: MOCK_PAGE.name, access_token: MOCK_PAGE.token, tasks: ['CREATE_CONTENT'] },
+        body: {
+          id: MOCK_PAGE.id,
+          name: MOCK_PAGE.name,
+          access_token: MOCK_PAGE.token,
+          tasks: ['CREATE_CONTENT'],
+        },
       }
     if (path === MOCK_PAGE.id)
       return {

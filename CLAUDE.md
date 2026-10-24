@@ -2,7 +2,7 @@
 
 Local-only Electron app whose core job is **splitting a video into parts**, and (since 0.5.0) **publishing them to Facebook and Instagram**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
-The full spec is `docs/PLAN.md` (v2 plus revisions 3–6 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
+The full spec is `docs/PLAN.md` (v2 plus revisions 3–7 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
 
 ## Commands
 - `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
@@ -11,7 +11,7 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–6 at the top). Read the r
 - `npm run test:engine`: real ffmpeg against the fixtures (frame accuracy, colour, variants)
 - `npm run test:publisher`: the publishing engine and service tests, on Electron's own Node (mock Graph API, temp workspaces, in-memory tokens)
 - `npm run test:e2e`: builds, then drives the real Electron app with Playwright
-  - `tests/e2e/uiTour.test.ts` checks every screen at 1280×800 and 1440×900 for overflow, header wrapping and clipped buttons; run it after any UI change (`REEL_SCREENSHOT_DIR=<dir>` saves screenshots).
+  - `tests/e2e/uiTour.test.ts` checks every screen at 1280×800 and 1440×900 for overflow, header wrapping and clipped buttons; run it after any UI change (`REEL_SCREENSHOT_DIR=<dir>` saves screenshots). `publishReview.test.ts` walks Publish with long-titled 3-minute videos and fails on cut-off text without a tooltip.
 - `npm run typecheck`: tsc for renderer, electron/node, and e2e
 - `npm run lint`: ESLint
 - `npm run build`: production build into `out/`
@@ -63,3 +63,4 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–6 at the top). Read the r
 - [x] Phase 8: Packaging
 - [x] Revision 5 (0.4.0): workspace, copied sources, export runs, history, auto-retry, resume
 - [x] Revision 6 (0.5.0): publishing (Facebook, Instagram), publisher process, After export, Publish screens, tray
+- [x] Revision 7 (0.5.2): Publish tab review (long Facebook Reels, tooltips for cut-off text, caption and plan warnings)

@@ -29,7 +29,10 @@ const LABELS: Record<PublishingSettingKey, { label: string; help: string; option
   MIN_UPLOAD_GAP_SECONDS: { label: 'Gap between uploads (s)', help: 'Also between Instagram posts' },
   PUBLISH_CONCURRENCY: { label: 'Parallel uploads', help: '1 to 5' },
   MAX_RETRIES: { label: 'Retries', help: 'For network hiccups, per step' },
-  REEL_MAX_DURATION_S: { label: 'Reel max length (s)', help: 'Longer videos become Page videos' },
+  REEL_MAX_DURATION_S: {
+    label: 'Reel max length (s)',
+    help: 'Videos up to this length go out as Reels, longer ones as Page videos (unless you pick per video). Meta documents 90 s for the API; Facebook often takes longer Reels.',
+  },
   INSTAGRAM_DAILY_LIMIT: { label: 'Instagram posts per 24 h', help: 'Instagram allows 100' },
   INSTAGRAM_PREPARE_HOURS: { label: 'Prepare Instagram (h before)', help: 'Upload and process this early' },
   CATCHUP_GRACE_MINUTES: {

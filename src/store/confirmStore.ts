@@ -1,11 +1,15 @@
 import { create } from 'zustand'
 
+export type ConfirmAnswer = 'ok' | 'alt' | 'cancel'
+
 interface ConfirmRequest {
   title: string
   message: string
   confirmLabel: string
+  /** A second way forward beside the main one (Cancel still backs out). */
+  altLabel?: string
   tone: 'default' | 'danger'
-  resolve: (ok: boolean) => void
+  resolve: (answer: ConfirmAnswer) => void
 }
 
 interface ConfirmState {
@@ -13,6 +17,19 @@ interface ConfirmState {
 }
 
 export const useConfirmStore = create<ConfirmState>()(() => ({ request: null }))
+
+/** In-app question with two ways forward and Cancel. Resolves 'ok', 'alt' or 'cancel'. */
+export function askChoice(opts: {
+  title: string
+  message: string
+  confirmLabel: string
+  altLabel: string
+}): Promise<ConfirmAnswer> {
+  return new Promise((resolve) => {
+    useConfirmStore.getState().request?.resolve('cancel')
+    useConfirmStore.setState({ request: { tone: 'default', ...opts, resolve } })
+  })
+}
 
 /** In-app confirmation (no blocking native dialogs). Resolves true on confirm. */
 export function askConfirm(opts: {
@@ -22,15 +39,15 @@ export function askConfirm(opts: {
   tone?: 'default' | 'danger'
 }): Promise<boolean> {
   return new Promise((resolve) => {
-    useConfirmStore.getState().request?.resolve(false)
+    useConfirmStore.getState().request?.resolve('cancel')
     useConfirmStore.setState({
-      request: { confirmLabel: 'OK', tone: 'default', ...opts, resolve },
+      request: { confirmLabel: 'OK', tone: 'default', ...opts, resolve: (a) => resolve(a === 'ok') },
     })
   })
 }
 
-export function answerConfirm(ok: boolean): void {
+export function answerConfirm(answer: boolean | ConfirmAnswer): void {
   const req = useConfirmStore.getState().request
   useConfirmStore.setState({ request: null })
-  req?.resolve(ok)
+  req?.resolve(answer === true ? 'ok' : answer === false ? 'cancel' : answer)
 }

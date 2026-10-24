@@ -183,6 +183,7 @@ export function videoDetail(pub: Publisher, id: number): VideoDetail | null {
     .all()
   return {
     ...toSummary(v, ig),
+    reelMaxDurationS: pub.config().publishing.reelMaxDurationS,
     specIssues: (v.specIssues ?? []).map((i) => ({
       code: i.code,
       message: i.message,
@@ -495,7 +496,45 @@ function attention(
       count: fbOverdue.length,
       videoIds: ids(fbOverdue),
     })
-  const fbPending = pendingFacebook(pub)
+  // Planned posts without a caption can't go out: Facebook refuses them at the check before the
+  // upload and Instagram skips them at their time. Say so before then.
+  const hasCaption = (v: Video) => Boolean(v.caption?.trim())
+  const fbPlanned = (v: Video) =>
+    ['NEW', 'READY', 'HELD'].includes(v.state) && (v.action === 'POST_NOW' || v.action === 'SCHEDULE')
+  const igPlanned = new Set(
+    posts
+      .filter(
+        (p) =>
+          ['NEW', 'READY', 'HELD', 'UPLOADED'].includes(p.state) &&
+          (p.action === 'POST_NOW' || p.action === 'SCHEDULE'),
+      )
+      .map((p) => p.videoId),
+  )
+  const noCaption = all.filter((v) => !hasCaption(v) && (fbPlanned(v) || igPlanned.has(v.id)))
+  if (noCaption.length)
+    out.push({
+      kind: 'no-caption',
+      severity: 'warn',
+      title: `${noCaption.length} planned post(s) have no caption`,
+      detail:
+        'Facebook won’t take them and Instagram skips them at their time. Add a caption (or a caption template) first.',
+      count: noCaption.length,
+      videoIds: ids(noCaption),
+    })
+  const igTouched = new Set(posts.filter((p) => p.action || p.state !== 'NEW').map((p) => p.videoId))
+  const unplanned = all.filter(
+    (v) => v.state === 'NEW' && !v.action && !igTouched.has(v.id) && existsSync(v.filePath),
+  )
+  if (unplanned.length)
+    out.push({
+      kind: 'unplanned',
+      severity: 'info',
+      title: `${unplanned.length} video(s) not planned yet`,
+      detail: 'They have no time on Facebook or Instagram. Auto-schedule them into your posting slots.',
+      count: unplanned.length,
+      videoIds: ids(unplanned),
+    })
+  const fbPending = pendingFacebook(pub).filter(hasCaption)
   if (fbPending.length && pub.page() && !isPublishingPaused(db)) {
     const next = fbPending
       .map((v) => (v.action === 'POST_NOW' ? now : Date.parse(v.scheduledAt ?? '')))

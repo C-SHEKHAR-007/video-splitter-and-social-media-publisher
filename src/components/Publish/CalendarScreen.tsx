@@ -31,7 +31,19 @@ export function CalendarScreen() {
   const [anchor, setAnchor] = useState(() => new Date())
   const [schedule, setSchedule] = useState(false)
   const notify = useUiStore((s) => s.notify)
-  const slots = usePublishQuery('settings', {}, { live: 'settings' }).data?.values.REEL_SLOTS
+  const values = usePublishQuery('settings', {}, { live: 'settings' }).data?.values
+  const slotList = (v?: string) =>
+    (v ?? '')
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .join(' · ')
+  const slots = [
+    slotList(values?.REEL_SLOTS) && `Reels ${slotList(values?.REEL_SLOTS)}`,
+    slotList(values?.VIDEO_SLOTS) && `Page videos ${slotList(values?.VIDEO_SLOTS)}`,
+  ]
+    .filter(Boolean)
+    .join('; ')
 
   const { from, days } = useMemo(() => {
     if (view === 'week') return { from: startOfWeek(anchor), days: 7 }
@@ -84,7 +96,7 @@ export function CalendarScreen() {
     <div data-testid="publish-calendar">
       <PageHeader
         title="Calendar"
-        sub={slots ? `Your Reel slots: ${slots}` : undefined}
+        sub={slots ? `Posting slots: ${slots}` : undefined}
         actions={
           <>
             <div className="w-40">

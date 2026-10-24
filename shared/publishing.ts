@@ -84,6 +84,9 @@ export interface InstagramPostView {
   version: number
 }
 
+/** Instagram takes Reels up to 90 s; longer videos go to Facebook only. */
+export const INSTAGRAM_MAX_SECONDS = 90
+
 export interface VideoSummary {
   id: number
   filename: string
@@ -130,6 +133,8 @@ export interface ActivityItem {
 }
 
 export interface VideoDetail extends VideoSummary {
+  /** The Reel length Meta documents for the API (REEL_MAX_DURATION_S); longer Reels get a warning. */
+  reelMaxDurationS: number
   specIssues: Array<{ code: string; message: string; blocking: boolean }>
   media: {
     videoCodec: string | null
@@ -187,6 +192,8 @@ export type AttentionKind =
   | 'missing-files'
   | 'newer-export'
   | 'stuck'
+  | 'no-caption'
+  | 'unplanned'
 
 export interface AttentionItem {
   kind: AttentionKind
@@ -345,6 +352,8 @@ export interface PublishPlan {
   pendingReconcile: number
   /** Videos that would be sent (now, scheduled or draft). */
   submits: number
+  /** Chosen videos the plan leaves out, and why (only when ids were given). */
+  leftOut: Array<{ videoId: number; filename: string; reason: string }>
 }
 
 export interface SchedulePlanRow {
@@ -352,10 +361,16 @@ export interface SchedulePlanRow {
   filename: string
   target: PublishTarget
   at: string
+  /** Without one, Facebook refuses it and Instagram skips it. */
+  hasCaption: boolean
+  /** Short enough for Instagram. */
+  instagramOk: boolean
 }
 
 export interface SchedulePlanView {
   rows: SchedulePlanRow[]
+  /** Chosen videos left alone because they already have a time or Post now (Re-plan to move them). */
+  alreadyPlanned: number
   unscheduled: Array<{ videoId: number; filename: string; reason: string }>
 }
 

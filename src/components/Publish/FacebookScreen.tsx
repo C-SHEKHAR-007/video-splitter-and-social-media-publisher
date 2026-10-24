@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react'
-import { CalendarClock, RefreshCw, RotateCcw, Send } from 'lucide-react'
+import { CalendarClock, Inbox, RefreshCw, RotateCcw, Send } from 'lucide-react'
 import type { VideoState, VideoSummary } from '@shared/publishing'
 import { act, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
 import { Button } from '../ui/Button'
 import { AutoScheduleDialog, PublishPlanDialog } from './dialogs'
 import { FacebookConnection } from './FacebookConnection'
-import { Badge, Card, Meter, PageHeader, PlatformMark, StateBadge } from './ui'
+import { Badge, Card, Empty, Meter, PageHeader, PlatformMark, StateBadge } from './ui'
 import { relative, when } from './format'
+import { STATE_LABEL } from './labels'
 
 /**
  * Facebook on its own: the Page connection, then everything about Facebook posts: what is planned but
@@ -17,6 +18,8 @@ export function FacebookScreen() {
   const accounts = usePublishQuery('accounts', {}, { live: 'settings' })
   const connected = accounts.data?.facebook.connected ?? false
   const [dialog, setDialog] = useState<'plan' | 'schedule' | null>(null)
+  const go = usePublishStore((s) => s.go)
+  const anyPost = usePublishQuery('listVideos', { filter: { states: [...FB_LISTED] }, limit: 1 })
   const [sendIds, setSendIds] = useState<number[] | null>(null)
   const openJob = usePublishStore((s) => s.openJob)
 
@@ -79,12 +82,29 @@ export function FacebookScreen() {
               <div className="flex flex-wrap gap-1.5">
                 {(['READY', 'HELD', 'SCHEDULED', 'PUBLISHED', 'FAILED'] as const).map((s) => (
                   <Badge key={s} tone={s === 'FAILED' && overview.counts[s] ? 'error' : undefined}>
-                    {s.toLowerCase()} {overview.counts[s]}
+                    {STATE_LABEL[s]?.toLowerCase()} {overview.counts[s]}
                   </Badge>
                 ))}
               </div>
             </Card>
           </div>
+          {anyPost.data?.total === 0 && (
+            <Empty icon={<Inbox size={22} />} title="Nothing planned for Facebook yet">
+              <p className="mb-3">
+                Give your videos a time with Auto-schedule, or open one in the Library and choose Post now.
+              </p>
+              <div className="flex justify-center gap-2">
+                <Button onClick={() => go('library')}>Open the Library</Button>
+                <Button
+                  variant="primary"
+                  icon={<CalendarClock size={14} />}
+                  onClick={() => setDialog('schedule')}
+                >
+                  Auto-schedule
+                </Button>
+              </div>
+            </Empty>
+          )}
           <div className="space-y-4">
             <PostList
               title="Planned, not sent to Facebook yet"
@@ -140,6 +160,18 @@ export function FacebookScreen() {
   )
 }
 
+/** Every state one of the lists below shows. */
+const FB_LISTED: VideoState[] = [
+  'READY',
+  'HELD',
+  'SCHEDULED',
+  'UPLOADING',
+  'FINISHING',
+  'PROCESSING',
+  'FAILED',
+  'PUBLISHED',
+]
+
 function PostList(props: {
   title: string
   hint?: string
@@ -180,6 +212,14 @@ function PostList(props: {
                 {v.source ? `Part ${v.source.part}/${v.source.total} · ` : ''}
                 {v.caption || v.filename}
               </button>
+              {!v.caption?.trim() && ['READY', 'HELD'].includes(v.state) && (
+                <span
+                  className="shrink-0 text-[12px] text-warn"
+                  title="Facebook won’t take it without a caption"
+                >
+                  no caption
+                </span>
+              )}
               {v.target === 'VIDEO' && <Badge>Page video</Badge>}
               <span className="w-56 shrink-0 text-right text-[12px] text-muted" title={at ?? undefined}>
                 {v.action === 'POST_NOW' && v.state === 'READY'

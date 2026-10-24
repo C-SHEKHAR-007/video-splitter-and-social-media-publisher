@@ -150,9 +150,11 @@ export function planImport(db: Db, text: string, opts: ImportOptions): ImportPla
       video.durationS !== null &&
       chooseTarget(video.durationS, { reelMaxDurationS: reelMax }) === 'VIDEO'
     ) {
-      messages.push(
-        `publish_target REEL not possible: ${video.durationS.toFixed(0)}s is longer than the ${reelMax}s Reel limit (use VIDEO)`,
-      )
+      // Allowed (Facebook takes longer Reels), but Meta documents 90 s for the API: say so.
+      plan.warnings.push({
+        ...ref,
+        message: `publish_target REEL: ${video.durationS.toFixed(0)}s is longer than the ${reelMax}s Reel limit Meta documents for the API; Facebook may refuse it`,
+      })
     }
     const version = Number(clean(row.version))
     if (!Number.isInteger(version)) messages.push(`Invalid version: "${clean(row.version)}"`)

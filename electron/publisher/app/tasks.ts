@@ -349,19 +349,29 @@ export function startAddVideos(pub: Publisher, paths: string[], copy: boolean): 
       const library = join(pub.opts.workspaceRoot, 'library')
       if (copy) await mkdir(library, { recursive: true })
       const added: number[] = []
+      let duplicates = 0
+      let failed = 0
       let done = 0
       for (const src of paths) {
         if (ctx.signal.aborted) break
         ctx.progress({ done, total: paths.length, current: basename(src) })
         try {
-          let target = src
-          if (copy) {
-            target = await uniquePath(library, basename(src))
-            await copyFile(src, target)
+          // Known content is reported, not copied: a duplicate never leaves a stray copy behind.
+          const fileHash = await (pub.opts.hash ?? sha256File)(src)
+          const known = findVideoByHash(pub.db, fileHash)
+          if (known) {
+            duplicates += 1
+            ctx.log('info', `${basename(src)}: already in the library as #${known.id} (${known.filename})`)
+          } else {
+            let target = src
+            if (copy) {
+              target = await uniquePath(library, basename(src))
+              await copyFile(src, target)
+            }
+            added.push(...(await scanFile(pub, target, fileHash)))
           }
-          const summary = await scanFile(pub, target)
-          added.push(...summary)
         } catch (err) {
+          failed += 1
           ctx.log('warn', `${basename(src)}: ${(err as Error).message}`)
         }
         done += 1
@@ -374,15 +384,15 @@ export function startAddVideos(pub: Publisher, paths: string[], copy: boolean): 
           `Added ${added.length} video(s)${copy ? ' (copied into the workspace)' : ''}`,
         )
       pub.videosChanged(added)
-      return { added: added.length, skipped: paths.length - added.length }
+      return { added: added.length, duplicates, failed }
     },
   )
 }
 
 /** Registers one file the way the scanner does (hash, probe, spec), without scanning its folder. */
-async function scanFile(pub: Publisher, file: string): Promise<number[]> {
+async function scanFile(pub: Publisher, file: string, knownHash?: string): Promise<number[]> {
   const st = await stat(file)
-  const fileHash = await (pub.opts.hash ?? sha256File)(file)
+  const fileHash = knownHash ?? (await (pub.opts.hash ?? sha256File)(file))
   if (findVideoByHash(pub.db, fileHash)) throw new Error('already in the library')
   const rules = { reelMaxDurationS: pub.config().publishing.reelMaxDurationS }
   const info = await pub.probe(file)

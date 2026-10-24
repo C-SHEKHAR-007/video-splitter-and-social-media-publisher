@@ -1,10 +1,8 @@
+import { INSTAGRAM_MAX_SECONDS } from '@shared/publishing'
 import { act, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
 import type { PlannedJob } from '@/services/exportService'
 import { Segmented } from '../ui/controls'
 import { PlatformMark } from '../Publish/ui'
-
-/** Instagram takes Reels up to 90 s; longer parts go to Facebook only. */
-export const INSTAGRAM_MAX_SECONDS = 90
 
 /** "After export": send each part to publishing as it finishes, with a caption template and a schedule. */
 export function AfterExportSection({ jobs }: { jobs: PlannedJob[] }) {
@@ -136,7 +134,7 @@ export function AfterExportSection({ jobs }: { jobs: PlannedJob[] }) {
           </div>
           {after.instagram && tooLong > 0 && (
             <p className="text-[12px] text-warn" data-testid="after-export-too-long">
-              {tooLong} part(s) are longer than 90 s: they go to Facebook only.
+              {tooLong} part(s) are longer than {INSTAGRAM_MAX_SECONDS} s: they go to Facebook only.
             </p>
           )}
           <Segmented

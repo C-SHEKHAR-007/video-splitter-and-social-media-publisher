@@ -79,7 +79,10 @@ export async function validateVideo(v: Video, opts: ValidateOptions): Promise<Vi
 
   const rules = { reelMaxDurationS: opts.config.publishing.reelMaxDurationS }
   const spec = v.mediaInfo
-    ? checkSpecFor(v.publishTarget, v.mediaInfo, v.fileSize, rules)
+    ? checkSpecFor(v.publishTarget, v.mediaInfo, v.fileSize, {
+        ...rules,
+        manual: v.targetSource === 'manual',
+      })
     : (v.specIssues ?? [])
   if (!v.mediaInfo && !v.specIssues) errors.push('no media metadata; rescan the folder')
   for (const issue of spec) (issue.level === 'error' ? errors : warnings).push(`spec: ${issue.message}`)

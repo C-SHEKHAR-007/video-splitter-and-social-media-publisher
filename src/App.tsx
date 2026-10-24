@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
+import { useAutoTooltips } from './hooks/useAutoTooltips'
 import { connectExportQueue } from './store/exportStore'
 import { checkSource, openProject } from './services/project/projectActions'
 import { platform } from './platform'
@@ -36,6 +37,7 @@ export function App() {
   const home = empty && !blankCanvas
   const hasSource = useEditorStore((s) => s.project.source !== null)
   useKeyboardShortcuts()
+  useAutoTooltips()
   useEffect(() => connectExportQueue(), [])
   useEffect(() => connectPublishing(), [])
   useEffect(() => void loadWorkspaceInfo().catch(() => {}), [])

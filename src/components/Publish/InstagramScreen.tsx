@@ -9,6 +9,7 @@ import { InstagramConnection } from './InstagramConnection'
 import { Modal } from './Modal'
 import { Badge, Card, ErrorNote, Meter, PageHeader, Spinner, StateBadge } from './ui'
 import { inputClass, relative, when } from './format'
+import { STATE_LABEL } from './labels'
 
 const NEXT_LABEL: Record<string, string> = {
   prepare: 'Preparing next',
@@ -107,9 +108,9 @@ export function InstagramScreen() {
         </Card>
         <Card title="Posts">
           <div className="flex flex-wrap gap-1.5">
-            {Object.entries(data.counts).map(([s, n]) => (
-              <Badge key={s}>
-                {s.toLowerCase()} {n}
+            {(['READY', 'HELD', 'UPLOADED', 'PUBLISHED', 'FAILED'] as const).map((s) => (
+              <Badge key={s} tone={s === 'FAILED' && data.counts[s] ? 'error' : undefined}>
+                {STATE_LABEL[s]?.toLowerCase()} {data.counts[s] ?? 0}
               </Badge>
             ))}
           </div>
@@ -133,17 +134,28 @@ export function InstagramScreen() {
                   const preview = await act(pub('instagramPlan', { offsetMinutes, apply: false }))
                   if (!preview) return
                   if (!preview.planned) {
-                    notify('Nothing to plan')
+                    notify(
+                      preview.skipped.length
+                        ? `Nothing to plan: ${preview.skipped.length} video(s) can’t go to Instagram (${preview.skipped[0]?.reason})`
+                        : 'Nothing to plan: no Facebook post has a time yet, or they are all on Instagram already',
+                      'warn',
+                    )
                     return
                   }
+                  const left = preview.skipped.length
+                    ? `${preview.skipped.length} video(s) stay off Instagram (${preview.skipped[0]?.reason}${preview.skipped.length > 1 ? ', …' : ''}).`
+                    : 'Each gets its Facebook time.'
                   if (
                     await askConfirm({
                       title: `Plan ${preview.planned} Instagram post(s)?`,
-                      message: `${preview.skipped.length} video(s) can’t go to Instagram (for example longer than 90 s).`,
+                      message: offsetMinutes ? `${left} Times are shifted by ${offsetMinutes} min.` : left,
                       confirmLabel: 'Plan them',
                     })
                   )
-                    run(pub('instagramPlan', { offsetMinutes, apply: true }), 'Planned')
+                    run(
+                      pub('instagramPlan', { offsetMinutes, apply: true }),
+                      `Planned ${preview.planned} Instagram post(s)`,
+                    )
                 }}
               >
                 Plan

@@ -326,6 +326,33 @@ Instagram uses Meta's resumable upload (no public URL). Fixed:
   (1280×800) and at 1440×900. It fails on horizontal overflow, a header that overflows or wraps,
   clipped buttons, or page errors. `REEL_SCREENSHOT_DIR` saves every screen.
 
+### Revision 7: Publish tab review (0.5.2)
+Walked the Publish tab the way it is used: a batch of 3-minute parts with long titles and no captions.
+- **Long Facebook Reels.** Facebook takes Reels longer than the 90 s Meta documents for the API, so a
+  Reel you pick by hand is no longer refused or greyed out: the video panel, bulk edit and CSV allow it
+  with a warning (`DURATION_LONG_REEL`, not blocking). Auto-picked targets still follow
+  `REEL_MAX_DURATION_S`; changing that setting now re-decides Reel or Page video for videos you didn't
+  pick by hand. Instagram stays at 90 s (`INSTAGRAM_MAX_SECONDS` in `shared/publishing.ts`).
+- **Cut-off text says what it hides.** `useAutoTooltips` puts the full text in a tooltip on hover for
+  any text cut off with an ellipsis, anywhere in the app.
+- **Captions.** Planned posts without a caption are flagged before their time: Home ("planned post(s)
+  have no caption", with Add captions), Auto-schedule rows, the Facebook list and the video panel.
+  They no longer count as "ready to send to Facebook".
+- **Unplanned videos.** Home lists videos with no time on either platform, with Auto-schedule.
+- **Publish plan** lists the chosen videos it leaves out and why (no Facebook time, already scheduled,
+  failed…). The button says "Nothing to publish" or "Check uploads with Facebook" instead of "Check
+  pending only".
+- **Auto-schedule** says how many chosen videos already have a time, and which go to Facebook only.
+- **Bulk edit (Caption & platforms)** gains Facebook: post as Reels, as Page videos, or not at all. It
+  and the bulk bar report what really changed ("None of them had failed", videos left unchanged and why).
+- **Add videos** asks Copy / Use where they are / Cancel (Escape used to add them in place). The job
+  panel opens with the result; duplicates are reported by name and no longer copied into `library/`
+  first. Scan folder opens its job too.
+- Calendar shows the Reel and Page video slots; the Facebook screen has an empty state; post counts
+  use the app's state names.
+- **Guard:** `tests/e2e/publishReview.test.ts` (that batch, every Publish screen and dialog; fails on
+  cut-off text without a tooltip, overflow or page errors) and `tests/publisher/app/publish-review.test.ts`.
+
 ## 1. Goal
 
 Import one landscape video, then:

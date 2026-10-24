@@ -14,9 +14,14 @@ import {
   Tags,
   X,
 } from 'lucide-react'
-import type { VideoFilter, VideoState, VideoSummary } from '@shared/publishing'
+import {
+  INSTAGRAM_MAX_SECONDS,
+  type VideoFilter,
+  type VideoState,
+  type VideoSummary,
+} from '@shared/publishing'
 import { platform } from '@/platform'
-import { askConfirm } from '@/store/confirmStore'
+import { askChoice } from '@/store/confirmStore'
 import { act, errorText, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
 import { useThumbnail } from '@/hooks/useThumbnail'
@@ -68,8 +73,9 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
     [everything],
   )
   const startJob = (p: Promise<{ jobId: string }>) => void act(p).then((r) => r && openJob(r.jobId))
-  const run = (p: Promise<unknown>, ok: string) =>
-    p.then(() => notify(ok)).catch((err: unknown) => notify(errorText(err), 'warn'))
+  /** Runs a bulk action and says what it actually did. */
+  const tell = <T,>(p: Promise<T>, say: (r: T) => string) =>
+    p.then((r) => notify(say(r))).catch((err: unknown) => notify(errorText(err), 'warn'))
 
   const toggle = (id: number) =>
     setSelected((s) => {
@@ -98,13 +104,15 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
                   onClick={async () => {
                     const paths = await platform.publishing.pickVideos()
                     if (!paths.length) return
-                    const copy = await askConfirm({
+                    const answer = await askChoice({
                       title: `Add ${paths.length} video(s)`,
                       message:
-                        'Copy them into the workspace (library/), so moving or deleting the originals can’t break publishing? Cancel keeps them where they are.',
+                        'Copy them into the workspace (library/), so moving or deleting the originals can’t break publishing, or use them where they are?',
                       confirmLabel: 'Copy into the workspace',
+                      altLabel: 'Use where they are',
                     })
-                    void run(pub('addVideos', { paths, copy }), 'Adding videos…')
+                    if (answer === 'cancel') return
+                    startJob(pub('addVideos', { paths, copy: answer === 'ok' }))
                   }}
                 >
                   Add videos
@@ -113,7 +121,7 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
                   icon={<FolderSearch size={14} />}
                   onClick={async () => {
                     const dir = await platform.publishing.pickFolder('Scan a folder for videos')
-                    if (dir) void run(pub('scanFolder', { dir }), 'Scanning…')
+                    if (dir) startJob(pub('scanFolder', { dir }))
                   }}
                 >
                   Scan folder
@@ -221,7 +229,7 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
           onChange={(e) => setTarget(e.target.value as typeof target)}
         >
           <option value="">Reels and Page videos</option>
-          <option value="REEL">Reels (≤ 90 s)</option>
+          <option value="REEL">Reels</option>
           <option value="VIDEO">Page videos</option>
         </select>
         {projects.length > 0 && (
@@ -260,9 +268,10 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
           <Button
             icon={<PlatformMark platform="instagram" size={13} />}
             onClick={() =>
-              void run(
-                pub('instagramPlan', { offsetMinutes: 0, ids, apply: true }),
-                'Instagram planned at the Facebook times',
+              void tell(pub('instagramPlan', { offsetMinutes: 0, ids, apply: true }), (r) =>
+                r.planned
+                  ? `Instagram planned for ${r.planned} video(s)${r.skipped.length ? `; ${r.skipped.length} left out (${r.skipped[0]?.reason})` : ''}`
+                  : `Nothing planned on Instagram${r.skipped.length ? `: ${r.skipped[0]?.reason}` : ': give the videos a Facebook time first'}`,
               )
             }
           >
@@ -270,19 +279,37 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
           </Button>
           <Button
             icon={<X size={14} />}
-            onClick={() => void run(pub('scheduleClear', { ids }), 'Schedule cleared')}
+            title="Remove the Facebook times of the chosen videos that aren’t sent yet"
+            onClick={() =>
+              void tell(pub('scheduleClear', { ids }), (r) =>
+                r.cleared ? `Cleared the time of ${r.cleared} video(s)` : 'None of them had a time to clear',
+              )
+            }
           >
             Clear times
           </Button>
           <Button
             icon={<SkipForward size={14} />}
-            onClick={() => void run(pub('bulkUpdate', { ids, patch: { action: 'SKIP' } }), 'Skipped')}
+            title="Don’t post the chosen videos on Facebook (Instagram is unchanged)"
+            onClick={() =>
+              void tell(
+                pub('bulkUpdate', { ids, patch: { action: 'SKIP', scheduledAt: null } }),
+                (r) =>
+                  `${r.updated} video(s) won’t go to Facebook${r.skipped.length ? `; ${r.skipped.length} unchanged (${r.skipped[0]?.reason})` : ''}`,
+              )
+            }
           >
-            Skip
+            Skip Facebook
           </Button>
           <Button
             icon={<RotateCcw size={14} />}
-            onClick={() => void run(pub('retry', { ids }), 'Failed videos reset')}
+            onClick={() =>
+              void tell(pub('retry', { ids }), (r) =>
+                r.reset
+                  ? `${r.reset} failed video(s) reset: they can be published again`
+                  : 'None of them had failed',
+              )
+            }
           >
             Retry failed
           </Button>
@@ -463,7 +490,9 @@ function Row({
           />
         ) : (
           <span className="text-[12px] text-faint">
-            {(v.durationS ?? 0) > 90 ? 'over 90 s: Facebook only' : '—'}
+            {(v.durationS ?? 0) > INSTAGRAM_MAX_SECONDS + 0.5
+              ? `over ${INSTAGRAM_MAX_SECONDS} s: Facebook only`
+              : '—'}
           </span>
         )}
       </td>

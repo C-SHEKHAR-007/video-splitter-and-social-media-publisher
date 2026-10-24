@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { DateTime } from 'luxon'
-import type { SchedulePlanView, VideoPatch } from '@shared/publishing'
+import { INSTAGRAM_MAX_SECONDS, type SchedulePlanView, type VideoPatch } from '@shared/publishing'
 import { runInTransaction, type Db } from '../core/db/client.js'
 import { findPost, insertPost, listPosts, updatePostIfVersion } from '../core/db/platform-post-repository.js'
 import { videos, type NewVideo, type PlatformPost, type Video } from '../core/db/schema.js'
@@ -43,14 +43,35 @@ export function scheduleOptions(
   }
 }
 
-export function planView(plan: SchedulePlan): SchedulePlanView {
+export function planView(db: Db, plan: SchedulePlan): SchedulePlanView {
+  const byId = new Map(
+    plan.rows.length
+      ? db
+          .select()
+          .from(videos)
+          .where(
+            inArray(
+              videos.id,
+              plan.rows.map((r) => r.id),
+            ),
+          )
+          .all()
+          .map((v) => [v.id, v])
+      : [],
+  )
   return {
-    rows: plan.rows.map((r) => ({
-      videoId: r.id,
-      filename: r.filename,
-      target: r.target,
-      at: r.at.toISOString(),
-    })),
+    rows: plan.rows.map((r) => {
+      const v = byId.get(r.id)
+      return {
+        videoId: r.id,
+        filename: r.filename,
+        target: r.target,
+        at: r.at.toISOString(),
+        hasCaption: Boolean(v?.caption?.trim()),
+        instagramOk: (v?.durationS ?? 0) <= INSTAGRAM_MAX_SECONDS + 0.5,
+      }
+    }),
+    alreadyPlanned: plan.skipped.alreadyScheduled + plan.skipped.postNow,
     unscheduled: [
       ...plan.unassigned.map((u) => ({ videoId: u.id, filename: u.filename, reason: u.reason })),
       ...plan.skipped.specFailed.map((v) => ({
@@ -132,13 +153,12 @@ export function patchVideo(pub: Publisher, v: Video, patch: VideoPatch, expected
   if (patch.title !== undefined) fb.title = patch.title?.trim() || null
   if (patch.isAiGenerated !== undefined) fb.isAiGenerated = patch.isAiGenerated
   if (patch.publishTarget !== undefined && patch.publishTarget !== v.publishTarget) {
-    if (patch.publishTarget === 'REEL' && (v.durationS ?? 0) > pub.config().publishing.reelMaxDurationS + 0.5)
-      throw new UserError(`#${v.id} is longer than the Reel limit; it can only be a Page video.`)
     fb.publishTarget = patch.publishTarget
     fb.targetSource = 'manual'
     if (v.mediaInfo) {
       const issues = checkSpecFor(patch.publishTarget, v.mediaInfo, v.fileSize, {
         reelMaxDurationS: pub.config().publishing.reelMaxDurationS,
+        manual: true,
       })
       fb.specIssues = issues
       fb.specOk = !hasSpecErrors(issues)

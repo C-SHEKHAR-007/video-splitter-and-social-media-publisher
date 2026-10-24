@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { Clapperboard, ExternalLink, FolderOpen, RotateCcw, Save, ScanSearch, X } from 'lucide-react'
-import type { PublishAction, VideoDetail, VideoPatch } from '@shared/publishing'
+import {
+  INSTAGRAM_MAX_SECONDS,
+  type PublishAction,
+  type VideoDetail,
+  type VideoPatch,
+} from '@shared/publishing'
 import { platform } from '@/platform'
 import { act, errorText, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
@@ -79,10 +84,14 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
 
   const fbLocked = SUBMITTED.includes(v.state)
   const igLocked = v.instagram ? IG_LOCKED.includes(v.instagram.state) : false
-  const igPossible = (v.durationS ?? 0) <= 90.5
+  const igPossible = (v.durationS ?? 0) <= INSTAGRAM_MAX_SECONDS + 0.5
+  const longReel = (v.durationS ?? 0) > v.reelMaxDurationS + 0.05
   const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(v))
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }))
   const description = [draft.caption.trim(), draft.hashtags.trim()].filter(Boolean).join('\n\n')
+  const planned = (a: PublishAction | null) => a === 'POST_NOW' || a === 'SCHEDULE'
+  const needsCaption =
+    !draft.caption.trim() && ((!fbLocked && planned(draft.action)) || (!igLocked && planned(draft.igAction)))
 
   const save = async () => {
     const patch: VideoPatch = {}
@@ -234,7 +243,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
               on={draft.igAction !== null && draft.igAction !== 'SKIP'}
               locked={igLocked}
               disabledReason={
-                (v.durationS ?? 0) > 90.5 ? 'Longer than 90 s: Instagram doesn’t take it' : undefined
+                !igPossible ? `Longer than ${INSTAGRAM_MAX_SECONDS} s: Instagram doesn’t take it` : undefined
               }
               onToggle={(on) =>
                 set(
@@ -285,10 +294,15 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
                 Made with AI
               </label>
             </div>
-            <p
-              className={`mt-1 text-right text-[11px] ${description.length > 2200 ? 'text-red-300' : 'text-faint'}`}
-            >
-              {description.length}/2200
+            <p className="mt-1 flex items-center gap-2 text-[11px]">
+              {needsCaption && (
+                <span className="text-warn" data-testid="needs-caption">
+                  Planned without a caption: Facebook won’t take it and Instagram skips it.
+                </span>
+              )}
+              <span className={`ml-auto ${description.length > 2200 ? 'text-red-300' : 'text-faint'}`}>
+                {description.length}/2200
+              </span>
             </p>
             <div className="mt-2 grid grid-cols-2 gap-3">
               <Preview platform="facebook" text={description} />
@@ -314,12 +328,16 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
                   value={draft.target}
                   onChange={(e) => set({ target: e.target.value as Draft['target'] })}
                 >
-                  <option value="REEL" disabled={(v.durationS ?? 0) > 90.05}>
-                    Reel{(v.durationS ?? 0) > 90.05 ? ' (too long: over 90 s)' : ''}
-                  </option>
+                  <option value="REEL">Reel</option>
                   <option value="VIDEO">Page video</option>
                 </select>
               </div>
+            )}
+            {!fbLocked && draft.target === 'REEL' && longReel && (
+              <p className="mb-2 text-[12px] text-warn" data-testid="long-reel-note">
+                {Math.round(v.durationS ?? 0)} s is longer than the {v.reelMaxDurationS} s Reel length Meta
+                documents for its API. Facebook usually takes it; if it refuses, post it as a Page video.
+              </p>
             )}
             <PostEditor
               locked={fbLocked}
@@ -396,7 +414,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
               </>
             ) : (
               <p className="text-muted">
-                Instagram takes Reels up to 90 seconds; this one goes to Facebook only.
+                Instagram takes Reels up to {INSTAGRAM_MAX_SECONDS} seconds; this one goes to Facebook only.
               </p>
             )}
           </Card>

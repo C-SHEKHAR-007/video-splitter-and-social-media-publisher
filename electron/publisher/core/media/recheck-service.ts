@@ -30,7 +30,10 @@ export function recheckVideos(db: Db, rules: TargetRules, opts: { dryRun?: boole
       if (isSubmitted(v.state) || !v.mediaInfo) continue
       summary.checked += 1
       const target = v.targetSource === 'manual' ? v.publishTarget : chooseTarget(v.durationS, rules)
-      const issues = checkSpecFor(target, v.mediaInfo, v.fileSize, rules)
+      const issues = checkSpecFor(target, v.mediaInfo, v.fileSize, {
+        ...rules,
+        manual: v.targetSource === 'manual',
+      })
       const specOk = !hasSpecErrors(issues)
       summary.byTarget[target].total += 1
       if (specOk) summary.byTarget[target].specOk += 1

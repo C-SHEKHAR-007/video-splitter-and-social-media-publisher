@@ -125,7 +125,9 @@ Switch to **Publish** with the tab in the header (or Ctrl+2; Ctrl+1 goes back to
 2. **Export with "After export"** ticked in the export drawer: each part joins the Publish **Queue** as
    it finishes, with a caption from a template (`{part} {total} {name} {label}`), your hashtags and a
    schedule on Facebook and Instagram (parts over 90 s go to Facebook only). The **Facebook + Instagram
-   Reel** button under Canvas sets 9:16 and a 90 s part limit.
+   Reel** button under Canvas sets 9:16 and a 90 s part limit. Longer videos go to Facebook as Page
+   videos by default; choose **Post as Reel** in the video panel (or in Caption & platforms for many)
+   to post them as Reels, or raise **Reel max length** in Settings.
 3. **Send to Facebook.** Planned posts are in Reel Studio only until they are sent to Facebook, which
    then schedules each one natively (it goes live at its time even with Reel Studio closed). Either
    review in Queue or Calendar and press **Publish plan → confirm** (Home shows **Send to Facebook** while
