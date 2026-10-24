@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { randomBytes } from 'node:crypto'
 import { deleteAppState, setAppState } from '../db/app-state.js'
 import type { Db } from '../db/client.js'
@@ -92,9 +93,71 @@ export async function loginWithBrowser(deps: LoginDeps): Promise<LoginResult> {
     )
   }
 
-  const page = await selectPage(await listManagedPages(deps.client, userToken), deps)
+  const page = await selectPage(await pagesForLogin(deps.client, userToken, info), deps)
   savePageLogin(deps.db, deps.store, page, userToken)
   return { page: { id: page.id, name: page.name }, storeKind: deps.store.kind, declined }
+}
+
+/**
+ * The Pages this login can publish to. /me/accounts first; when it comes back empty (Pages owned by a
+ * business portfolio are often left out of it), the Pages the person shared in the login window are
+ * read one by one: debug_token lists their IDs under granular_scopes. If nothing was shared at all,
+ * the error says which account logged in and how to share the Page.
+ */
+export async function pagesForLogin(
+  client: GraphClient,
+  userToken: string,
+  info: { granular_scopes?: Array<{ scope: string; target_ids?: string[] }> },
+): Promise<FacebookPage[]> {
+  const listed = await listManagedPages(client, userToken)
+  if (listed.some(canPublish)) return listed
+  const shared = [
+    ...new Set(
+      (info.granular_scopes ?? [])
+        .filter((g) => ['pages_show_list', 'pages_manage_posts', 'pages_read_engagement'].includes(g.scope))
+        .flatMap((g) => g.target_ids ?? []),
+    ),
+  ].filter((id) => !listed.some((p) => p.id === id))
+  const direct: FacebookPage[] = []
+  for (const id of shared) {
+    try {
+      direct.push(
+        await client.get(
+          id,
+          { fields: 'id,name,access_token,tasks' },
+          z
+            .object({
+              id: z.string(),
+              name: z.string(),
+              access_token: z.string(),
+              tasks: z.array(z.string()).default([]),
+            })
+            .loose(),
+          { token: userToken },
+        ),
+      )
+    } catch {
+      // shared but not readable with this login (no role on it): left out
+    }
+  }
+  const pages = [...listed, ...direct]
+  if (pages.length) return pages
+  let who = 'this Facebook account'
+  try {
+    const me = await client.get('me', { fields: 'name' }, z.object({ name: z.string().optional() }).loose(), {
+      token: userToken,
+    })
+    if (me.name) who = `“${me.name}”`
+  } catch {
+    // the name is only for the message
+  }
+  throw new UserError(
+    shared.length
+      ? `You logged in as ${who}. Facebook shared ${shared.length} Page(s) with the app, but this account has no role on them that lets it post. Log in with the account that manages the Page.`
+      : `You logged in as ${who}, but no Page was shared with the app. Connect again and, in the Facebook window, choose “Edit access” (or “Edit previous settings”) and tick your Page. ` +
+          'Already approved without it? Remove the app in Facebook → Settings → Business integrations, then connect again. ' +
+          'Also check it is the Facebook account that manages the Page.',
+  )
 }
 
 export async function selectPage(

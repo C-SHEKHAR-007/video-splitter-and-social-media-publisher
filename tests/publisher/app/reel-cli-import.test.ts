@@ -149,4 +149,28 @@ describe('import from reel-cli', () => {
       D: 'q',
     })
   })
+
+  it('connects just the Page reel-cli is connected to, after checking its token', async () => {
+    ctx = makeService({
+      readReelCliSecret: (k: TokenKey) => ({ 'page:101': 'MOCK-PAGE-TOKEN', user: 'CLI-USER' })[k as string],
+    })
+    tmp = makeTempDir()
+    const root = join(tmp.dir, 'workspace')
+    const { db } = makeReelCliWorkspace(root)
+    const before = sha(db)
+    const accounts = await ctx.call('useReelCliPage', { path: root })
+    expect(accounts.facebook).toMatchObject({ connected: true, pageId: '101', pageName: 'Drama Page' })
+    expect((await ctx.call('settings', {})).values.FACEBOOK_APP_ID).toBe('1111') // taken from reel-cli
+    expect(ctx.store.get('page:101')).toBe('MOCK-PAGE-TOKEN')
+    expect((await ctx.call('listVideos', {})).total).toBe(0) // nothing else imported
+    expect(sha(db)).toBe(before)
+  })
+
+  it('refuses reel-cli’s Page when its token no longer works', async () => {
+    ctx = makeService({ readReelCliSecret: () => undefined })
+    tmp = makeTempDir()
+    const root = join(tmp.dir, 'workspace')
+    makeReelCliWorkspace(root)
+    await expect(ctx.call('useReelCliPage', { path: root })).rejects.toThrow(/token was not found/)
+  })
 })

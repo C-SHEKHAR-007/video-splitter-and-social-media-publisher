@@ -644,6 +644,8 @@ export const PUBLISHING_CALLS = {
   verifyFacebook: z.object({}),
   disconnectFacebook: z.object({}),
   connectInstagram: z.object({}),
+  /** Connect the Page reel-cli is already connected to (its token, read from reel-cli's keychain). */
+  useReelCliPage: z.object({ path }),
   instagramDirect: z.object({}),
   saveInstagramDirect: z.object({
     appId: z.string().max(40).optional(),
@@ -756,6 +758,7 @@ export interface PublishingResults {
   verifyFacebook: VerifyView
   disconnectFacebook: AccountsView
   connectInstagram: AccountsView
+  useReelCliPage: AccountsView
   instagramDirect: InstagramDirectView
   saveInstagramDirect: { ok: boolean; problems: string[]; view: InstagramDirectView }
   testStorage: { ok: boolean; url: string | null; error: string | null }

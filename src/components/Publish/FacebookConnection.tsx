@@ -166,6 +166,25 @@ export function FacebookConnection() {
               <p className="text-[12px] text-faint">
                 Declining the Instagram permissions still connects the Page; you can link Instagram later.
               </p>
+              <div className="border-t border-line pt-3">
+                <p className="mb-2 text-[12px] text-muted">
+                  Already connected in reel-cli? Use that Page connection (its token is checked with Facebook
+                  first; reel-cli is not changed).
+                </p>
+                <Button
+                  data-testid="use-reel-cli-page"
+                  disabled={busy || connecting}
+                  onClick={async () => {
+                    const dir = await platform.publishing.pickFolder(
+                      'Choose the reel-cli folder (or its workspace)',
+                    )
+                    if (dir)
+                      void act(() => pub('useReelCliPage', { path: dir }), 'Connected with reel-cli’s Page')
+                  }}
+                >
+                  Use the Page from reel-cli…
+                </Button>
+              </div>
             </div>
           )}
           <LoginProgress />

@@ -58,7 +58,13 @@ import {
   retimePost,
   scheduleOptions,
 } from './operations.js'
-import { importFromReelCli, previewReelCliImport, type SecretReader } from './reel-cli-import.js'
+import {
+  adoptReelCliPage,
+  importFromReelCli,
+  previewReelCliImport,
+  type SecretReader,
+} from './reel-cli-import.js'
+import { MOCK_IG, MOCK_PAGE } from './mock-meta.js'
 import { registerExportPart } from './register-export.js'
 import { Scheduler } from './scheduler.js'
 import {
@@ -83,6 +89,11 @@ export interface ServiceOptions extends PublisherOptions {
   scheduler?: boolean
   /** Reads reel-cli's secrets during the import (tests pass a fake; never the real keychain). */
   readReelCliSecret?: SecretReader
+  /**
+   * Real Meta: forget a mock Page / Instagram account left in this data by an older build, whose mock
+   * mode wrote into the real publishing folder (it has its own folder now).
+   */
+  purgeMockLeftovers?: boolean
 }
 
 /** The publisher's whole API: one handler per call the window can make, and main's own requests. */
@@ -95,6 +106,7 @@ export class PublishingService {
 
   constructor(private readonly opts: ServiceOptions) {
     this.pub = new Publisher(opts)
+    if (opts.purgeMockLeftovers) purgeMockLeftovers(this.pub)
     this.login = new LoginController(this.pub)
     this.instagramLogin = new InstagramLoginController(this.pub)
     this.scheduler = new Scheduler(this.pub)
@@ -672,6 +684,13 @@ export class PublishingService {
       deleteHashtagSet: (p) => ({
         deleted: pub.db.delete(hashtagSets).where(eq(hashtagSets.id, p.id)).run().changes > 0,
       }),
+      useReelCliPage: async (p) => {
+        const r = await adoptReelCliPage(pub, p.path, this.opts.readReelCliSecret)
+        pub.audit('you', 'facebook-connected', `Connected to Page "${r.pageName}" (from reel-cli)`)
+        pub.emit({ type: 'settings' })
+        changed([])
+        return this.accounts()
+      },
       reelCliImportPreview: (p) => previewReelCliImport(pub, p.path, this.opts.readReelCliSecret),
       importFromReelCli: (p) => ({
         jobId: pub.jobs.start(
@@ -706,4 +725,17 @@ function failure(err: unknown): CallResult<never> {
       code: 'invalid',
     }
   return { ok: false, error: (err as Error)?.message ?? String(err), code: 'internal' }
+}
+
+/** Leftovers of the mock Page and Instagram account from an older build's mock mode (see ServiceOptions). */
+function purgeMockLeftovers(pub: Publisher): void {
+  const db = pub.db
+  if (getAppState(db, 'page_id') === MOCK_PAGE.id) {
+    for (const k of ['page_id', 'page_name', 'token_checked_at'] as const) deleteAppState(db, k)
+    pub.store.delete(`page:${MOCK_PAGE.id}`)
+    pub.settings.set('app.analyticsGranted', null)
+  }
+  if (getAppState(db, 'instagram_user_id') === MOCK_IG.id)
+    for (const k of ['instagram_user_id', 'instagram_username', 'instagram_login'] as const)
+      deleteAppState(db, k)
 }

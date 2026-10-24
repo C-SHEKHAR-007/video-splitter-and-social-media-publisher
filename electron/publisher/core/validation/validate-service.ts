@@ -138,7 +138,9 @@ function globalChecks(db: Db, rows: Video[], opts: ValidateOptions): ValidationR
   const connected =
     opts.facebookConnected ?? Boolean(config.facebook.pageAccessToken && config.facebook.pageId)
   if (!connected) {
-    warnings.push('No Facebook Page connected (Facebook screen → Connect with Facebook); needed before publishing')
+    warnings.push(
+      'No Facebook Page connected (Facebook screen → Connect with Facebook); needed before publishing',
+    )
   }
 
   const quota = config.publishing.quotaPer24h

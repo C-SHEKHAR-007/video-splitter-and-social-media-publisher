@@ -58,7 +58,11 @@ export class LoginController {
         }),
       print: () => undefined,
       // Adding Instagram or analytics keeps the Page already chosen, unless the point is to switch Page.
-      pageId: extraScopes.length && !opts.switchPage ? getAppState(this.pub.db, 'page_id') : undefined,
+      // (Only a Page that is actually connected: a stale page_id must not pin a fresh login.)
+      pageId:
+        extraScopes.length && !opts.switchPage && this.pub.page()
+          ? getAppState(this.pub.db, 'page_id')
+          : undefined,
       extraScopes,
       // Facebook works without Instagram or analytics: declining those still connects the Page.
       optionalScopes: extraScopes,

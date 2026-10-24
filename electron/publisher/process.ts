@@ -25,6 +25,7 @@ function open(root: string): void {
     ffprobe: process.env['REEL_FFPROBE'],
     toMain: send,
     scheduler: process.env['REEL_PUBLISHER_NO_SCHEDULER'] !== '1',
+    purgeMockLeftovers: !mock,
     ...(meta
       ? {
           // Mock Meta never touches the real publishing data, settings or keychain.

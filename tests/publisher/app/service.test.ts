@@ -317,6 +317,36 @@ describe('publishing service', () => {
     expect((await ctx.call('accounts', {})).instagram).toMatchObject({ via: 'direct', ready: false })
   })
 
+  it('finds a business Page Facebook leaves out of /me/accounts, from the Pages shared at login', async () => {
+    ctx = makeService({}, { pages: 'business' })
+    await ctx.call('updateSettings', { values: { FACEBOOK_APP_ID: '1111' }, appSecret: 'app-secret' })
+    await ctx.call('connectFacebook', { withInstagram: false, withAnalytics: false })
+    await ctx.service.login.settled()
+    expect(ctx.service.login.current()).toMatchObject({ state: 'done', pageName: 'Mock Page' })
+    expect((await ctx.call('accounts', {})).facebook.connected).toBe(true)
+  })
+
+  it('explains a login that shared no Page: who logged in and how to share it', async () => {
+    ctx = makeService({}, { pages: 'none' })
+    await ctx.call('updateSettings', { values: { FACEBOOK_APP_ID: '1111' }, appSecret: 'app-secret' })
+    await ctx.call('connectFacebook', { withInstagram: true, withAnalytics: false })
+    await ctx.service.login.settled()
+    const state = ctx.service.login.current()
+    expect(state.state).toBe('failed')
+    expect(state.state === 'failed' && state.error).toMatch(/“Mock Person”.*no Page was shared.*Edit access/)
+  })
+
+  it('forgets a mock Page left in real data by an older build, and never pins a login to it', async () => {
+    ctx = makeService()
+    await ctx.connect()
+    ctx.store.delete('page:101') // as in real data: the mock token lived elsewhere
+    await ctx.restart({ purgeMockLeftovers: true })
+    const accounts = await ctx.call('accounts', {})
+    expect(accounts.facebook).toMatchObject({ connected: false, pageId: null, pageName: null })
+    expect(accounts.instagram.connected).toBe(false)
+    expect(accounts.analyticsGranted).toBe(false)
+  })
+
   it('marks jobs that were running when the app stopped as interrupted', async () => {
     ctx = makeService()
     const id = ctx.pub.jobs.start({ kind: 'scan', title: 'quick', startedBy: 'you' }, async () => undefined)

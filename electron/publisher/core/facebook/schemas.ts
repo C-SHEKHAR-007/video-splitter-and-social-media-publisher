@@ -32,6 +32,10 @@ export const DebugTokenSchema = z.object({
       expires_at: z.number().optional(),
       profile_id: z.string().optional(),
       user_id: z.string().optional(),
+      /** Per permission, the objects it was granted for (e.g. the Page IDs shared at login). */
+      granular_scopes: z
+        .array(z.object({ scope: z.string(), target_ids: z.array(z.string()).optional() }).loose())
+        .default([]),
       error: z.object({ message: z.string().optional() }).loose().optional(),
     })
     .loose(),

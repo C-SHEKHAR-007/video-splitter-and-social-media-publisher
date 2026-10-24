@@ -208,6 +208,22 @@ Reel Studio becomes one app that edits, splits **and publishes**. reel-cli's pub
 - **Fixes carried over:** an Instagram post that is already prepared can be moved without re-uploading;
   Facebook videos stuck "processing" for 2 hours show in Home with Check again.
 
+### Fix: "does not manage any Pages" on connect (0.5.1)
+- **The Page list:**
+  - When /me/accounts comes back without a usable Page, the Pages shared in the login window are read
+    one by one. debug_token's `granular_scopes` lists their IDs. This covers business-portfolio Pages,
+    which /me/accounts often leaves out.
+  - When none was shared, the error names the account that logged in and how to share the Page: Edit
+    access in the login window, or remove the app in Business integrations.
+- **Use the Page from reel-cli** (Facebook screen) reuses reel-cli's working Page connection. The token
+  is checked with Facebook first, the app ID and secret are taken over if missing, and nothing else is
+  imported.
+- **Test-mode leftovers:**
+  - An older build's mock mode wrote "Mock Page" (101) and "analytics granted" into the real data. They
+    are now forgotten at start-up.
+  - A stale page_id no longer pins a fresh login.
+  - The Facebook header names a Page only when it is connected.
+
 ### Facebook and Instagram, separately (0.5.0)
 - **Screens:** Publish has a **Facebook** screen and an **Instagram** screen, each with its own
   connection and its own list of posts.

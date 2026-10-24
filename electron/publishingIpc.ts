@@ -76,7 +76,7 @@ export function registerPublishingIpc(handle: Handle): void {
     if (method === 'scanFolder' && !pickedFolders.has(resolve((params as { dir: string }).dir)))
       throw new Error('Choose the folder with the Scan folder dialog')
     if (
-      (method === 'reelCliImportPreview' || method === 'importFromReelCli') &&
+      (method === 'reelCliImportPreview' || method === 'importFromReelCli' || method === 'useReelCliPage') &&
       !pickedFolders.has(resolve((params as { path: string }).path))
     )
       throw new Error('Choose the reel-cli folder with the dialog')

@@ -17,7 +17,10 @@ import { makeTempDir } from '../helpers.js'
  * A publishing service on a throwaway workspace: mock Meta (no network), tokens in memory (never the
  * keychain), probe faked, instant sleeps.
  */
-export function makeService(over: Partial<ServiceOptions> = {}, metaOpts: { declineScopes?: string[] } = {}) {
+export function makeService(
+  over: Partial<ServiceOptions> = {},
+  metaOpts: Parameters<typeof createMockMeta>[0] = {},
+) {
   const tmp = makeTempDir()
   const meta = createMockMeta({ latencyMs: 0, ...metaOpts })
   const toMain: PublisherToMain[] = []

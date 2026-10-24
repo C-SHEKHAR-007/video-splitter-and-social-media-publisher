@@ -40,7 +40,18 @@ const err = (message: string, code = 100): Reply => ({
   body: { error: { message, code, type: 'OAuthException', fbtrace_id: 'MOCK' } },
 })
 
-export function createMockMeta(opts: { latencyMs?: number; declineScopes?: string[] } = {}) {
+export function createMockMeta(
+  opts: {
+    latencyMs?: number
+    declineScopes?: string[]
+    /**
+     * How /me/accounts behaves: 'listed' (default); 'business' (empty, but the Page was shared at
+     * login: a business-portfolio Page); 'none' (empty, no Page shared).
+     */
+    pages?: 'listed' | 'business' | 'none'
+  } = {},
+) {
+  const pagesMode = opts.pages ?? 'listed'
   const fb = new Map<string, FbVideo>()
   const containers = new Map<string, Container>()
   const media: Array<{ id: string; caption: string; permalink: string; timestamp: string }> = []
@@ -71,16 +82,21 @@ export function createMockMeta(opts: { latencyMs?: number; declineScopes?: strin
             app_id: (p.access_token ?? '').split('|')[0],
             type: page ? 'PAGE' : 'USER',
             profile_id: page ? MOCK_PAGE.id : undefined,
+            granular_scopes:
+              pagesMode === 'none'
+                ? []
+                : ['pages_show_list', 'pages_manage_posts'].map((scope) => ({ scope, target_ids: [MOCK_PAGE.id] })),
             scopes: SCOPES.filter((s) => !opts.declineScopes?.includes(s)),
             expires_at: page ? 0 : Math.floor(Date.now() / 1000) + 5_184_000,
           },
         },
       }
     }
+    if (path === 'me') return { body: { id: '9001', name: 'Mock Person' } }
     if (path === 'me/accounts')
       return {
         body: {
-          data: [
+          data: pagesMode !== 'listed' ? [] : [
             {
               id: MOCK_PAGE.id,
               name: MOCK_PAGE.name,
@@ -89,6 +105,10 @@ export function createMockMeta(opts: { latencyMs?: number; declineScopes?: strin
             },
           ],
         },
+      }
+    if (path === MOCK_PAGE.id && p.fields?.includes('access_token'))
+      return {
+        body: { id: MOCK_PAGE.id, name: MOCK_PAGE.name, access_token: MOCK_PAGE.token, tasks: ['CREATE_CONTENT'] },
       }
     if (path === MOCK_PAGE.id)
       return {

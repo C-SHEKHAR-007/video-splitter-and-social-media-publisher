@@ -25,7 +25,7 @@ export function FacebookScreen() {
       <PageHeader
         title="Facebook"
         sub={
-          accounts.data?.facebook.pageName ? (
+          accounts.data?.facebook.connected && accounts.data.facebook.pageName ? (
             <span className="flex items-center gap-2">
               <PlatformMark platform="facebook" /> {accounts.data.facebook.pageName}
             </span>

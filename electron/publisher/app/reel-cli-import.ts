@@ -8,7 +8,10 @@ import { PUBLISHING_SETTING_KEYS, type ReelCliImportPreview } from '@shared/publ
 import { validateSettings } from '../core/config/env.js'
 import { openDatabase } from '../core/db/client.js'
 import { videos } from '../core/db/schema.js'
+import { getAppState, setAppState } from '../core/db/app-state.js'
+import { savePageLogin } from '../core/facebook/login-service.js'
 import { readReelCliSecret, type TokenKey } from '../core/facebook/token-store.js'
+import { verifyPageToken } from '../core/facebook/verify-service.js'
 import { UserError } from '../core/utils/errors.js'
 import type { Publisher } from './context.js'
 import type { JobContext } from './jobs.js'
@@ -276,4 +279,69 @@ export async function importFromReelCli(
     settings: Object.keys(good).length,
     token,
   }
+}
+
+/**
+ * Connects the Page reel-cli is connected to, without importing anything else: reads its Page id and
+ * token (keychain, or its credentials file), checks the token with Facebook, and saves it. The
+ * Instagram account reel-cli linked through that Page comes along. reel-cli is never changed.
+ */
+export async function adoptReelCliPage(
+  pub: Publisher,
+  path: string,
+  readSecret: SecretReader = readReelCliSecret,
+): Promise<{ pageName: string }> {
+  const ws = findReelCliWorkspace(path)
+  const copy = await copyDb(ws)
+  let state: Record<string, string>
+  try {
+    const db = new Database(copy.file, { readonly: true })
+    try {
+      state = Object.fromEntries(
+        (db.prepare('SELECT key, value FROM app_state').all() as Array<{ key: string; value: string }>).map(
+          (r) => [r.key, r.value],
+        ),
+      )
+    } finally {
+      db.close()
+    }
+  } finally {
+    await copy.cleanup()
+  }
+  const pageId = state['page_id'] ?? ws.env.FACEBOOK_PAGE_ID?.trim()
+  if (!pageId) throw new UserError('reel-cli is not connected to a Page.')
+  const token =
+    readSecret(`page:${pageId}`) ??
+    readSecretFile(ws.root, `page:${pageId}`) ??
+    ws.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim()
+  if (!token) throw new UserError('reel-cli’s Page token was not found (keychain or credentials file).')
+  // reel-cli uses the same Meta app: take its ID and secret if Reel Studio has none yet.
+  const c = pub.config().facebook
+  if (!c.appId && ws.env.FACEBOOK_APP_ID?.trim())
+    pub.settings.importValues({ FACEBOOK_APP_ID: ws.env.FACEBOOK_APP_ID.trim() })
+  if (!c.appSecret && ws.env.FACEBOOK_APP_SECRET?.trim())
+    pub.store.set('app-secret', ws.env.FACEBOOK_APP_SECRET.trim())
+  const pageName = state['page_name'] ?? `Page ${pageId}`
+  const report = await verifyPageToken(pub.client(), pub.appCredentials(), {
+    pageId,
+    pageName,
+    token,
+    source: pub.store.kind,
+  })
+  if (!report.ok)
+    throw new UserError(`reel-cli’s Page token doesn’t work any more: ${report.problems.join('; ')}`)
+  savePageLogin(pub.db, pub.store, {
+    id: pageId,
+    name: pageName,
+    access_token: token,
+    tasks: ['CREATE_CONTENT'],
+  })
+  const user = readSecret('user') ?? readSecretFile(ws.root, 'user')
+  if (user) pub.store.set('user', user)
+  if (state['instagram_user_id'] && !getAppState(pub.db, 'instagram_user_id')) {
+    setAppState(pub.db, 'instagram_user_id', state['instagram_user_id'])
+    if (state['instagram_username']) setAppState(pub.db, 'instagram_username', state['instagram_username'])
+    setAppState(pub.db, 'instagram_login', 'page')
+  }
+  return { pageName }
 }
