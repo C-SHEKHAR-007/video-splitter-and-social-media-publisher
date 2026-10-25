@@ -65,4 +65,4 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–9 at the top). Read the r
 - [x] Revision 6 (0.5.0): publishing (Facebook, Instagram), publisher process, After export, Publish screens, tray
 - [x] Revision 7 (0.5.2–0.5.3): Publish tab review (long Facebook Reels, tooltips for cut-off text, caption and plan warnings, name-order scheduling)
 - [x] Revision 8 (0.5.4): the look (Agentry-style theme, ambient backdrop, header as title bar, About with developer links)
-- [x] Revision 9: Home tab (opens there; Ctrl+1/2/3 = Home/Studio/Publish), animated Studio and Publish homes
+- [x] Revision 9 (0.5.5): Home tab (opens there; Ctrl+1/2/3 = Home/Studio/Publish), animated Studio and Publish homes

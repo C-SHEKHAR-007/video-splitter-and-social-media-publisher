@@ -378,7 +378,7 @@ Learned from Agentry One's design language and applied across Studio and Publish
 - **About** names the developer with profile links (`shared/developer.ts`); main opens exactly those
   links (`isDeveloperLink`).
 
-### Revision 9: Home, and motion on the front pages
+### Revision 9: Home, and motion on the front pages (0.5.5)
 - **Home | Studio | Publish.** A third tab, Home, is where the app opens (`Mode` gains `'home'`;
   Ctrl+1 / 2 / 3 follow the tab order). Opening a project or a video from anywhere switches to Studio;
   a reload returns to the tab the window was on (`sessionStorage`), a new window opens on Home.
