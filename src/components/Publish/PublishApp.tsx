@@ -95,7 +95,7 @@ export function PublishApp() {
         </div>
       </nav>
       <div className="relative min-h-0 overflow-y-auto">
-        <div className="mx-auto max-w-[1280px] px-7 py-6">
+        <div className="mx-auto max-w-[1560px] px-7 py-6">
           {screen === 'home' && <HomeScreen />}
           {screen === 'queue' && <LibraryScreen mode="queue" />}
           {screen === 'library' && <LibraryScreen mode="library" />}

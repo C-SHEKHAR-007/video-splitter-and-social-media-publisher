@@ -121,6 +121,7 @@ export function HomeScreen() {
               </ul>
             )}
           </Card>
+          <AutomationCard />
         </div>
         <div className="space-y-4">
           <Card title="Next posts" testId="next-posts">
@@ -165,7 +166,6 @@ export function HomeScreen() {
               />
             </div>
           </Card>
-          <AutomationCard />
         </div>
       </div>
     </div>
