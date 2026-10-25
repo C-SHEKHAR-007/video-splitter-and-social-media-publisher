@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { JobStatus, PostState, SocialPlatform, VideoState } from '@shared/publishing'
+import { useCountUp } from '../Home/effects'
 import { STATE_LABEL } from './labels'
 
 export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
@@ -78,7 +79,7 @@ export function Stat({
       <div
         className={`mt-2.5 text-[24px] font-semibold tracking-tight tabular-nums ${tone ? TONE_TEXT[tone] : ''}`}
       >
-        {value}
+        {typeof value === 'number' ? <CountUp value={value} /> : value}
       </div>
       {hint && <div className="mt-0.5 truncate text-[11px] text-muted">{hint}</div>}
     </div>
@@ -256,19 +257,30 @@ export function ErrorNote({ children }: { children: ReactNode }) {
   )
 }
 
+function CountUp({ value }: { value: number }) {
+  return <>{useCountUp(value)}</>
+}
+
 export function Meter({ used, limit, label }: { used: number; limit: number; label: string }) {
-  const pct = limit ? Math.min(100, (used / limit) * 100) : 0
-  const tone = pct >= 100 ? 'bg-red-400' : pct >= 80 ? 'bg-warn' : 'bg-brand-gradient'
+  const target = limit ? Math.min(100, (used / limit) * 100) : 0
+  // Fills from empty on first show, then follows the value smoothly (.meter-fill).
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(true))
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  const pct = shown ? target : 0
+  const tone = target >= 100 ? 'bg-red-400' : target >= 80 ? 'bg-warn' : 'bg-brand-gradient'
   return (
     <div>
       <div className="mb-1 flex justify-between text-[12px]">
         <span className="text-muted">{label}</span>
         <span className="tabular-nums">
-          {used}/{limit}
+          <CountUp value={used} />/{limit}
         </span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-raised">
-        <div className={`h-full rounded-full ${tone}`} style={{ width: `${pct}%` }} />
+        <div className={`meter-fill h-full rounded-full ${tone}`} style={{ width: `${pct}%` }} />
       </div>
     </div>
   )

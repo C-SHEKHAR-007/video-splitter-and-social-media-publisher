@@ -13,7 +13,7 @@ import {
   ShieldAlert,
   XCircle,
 } from 'lucide-react'
-import type { AttentionItem, Overview } from '@shared/publishing'
+import type { AttentionItem } from '@shared/publishing'
 import { askConfirm } from '@/store/confirmStore'
 import { act, errorText, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
@@ -21,6 +21,8 @@ import { Button } from '../ui/Button'
 import { CatchUpDialog } from './CatchUpDialog'
 import { AutoScheduleDialog, BulkEditDialog, PublishPlanDialog } from './dialogs'
 import { Badge, Card, Empty, ErrorNote, FileName, Meter, PageHeader, PlatformMark, Spinner, Stat } from './ui'
+import { countdown, useNow } from '../Home/effects'
+import { PipelineFlow } from './PipelineFlow'
 import { relative, when } from './format'
 
 export function HomeScreen() {
@@ -39,6 +41,7 @@ export function HomeScreen() {
   return (
     <div data-testid="publish-home">
       <PageHeader
+        actions={<LiveChip />}
         title="Publishing"
         sub={
           o.account.pageName ? (
@@ -94,6 +97,15 @@ export function HomeScreen() {
         />
       </div>
 
+      <Card
+        title="Live pipeline"
+        className="glow-border mb-4 border-transparent hover:border-transparent"
+        testId="pipeline"
+        action={<span className="whitespace-nowrap text-[11px] text-faint">library → live</span>}
+      >
+        <PipelineFlow overview={o} />
+      </Card>
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <Card title="Needs your attention" testId="attention">
@@ -103,14 +115,11 @@ export function HomeScreen() {
               </p>
             ) : (
               <ul className="space-y-2">
-                {o.attention.map((a) => (
-                  <AttentionRow key={a.kind} item={a} />
+                {o.attention.map((a, i) => (
+                  <AttentionRow key={a.kind} item={a} index={i} />
                 ))}
               </ul>
             )}
-          </Card>
-          <Card title="Pipeline">
-            <Pipeline overview={o} />
           </Card>
         </div>
         <div className="space-y-4">
@@ -119,8 +128,12 @@ export function HomeScreen() {
               <p className="text-muted">Nothing scheduled. Plan posts in the Queue or Calendar.</p>
             ) : (
               <ul className="space-y-2">
-                {o.next.map((n) => (
-                  <li key={`${n.platform}-${n.videoId}`} className="flex items-center gap-2">
+                {o.next.map((n, i) => (
+                  <li
+                    key={`${n.platform}-${n.videoId}`}
+                    className={`flex animate-fade-up items-center gap-2 ${i === 0 ? 'rounded-lg border border-accent/30 bg-accent/[0.07] px-2 py-1.5' : 'px-2'}`}
+                    style={{ animationDelay: `${i * 60}ms`, animationFillMode: 'both' }}
+                  >
                     <PlatformMark platform={n.platform} />
                     <button
                       type="button"
@@ -129,9 +142,13 @@ export function HomeScreen() {
                     >
                       <FileName name={n.filename} />
                     </button>
-                    <span className="text-[12px] text-muted" title={when(n.at)}>
-                      {relative(n.at)}
-                    </span>
+                    {i === 0 ? (
+                      <Countdown at={n.at} />
+                    ) : (
+                      <span className="text-[12px] text-muted" title={when(n.at)}>
+                        {relative(n.at)}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -155,7 +172,7 @@ export function HomeScreen() {
   )
 }
 
-function AttentionRow({ item }: { item: AttentionItem }) {
+function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number }) {
   const go = usePublishStore((s) => s.go)
   const notify = useUiStore((s) => s.notify)
   const [catchUp, setCatchUp] = useState(false)
@@ -258,7 +275,8 @@ function AttentionRow({ item }: { item: AttentionItem }) {
 
   return (
     <li
-      className="flex items-start gap-3 rounded-lg border border-line bg-app/50 px-3 py-2.5"
+      className="flex animate-fade-up items-start gap-3 rounded-lg border border-line bg-app/50 px-3 py-2.5 transition-colors hover:border-faint/60"
+      style={{ animationDelay: `${index * 70}ms`, animationFillMode: 'both' }}
       data-testid={`attention-${item.kind}`}
     >
       <span className="mt-0.5">{icon}</span>
@@ -282,47 +300,6 @@ function AttentionRow({ item }: { item: AttentionItem }) {
         <AutoScheduleDialog ids={item.videoIds} onClose={() => setSchedule(false)} />
       )}
     </li>
-  )
-}
-
-function Pipeline({ overview }: { overview: Overview }) {
-  const labels: Record<string, string> = {
-    library: 'Unplanned',
-    scheduled: 'Planned',
-    uploading: 'Uploading',
-    processing: 'On Meta',
-    live: 'Live',
-  }
-  const max = Math.max(1, ...overview.pipeline.map((p) => p.facebook + p.instagram))
-  return (
-    <div className="grid grid-cols-5 gap-2">
-      {overview.pipeline.map((p) => (
-        <div key={p.key} className="rounded-lg border border-line bg-app/50 p-2.5">
-          <div
-            className="truncate whitespace-nowrap text-[11px] uppercase tracking-wide text-faint"
-            title={labels[p.key]}
-          >
-            {labels[p.key]}
-          </div>
-          <div className="mt-2 flex h-16 items-end gap-1">
-            <div
-              className="flex-1 rounded-t bg-[#1877f2]/80"
-              style={{ height: `${(p.facebook / max) * 100}%`, minHeight: p.facebook ? 3 : 0 }}
-              title={`Facebook ${p.facebook}`}
-            />
-            <div
-              className="flex-1 rounded-t bg-[#d6249f]/80"
-              style={{ height: `${(p.instagram / max) * 100}%`, minHeight: p.instagram ? 3 : 0 }}
-              title={`Instagram ${p.instagram}`}
-            />
-          </div>
-          <div className="mt-1 flex justify-between text-[12px] tabular-nums">
-            <span>{p.facebook}</span>
-            <span>{p.instagram}</span>
-          </div>
-        </div>
-      ))}
-    </div>
   )
 }
 
@@ -454,10 +431,7 @@ function SetupGuide({ libraryTotal }: { libraryTotal: number }) {
   if ((accounts.facebook.connected || accounts.instagram.connected) && libraryTotal > 0) return null
   const next = steps.find((st) => !st.done)
   return (
-    <section
-      data-testid="setup-guide"
-      className="glass glow-border mb-4 animate-fade-up rounded-xl p-4"
-    >
+    <section data-testid="setup-guide" className="glass glow-border mb-4 animate-fade-up rounded-xl p-4">
       <h2 className="mb-3 text-[14px] font-semibold">Get publishing set up</h2>
       <ol className="grid gap-2 md:grid-cols-3">
         {steps.map((st, i) => (
@@ -492,5 +466,37 @@ function SetupGuide({ libraryTotal }: { libraryTotal: number }) {
         ))}
       </ol>
     </section>
+  )
+}
+
+/** Ticking time to the next post. */
+function Countdown({ at }: { at: string }) {
+  const now = useNow(1000)
+  return (
+    <span
+      className="digits text-[12px] font-semibold text-violet-300"
+      title={when(at)}
+      data-testid="next-countdown"
+    >
+      in {countdown(Date.parse(at) - now)}
+    </span>
+  )
+}
+
+/** Whether the background loop is posting, with a live dot. */
+function LiveChip() {
+  const scheduler = usePublishStore((s) => s.scheduler)
+  const [label, tone, live] = scheduler?.lastError
+    ? ['Background stopped', 'text-red-400', false]
+    : scheduler?.paused
+      ? ['Background off', 'text-warn', false]
+      : scheduler?.running
+        ? ['Publishing in the background', 'text-ok', true]
+        : ['Starting…', 'text-muted', false]
+  return (
+    <span className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-panel/60 px-3 py-1.5 text-[12px] text-muted">
+      <span className={`status-dot ${tone}`} data-live={live ? 'true' : undefined} />
+      {label}
+    </span>
   )
 }

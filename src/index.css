@@ -318,6 +318,37 @@ textarea {
   animation-delay: var(--d);
 }
 
+/* Publish home: the pipeline flow and smooth meters. */
+.track-flow {
+  background: repeating-linear-gradient(90deg, rgb(139 92 246 / 0.75) 0 8px, rgb(139 92 246 / 0.15) 8px 16px);
+  background-size: 32px 100%;
+  animation: track-flow 1s linear infinite;
+}
+.track-packet {
+  left: 0;
+  box-shadow:
+    0 0 10px 3px rgb(34 211 238 / 0.75),
+    0 0 2px 1px #fff;
+  animation: track-packet 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  opacity: 0;
+}
+.stage-hot {
+  animation: stage-hot 2.4s ease-in-out infinite;
+}
+.meter-fill {
+  position: relative;
+  overflow: hidden;
+  transition: width 1s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.meter-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
+  transform: translateX(-100%);
+  animation: meter-shine 2.8s ease-in-out infinite;
+}
+
 /* The live core: a slow breathing glow. */
 .pulse-glow {
   animation: pulse-glow 4s ease-in-out infinite;
@@ -389,6 +420,45 @@ textarea {
   80%,
   100% {
     transform: scaleX(1);
+  }
+}
+@keyframes track-flow {
+  to {
+    background-position: 32px 0;
+  }
+}
+@keyframes track-packet {
+  0% {
+    left: 0%;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    left: 100%;
+    opacity: 0;
+  }
+}
+@keyframes stage-hot {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+@keyframes meter-shine {
+  0%,
+  40% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
   }
 }
 @keyframes wire-flow {
@@ -516,6 +586,10 @@ textarea {
   .animate-fade-up,
   .text-gradient,
   .wire-flow,
+  .track-flow,
+  .track-packet,
+  .stage-hot,
+  .meter-fill::after,
   .split-track,
   .split-laser,
   .split-flash,
