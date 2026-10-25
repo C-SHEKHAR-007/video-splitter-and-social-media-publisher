@@ -100,7 +100,7 @@ The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set
 
 ## Publishing
 
-Switch to **Publish** with the tab in the header (or Ctrl+2; Ctrl+1 goes back to Studio).
+Switch to **Publish** with the tab in the header (or Ctrl+3; Ctrl+2 goes back to Studio, Ctrl+1 to Home, where the app opens).
 
 1. **Set up:** Publish → Home shows a short **Get publishing set up** guide until you can post.
    Facebook and Instagram are separate: each has its own screen, connects and disconnects on its own,

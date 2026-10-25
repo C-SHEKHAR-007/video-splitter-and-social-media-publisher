@@ -378,6 +378,26 @@ Learned from Agentry One's design language and applied across Studio and Publish
 - **About** names the developer with profile links (`shared/developer.ts`); main opens exactly those
   links (`isDeveloperLink`).
 
+### Revision 9: Home, and motion on the front pages
+- **Home | Studio | Publish.** A third tab, Home, is where the app opens (`Mode` gains `'home'`;
+  Ctrl+1 / 2 / 3 follow the tab order). Opening a project or a video from anywhere switches to Studio;
+  a reload returns to the tab the window was on (`sessionStorage`), a new window opens on Home.
+- **Home** (`src/components/Home`): live data only. A hero (greeting, the headline, Start from a video /
+  Open project / Go to Publish, count-up numbers) with the *signal network*: parts travel from Studio
+  through Reel Studio to Facebook and Instagram, labelled with each platform's next post. Then the
+  Studio and Publish cards, the next post as a ticking countdown, today's limits as gauges, a 14-day
+  posting rhythm, recent projects (open from a tile, or start a new one) and the activity timeline.
+- **Studio home** shows the *split laser*: a film strip runs through a laser and each cut lifts out
+  as a 9:16 part.
+- **Publish home**: the pipeline is a live flow (packets travel between stages that hold posts, the
+  busiest stage pulses), numbers count up, limit bars fill smoothly, the next post ticks down. The
+  columns balance (attention and automation | next posts and limits) and Publish pages grow to 1560 px.
+- Motion is CSS (`index.css`) or SVG and stops with `prefers-reduced-motion`. `.status-dot`,
+  `.spotlight` and `.glow-border` set `position` themselves, so a positioned dot goes in its own box.
+- **Tests:** `tests/e2e/home.test.ts` (fresh start on Home, Start from a video, a project tile, reload);
+  the UI tour checks Home at both sizes and the new shortcuts. E2E tests start in Studio through the
+  dev hook (`__reel.setMode`); the packaged test starts from Home's button.
+
 ## 1. Goal
 
 Import one landscape video, then:
