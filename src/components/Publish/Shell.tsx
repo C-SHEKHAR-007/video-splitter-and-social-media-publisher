@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Clapperboard, ListChecks, Send } from 'lucide-react'
+import { Clapperboard, House, ListChecks, Send } from 'lucide-react'
 import { useExportStore } from '@/store/exportStore'
 import { usePublishStore } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
@@ -29,9 +29,27 @@ export function ModeTabs() {
       <button
         type="button"
         role="tab"
+        data-testid="mode-home"
+        aria-selected={mode === 'home'}
+        title="Home: everything at a glance (Ctrl+1)"
+        className={tab(mode === 'home')}
+        onClick={() => {
+          useUiStore.getState().setExportOpen(false)
+          setMode('home')
+        }}
+      >
+        <House
+          size={14}
+          className={mode === 'home' ? 'text-accent drop-shadow-[0_0_6px_rgba(139,92,246,0.7)]' : ''}
+        />
+        Home
+      </button>
+      <button
+        type="button"
+        role="tab"
         data-testid="mode-studio"
         aria-selected={mode === 'studio'}
-        title="Edit and split videos"
+        title="Edit and split videos (Ctrl+2)"
         className={tab(mode === 'studio')}
         onClick={() => setMode('studio')}
       >
@@ -46,7 +64,7 @@ export function ModeTabs() {
         role="tab"
         data-testid="mode-publish"
         aria-selected={mode === 'publish'}
-        title="Post to Facebook and Instagram"
+        title="Post to Facebook and Instagram (Ctrl+3)"
         className={tab(mode === 'publish')}
         onClick={() => {
           // The export drawer belongs to Studio; a running export stays visible under Jobs.

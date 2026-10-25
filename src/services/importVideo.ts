@@ -1,5 +1,6 @@
 import { platform } from '@/platform'
 import { useEditorStore } from '@/store/editorStore'
+import { usePublishStore } from '@/store/publishStore'
 import { copyVideoIn, ensureProjectDir, saveToWorkspace } from './workspace'
 
 export const VIDEO_FILTERS = [{ name: 'Video', extensions: ['mp4', 'm4v', 'mov', 'webm', 'mkv'] }]
@@ -22,6 +23,7 @@ export async function importVideo(knownPath?: string): Promise<string | null> {
     if (!copy) return null
     const info = await platform.probe(copy)
     useEditorStore.getState().setSource({ ...info, path: copy })
+    usePublishStore.getState().setMode('studio')
     await saveToWorkspace()
     return null
   } catch (err) {

@@ -4,6 +4,7 @@ import { platform } from '@/platform'
 import { askConfirm } from '@/store/confirmStore'
 import { isDirty, useDocumentStore } from '@/store/documentStore'
 import { useEditorStore } from '@/store/editorStore'
+import { usePublishStore } from '@/store/publishStore'
 import { discardTransaction } from '@/store/transactions'
 import { useUiStore } from '@/store/uiStore'
 import { VIDEO_FILTERS } from '../importVideo'
@@ -95,6 +96,7 @@ export async function openProject(knownPath?: string): Promise<void> {
     discardTransaction()
     useEditorStore.getState().loadProject(project)
     useUiStore.getState().select({ kind: 'none' })
+    usePublishStore.getState().setMode('studio')
     await workspaceReady()
     const projectDir = workspaceProjectDir(path)
     if (projectDir) {

@@ -24,6 +24,7 @@ import { TopBar } from './components/TopBar/TopBar'
 import { Toast } from './components/ui/Toast'
 import { Welcome } from './components/Brand/Welcome'
 import { useUiStore } from './store/uiStore'
+import { HomePage } from './components/Home/HomePage'
 import { PublishApp } from './components/Publish/PublishApp'
 import { JobPanel } from './components/Publish/JobsScreen'
 import { VideoPanel } from './components/Publish/VideoPanel'
@@ -91,6 +92,7 @@ export function App() {
             </>
           )}
         </div>
+        {mode === 'home' && <HomePage />}
         {mode === 'publish' && <PublishApp />}
         <VideoPanel />
         <JobPanel />

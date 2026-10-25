@@ -22,11 +22,13 @@ export function useKeyboardShortcuts(): void {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
-      // Ctrl+1 / Ctrl+2: Studio / Publish, from anywhere.
-      if (mod && !e.shiftKey && (key === '1' || key === '2')) {
+      // Ctrl+1 / 2 / 3: Home / Studio / Publish, from anywhere.
+      const mode =
+        mod && !e.shiftKey ? ({ '1': 'home', '2': 'studio', '3': 'publish' } as const)[key] : undefined
+      if (mode) {
         e.preventDefault()
-        if (key === '2') useUiStore.getState().setExportOpen(false)
-        usePublishStore.getState().setMode(key === '1' ? 'studio' : 'publish')
+        if (mode !== 'studio') useUiStore.getState().setExportOpen(false)
+        usePublishStore.getState().setMode(mode)
         return
       }
       // Everything else edits the project: only while Studio is shown (it stays mounted, hidden, in Publish).

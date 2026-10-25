@@ -34,6 +34,7 @@
   --animate-drawer-in: drawer-in 280ms cubic-bezier(0.16, 1, 0.3, 1);
   --animate-toast-in: toast-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
   --animate-fade-up: fade-up 320ms ease-out;
+  --animate-grow-up: grow-up 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 html,
@@ -213,6 +214,81 @@ textarea {
   animation: status-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
+/* ── Home ─────────────────────────────────────────────────────────────────── */
+/* Violet → cyan → teal text, the brand's motion colours. */
+.text-gradient {
+  background-image: linear-gradient(100deg, #d8ccff, #a78bfa 25%, #8b5cf6 45%, #22d3ee 75%, #02f3dc);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gradient-pan 8s ease-in-out infinite;
+}
+
+/* A soft light pool following the pointer (useSpotlight sets --mx/--my). */
+.spotlight {
+  position: relative;
+}
+.spotlight::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    380px circle at var(--mx, -999px) var(--my, -999px),
+    rgb(139 92 246 / 0.13),
+    transparent 45%
+  );
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+.spotlight:hover::after {
+  opacity: 1;
+}
+
+/* The live core: a slow breathing glow. */
+.pulse-glow {
+  animation: pulse-glow 4s ease-in-out infinite;
+}
+/* Digits of a countdown. */
+.digits {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+@keyframes gradient-pan {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+@keyframes pulse-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgb(139 92 246 / 0.35),
+      0 0 32px 4px rgb(139 92 246 / 0.25);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgb(34 211 238 / 0.45),
+      0 0 48px 10px rgb(34 211 238 / 0.22);
+  }
+}
+@keyframes grow-up {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
 @keyframes aurora-drift {
   0%,
   100% {
@@ -290,7 +366,10 @@ textarea {
   .animate-overlay-in,
   .animate-drawer-in,
   .animate-toast-in,
-  .animate-fade-up {
+  .animate-fade-up,
+  .text-gradient,
+  .pulse-glow,
+  .animate-grow-up {
     animation: none !important;
   }
 }

@@ -17,7 +17,7 @@ import {
 import { platform } from '@/platform'
 import { useUiStore } from '@/store/uiStore'
 
-export type Mode = 'studio' | 'publish'
+export type Mode = 'home' | 'studio' | 'publish'
 export type PublishScreen =
   | 'home'
   | 'facebook'
@@ -73,8 +73,29 @@ interface PublishState {
   setAfterExport: (patch: Partial<AfterExport>) => void
 }
 
+const MODE_KEY = 'reel.mode'
+
+/** The tab this window was on (a reload comes back to it); a new window opens on Home. */
+function sessionMode(): Mode {
+  try {
+    const m = sessionStorage.getItem(MODE_KEY)
+    return m === 'studio' || m === 'publish' ? m : 'home'
+  } catch {
+    return 'home'
+  }
+}
+
+function rememberMode(mode: Mode): Mode {
+  try {
+    sessionStorage.setItem(MODE_KEY, mode)
+  } catch {
+    // Not stored: a reload opens on Home.
+  }
+  return mode
+}
+
 export const usePublishStore = create<PublishState>()((set) => ({
-  mode: 'studio',
+  mode: sessionMode(),
   screen: 'home',
   videoId: null,
   jobId: null,
@@ -90,8 +111,8 @@ export const usePublishStore = create<PublishState>()((set) => ({
   connected: false,
   error: null,
   afterExport: loadAfterExport(),
-  setMode: (mode) => set({ mode }),
-  go: (screen) => set({ mode: 'publish', screen }),
+  setMode: (mode) => set({ mode: rememberMode(mode) }),
+  go: (screen) => set({ mode: rememberMode('publish'), screen }),
   openVideo: (videoId) => set({ videoId }),
   openJob: (jobId) => set({ jobId }),
   setAfterExport: (patch) =>
