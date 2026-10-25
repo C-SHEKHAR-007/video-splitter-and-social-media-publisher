@@ -21,7 +21,7 @@ export interface AppHandle {
  * Pass `home` to reuse one across launches (it is then left for the caller to delete).
  */
 export async function launchApp(
-  opts: { home?: string; env?: Record<string, string> } = {},
+  opts: { home?: string; env?: Record<string, string>; start?: 'home' | 'studio' } = {},
 ): Promise<AppHandle> {
   ensureFixtures()
   const home = opts.home ?? mkdtempSync(join(tmpdir(), 'reel-e2e-'))
@@ -39,6 +39,13 @@ export async function launchApp(
   app.process().stdout?.on('data', (d: Buffer) => logs.push(...d.toString().split('\n').filter(Boolean)))
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
+  // The app opens on Home; most tests work in Studio.
+  if ((opts.start ?? 'studio') === 'studio') {
+    await page.waitForFunction(() => 'setMode' in ((window as unknown as { __reel?: object }).__reel ?? {}))
+    await page.evaluate(() =>
+      (window as unknown as { __reel: { setMode: (m: string) => void } }).__reel.setMode('studio'),
+    )
+  }
   return {
     app,
     page,

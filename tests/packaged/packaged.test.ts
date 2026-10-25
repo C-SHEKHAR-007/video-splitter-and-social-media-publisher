@@ -92,7 +92,8 @@ describe.skipIf(!existsSync(ASAR))('packaged app (app.asar)', () => {
           filePaths: [p],
         })) as unknown as typeof dialog.showOpenDialog
       }, fixture('burned_1080p2997.mp4'))
-      await page.getByTestId('welcome-import').click()
+      // The app opens on Home; "Start from a video" takes the video into Studio.
+      await page.getByTestId('home-start').click()
       await page.getByTestId('source-frames').filter({ hasText: '899' }).waitFor({ timeout: 20_000 })
       await page.getByRole('button', { name: 'Text', exact: true }).click()
       await page.getByTestId('text-input').fill('Part {part}/{total} 🔥')

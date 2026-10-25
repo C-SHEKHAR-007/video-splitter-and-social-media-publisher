@@ -108,6 +108,7 @@ describe('Phase 2 in the real Electron app', () => {
   })
 
   it('imports a video and shows its probe values', async () => {
+    await page.getByTestId('mode-studio').click() // the app opens on Home
     await page.getByTestId('welcome-import').click()
     await expect.poll(() => page.getByTestId('source-frames').textContent(), { timeout: 15_000 }).toBe('899')
     await page.waitForFunction(

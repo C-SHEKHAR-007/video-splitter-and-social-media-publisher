@@ -94,6 +94,13 @@ afterAll(async () => {
 
 describe('UI tour at 1280×800', () => {
   it('the header is the title bar: draggable, with room for the window buttons', async () => {
+    // The window reports the buttons' area a moment after it shows.
+    await page.waitForFunction(() => {
+      const wco = (navigator as { windowControlsOverlay?: { getTitlebarAreaRect(): DOMRect } })
+        .windowControlsOverlay
+      const area = wco?.getTitlebarAreaRect()
+      return area !== undefined && area.width > 0 && area.x + area.width < window.innerWidth - 60
+    })
     const bar = await page.evaluate(() => {
       const header = document.querySelector<HTMLElement>('[data-testid=app-header]')!
       const wco = (
@@ -239,7 +246,21 @@ describe('UI tour at 1280×800', () => {
     await audit('studio-badges')
   })
 
-  it('switches tabs with Ctrl+1 / Ctrl+2, and Studio keys do nothing while Publish is shown', async () => {
+  it('Home: live numbers from Studio and Publish, and the way into each', async () => {
+    await page.getByTestId('mode-home').click()
+    await page.getByTestId('home').waitFor()
+    await expect.poll(() => page.getByTestId('home-project').count()).toBeGreaterThan(0)
+    await expect.poll(() => page.getByTestId('home-countdown').textContent()).toMatch(/\d\d:\d\d/)
+    await page.waitForTimeout(1000) // count-ups and entrance animations settle
+    await audit('home')
+    await page.getByTestId('home-go-publish').click()
+    await page.getByTestId('publish-app').waitFor()
+    await page.getByTestId('mode-home').click()
+    await page.getByTestId('home-go-studio').click()
+    await expect.poll(() => page.getByTestId('studio').isVisible()).toBe(true)
+  })
+
+  it('switches tabs with Ctrl+1 / 2 / 3, and Studio keys do nothing outside Studio', async () => {
     const layers = () =>
       page.evaluate(
         () => (window as unknown as { __reel: { layers: () => unknown[] } }).__reel.layers().length,
@@ -247,11 +268,14 @@ describe('UI tour at 1280×800', () => {
     await page.getByTestId('layer-row').first().click()
     await blurInputs(page)
     const before = await layers()
-    await page.keyboard.press('Control+2')
+    await page.keyboard.press('Control+3')
     await page.getByTestId('publish-app').waitFor()
     await page.keyboard.press('Delete')
     await page.keyboard.press('s')
     await page.keyboard.press('Control+1')
+    await page.getByTestId('home').waitFor()
+    await page.keyboard.press('Delete')
+    await page.keyboard.press('Control+2')
     await expect.poll(() => page.getByTestId('studio').isVisible()).toBe(true)
     expect(await layers()).toBe(before)
     expect(await page.getByTestId('part-card').count()).toBe(3)
@@ -264,6 +288,11 @@ describe('UI tour at 1280×800', () => {
     await audit('studio-1440')
     await page.getByTestId('mode-publish').click()
     await audit('publish-1440')
+    await page.getByTestId('mode-home').click()
+    await page.waitForTimeout(1000)
+    await audit('home-1440')
+    await page.getByTestId('home').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    await audit('home-1440-lower')
     await page.getByTestId('mode-studio').click()
   })
 
