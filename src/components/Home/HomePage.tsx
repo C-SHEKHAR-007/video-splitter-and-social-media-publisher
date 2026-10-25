@@ -29,6 +29,7 @@ import { relative, when } from '../Publish/format'
 import { FileName, PlatformMark } from '../Publish/ui'
 import { countdown, greeting, spotlight, useCountUp, useNow } from './effects'
 import { Gauge } from './Gauge'
+import { SignalNetwork } from './SignalNetwork'
 
 /**
  * The app's front door: what's going on across Studio and Publish, and the way into each. Live data
@@ -123,6 +124,12 @@ export function HomePage() {
               <Kpi label="Waiting to post" value={waiting} tone="text-violet-300" />
               <Kpi label="Live" value={live} tone="text-info" />
             </div>
+          </div>
+          <div className="relative hidden lg:block">
+            <SignalNetwork
+              facebook={nextFor(overview, 'facebook')}
+              instagram={nextFor(overview, 'instagram')}
+            />
           </div>
         </section>
 
@@ -298,6 +305,17 @@ export function HomePage() {
       </div>
     </div>
   )
+}
+
+/** The next post on a platform, short: "next 09:00" today, "Sun 09:00" later; empty when there is none. */
+function nextFor(overview: Overview | null, platform: 'facebook' | 'instagram'): string {
+  const at = overview?.next.find((n) => n.platform === platform)?.at
+  if (!at) return ''
+  const d = new Date(at)
+  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+  return d.toDateString() === new Date().toDateString()
+    ? `next ${time}`
+    : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`
 }
 
 function StatusPill({ overview }: { overview: Overview | null }) {

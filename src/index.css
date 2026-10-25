@@ -247,6 +247,22 @@ textarea {
   opacity: 1;
 }
 
+/* Signal network: dashes flowing along the wires, and nodes breathing in their platform colour. */
+.wire-flow {
+  animation: wire-flow 1.4s linear infinite;
+}
+.node-pulse-violet {
+  --pulse: 139 92 246;
+  animation: node-pulse 3s ease-in-out infinite;
+}
+.node-pulse-blue {
+  --pulse: 24 119 242;
+  animation: node-pulse 3s ease-in-out infinite 0.6s;
+}
+.node-pulse-pink {
+  --pulse: 225 48 108;
+  animation: node-pulse 3s ease-in-out infinite 1.9s;
+}
 /* The live core: a slow breathing glow. */
 .pulse-glow {
   animation: pulse-glow 4s ease-in-out infinite;
@@ -265,6 +281,24 @@ textarea {
   }
   50% {
     background-position: 100% 50%;
+  }
+}
+@keyframes wire-flow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+@keyframes node-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 0 rgb(var(--pulse) / 0),
+      0 0 18px -4px rgb(var(--pulse) / 0.5);
+  }
+  50% {
+    box-shadow:
+      0 0 0 6px rgb(var(--pulse) / 0.12),
+      0 0 28px 0 rgb(var(--pulse) / 0.55);
   }
 }
 @keyframes pulse-glow {
@@ -368,6 +402,10 @@ textarea {
   .animate-toast-in,
   .animate-fade-up,
   .text-gradient,
+  .wire-flow,
+  .node-pulse-violet,
+  .node-pulse-blue,
+  .node-pulse-pink,
   .pulse-glow,
   .animate-grow-up {
     animation: none !important;
