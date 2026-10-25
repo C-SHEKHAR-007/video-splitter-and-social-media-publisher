@@ -102,7 +102,12 @@ export function runFfmpeg(
     }
     opts.signal?.addEventListener('abort', onAbort, { once: true })
 
+    // A failed start emits 'error' then 'close': only the first one settles (each awaits a cleanup
+    // before resolving, so letting both run made the result depend on which cleanup finished first).
+    let settled = false
     const finish = async (exitCode: number | null, spawnError?: Error) => {
+      if (settled) return
+      settled = true
       live.delete(child)
       clearTimeout(killTimer)
       opts.signal?.removeEventListener('abort', onAbort)
