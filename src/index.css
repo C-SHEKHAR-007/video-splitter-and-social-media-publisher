@@ -263,6 +263,61 @@ textarea {
   --pulse: 225 48 108;
   animation: node-pulse 3s ease-in-out infinite 1.9s;
 }
+/* Split laser (Studio home): a film strip through a laser, parts lifting out as Reels. */
+.split-strip::before,
+.split-strip::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 7px;
+  z-index: 1;
+  background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.18) 0 6px, transparent 6px 14px);
+}
+.split-strip::before {
+  top: 4px;
+}
+.split-strip::after {
+  bottom: 4px;
+}
+.split-track {
+  animation: split-film 9s linear infinite;
+}
+.split-frame {
+  background: linear-gradient(160deg, hsl(var(--h) 70% 55% / 0.85), hsl(calc(var(--h) + 60) 70% 30% / 0.9));
+}
+.split-laser {
+  background: linear-gradient(to top, transparent, #22d3ee 20%, #fff 50%, #22d3ee 80%, transparent);
+  box-shadow: 0 0 14px 3px rgb(34 211 238 / 0.65);
+  animation: split-laser 2s ease-in-out infinite;
+}
+.split-flash {
+  background: radial-gradient(ellipse at center, rgb(34 211 238 / 0.55), transparent 70%);
+  animation: split-flash 2s ease-out infinite;
+}
+.split-reel {
+  background: linear-gradient(170deg, hsl(var(--h) 70% 55%), hsl(calc(var(--h) + 50) 60% 22%));
+  box-shadow: 0 16px 40px -16px rgb(139 92 246 / 0.8);
+  opacity: 0;
+  animation: split-pop 6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation-delay: var(--d);
+}
+.split-time {
+  opacity: 0;
+  animation: split-pop 6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation-delay: var(--d);
+}
+.split-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  transform-origin: left;
+  transform: scaleX(0);
+  animation: split-progress 6s linear infinite;
+  animation-delay: var(--d);
+}
+
 /* The live core: a slow breathing glow. */
 .pulse-glow {
   animation: pulse-glow 4s ease-in-out infinite;
@@ -281,6 +336,59 @@ textarea {
   }
   50% {
     background-position: 100% 50%;
+  }
+}
+@keyframes split-film {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes split-laser {
+  0%,
+  100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes split-flash {
+  0%,
+  60% {
+    opacity: 0;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes split-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(120%) scale(0.5);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12%) scale(0.96);
+  }
+}
+@keyframes split-progress {
+  12% {
+    transform: scaleX(0);
+  }
+  80%,
+  100% {
+    transform: scaleX(1);
   }
 }
 @keyframes wire-flow {
@@ -393,6 +501,11 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .split-reel,
+  .split-time {
+    animation: none !important;
+    opacity: 1;
+  }
   .app-backdrop::before,
   .app-backdrop::after,
   .status-dot[data-live='true']::after,
@@ -403,6 +516,10 @@ textarea {
   .animate-fade-up,
   .text-gradient,
   .wire-flow,
+  .split-track,
+  .split-laser,
+  .split-flash,
+  .split-progress::after,
   .node-pulse-violet,
   .node-pulse-blue,
   .node-pulse-pink,

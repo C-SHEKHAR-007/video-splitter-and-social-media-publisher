@@ -17,13 +17,18 @@ beforeAll(async () => {
 afterAll(() => h?.close())
 
 describe('brand artwork', () => {
-  it('shows the welcome screen with the logo until a video is chosen', async () => {
+  it('shows the welcome screen until a video is chosen, and the logo in About', async () => {
     await page.getByTestId('welcome').waitFor()
-    const logoLoaded = await page
-      .getByTestId('welcome')
-      .locator('img')
-      .evaluate((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth === 560)
-    expect(logoLoaded).toBe(true)
+    await page.getByTestId('welcome').getByTestId('split-laser').waitFor()
+    // The full logo artwork is in About.
+    await page.getByTestId('brand').click()
+    const logo = page.getByTestId('about-dialog').locator('img').first()
+    await expect
+      .poll(() =>
+        logo.evaluate((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth),
+      )
+      .toBe(560)
+    await page.keyboard.press('Escape')
     const brandIcon = await page
       .getByTestId('brand')
       .locator('img')

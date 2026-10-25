@@ -4,7 +4,7 @@ import { importVideo } from '@/services/importVideo'
 import { openProject } from '@/services/project/projectActions'
 import { useUiStore } from '@/store/uiStore'
 import { ProjectList } from '../Workspace/ProjectList'
-import { BrandLogo } from './Logo'
+import { SplitLaser } from './SplitLaser'
 
 const FEATURES = [
   { icon: Scissors, title: 'Frame-exact splits', text: 'By hand or every N seconds' },
@@ -17,15 +17,10 @@ export function Welcome() {
   const [error, setError] = useState<string | null>(null)
   return (
     <div className="min-h-0 overflow-y-auto" data-testid="welcome">
-      <div className="mx-auto flex min-h-full w-full max-w-[920px] flex-col justify-center gap-8 px-6 py-8">
-        <section className="glass glow-border flex animate-fade-up items-center gap-8 rounded-2xl p-7">
-          <div className="relative shrink-0">
-            <div className="absolute inset-4 rounded-full bg-accent/30 blur-3xl" aria-hidden="true" />
-            <div className="relative">
-              <BrandLogo size={156} />
-            </div>
-          </div>
-          <div className="min-w-0 flex-1">
+      <div className="mx-auto flex min-h-full w-full max-w-[1100px] flex-col justify-center gap-8 px-6 py-8">
+        <section className="glass glow-border grid animate-fade-up grid-cols-[minmax(0,340px)_minmax(0,1fr)] items-center gap-9 rounded-2xl p-7">
+          <SplitLaser />
+          <div className="min-w-0">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-accent">
               Split · design · publish
             </p>
