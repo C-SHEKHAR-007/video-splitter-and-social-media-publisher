@@ -228,7 +228,7 @@ export function StatusStrip({ compact = false }: { compact?: boolean }) {
       }}
       title={`${label}${next ? ` · next post ${relative(next.at)}` : ''} · open Publish`}
       className={`flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-line/80 bg-panel/60 text-[12px] text-muted shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors hover:border-accent/40 hover:text-fg ${
-        compact ? 'gap-2 px-2.5' : 'gap-3 px-3'
+        compact ? 'gap-2 px-2.5 max-[1535px]:w-8 max-[1535px]:justify-center max-[1535px]:px-0' : 'gap-3 px-3'
       }`}
     >
       <span className="flex items-center gap-1.5">
@@ -246,9 +246,10 @@ export function StatusStrip({ compact = false }: { compact?: boolean }) {
             !paused && !scheduler?.lastError && !scheduler?.paused && scheduler?.running ? 'true' : undefined
           }
         />
-        {(!compact || !next) && label}
+        {/* Studio's header is busy: below 1536 px its pill is just the dot (the tooltip says the rest). */}
+        <span className={compact ? 'hidden min-[1536px]:inline' : ''}>{label}</span>
       </span>
-      {next && (
+      {next && !compact && (
         <span className="flex items-center gap-1">
           <PlatformMark platform={next.platform} size={12} /> next {relative(next.at)}
         </span>

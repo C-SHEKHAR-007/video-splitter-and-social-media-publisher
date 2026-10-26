@@ -41,6 +41,24 @@ async function audit(name: string): Promise<void> {
         if (r.right > box.right + 1 || r.left < box.left - 1)
           out.push(`header item cut off: “${el.textContent?.trim().slice(0, 30)}”`)
       }
+      // Header controls drawn over one another (a squeezed row overflows under its neighbour).
+      const items = [...header.querySelectorAll<HTMLElement>('button')].filter((el) => {
+        for (let p: HTMLElement | null = el; p && p !== header; p = p.parentElement) {
+          const pos = getComputedStyle(p).position
+          if (pos === 'fixed' || pos === 'absolute') return false
+        }
+        return el.getBoundingClientRect().width > 0
+      })
+      for (let i = 0; i < items.length; i++)
+        for (let j = i + 1; j < items.length; j++) {
+          const a = items[i]!.getBoundingClientRect()
+          const b = items[j]!.getBoundingClientRect()
+          if (items[i]!.contains(items[j]!) || items[j]!.contains(items[i]!)) continue
+          if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)
+            out.push(
+              `header items overlap: “${items[i]!.textContent?.trim().slice(0, 20)}” / “${items[j]!.textContent?.trim().slice(0, 20)}”`,
+            )
+        }
     }
     // Buttons whose label doesn't fit (clipped text without an ellipsis).
     for (const b of document.querySelectorAll<HTMLElement>('button')) {
@@ -61,6 +79,88 @@ async function audit(name: string): Promise<void> {
     mkdirSync(shots, { recursive: true })
     await page.screenshot({ path: join(shots, `ui-${name}.png`) })
   }
+}
+
+/**
+ * Light theme: every visible text must stand out from what is behind it (WCAG contrast ≥ 3:1), and no
+ * sizeable dark-only surface may be left on the light page (video, canvas and images aside).
+ */
+async function lightAudit(name: string): Promise<void> {
+  await audit(`light-${name}`)
+  const found = await page.evaluate(() => {
+    const out: string[] = []
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+    const rgba = (css: string): [number, number, number, number] => {
+      ctx.clearRect(0, 0, 1, 1)
+      ctx.fillStyle = '#000'
+      ctx.fillStyle = css
+      ctx.fillRect(0, 0, 1, 1)
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
+      return [r!, g!, b!, a! / 255]
+    }
+    const over = (top: number[], under: number[]) =>
+      top.slice(0, 3).map((c, i) => c * top[3]! + under[i]! * (1 - top[3]!))
+    const lum = (c: number[]) => {
+      const [r, g, b] = c.map((v) => {
+        const x = v / 255
+        return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+    }
+    const media = 'video, canvas, img, svg, [data-media]'
+    const panel = rgba(getComputedStyle(document.documentElement).getPropertyValue('--color-panel').trim())
+    const app = rgba(getComputedStyle(document.documentElement).getPropertyValue('--color-app').trim())
+    /** The colour behind an element: translucent layers over the first opaque one; null when unknowable. */
+    const behind = (el: Element): number[] | null => {
+      const layers: number[][] = []
+      const box = el.getBoundingClientRect()
+      const [cx, cy] = [box.left + box.width / 2, box.top + box.height / 2]
+      for (let p: Element | null = el; p; p = p.parentElement) {
+        const st = getComputedStyle(p)
+        // Only what the text actually sits on counts (a label can hang outside a 1px tick mark).
+        const pr = p.getBoundingClientRect()
+        const under = cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom
+        if (!under) continue
+        if (Number(st.opacity) < 0.99) return null // fading in, or disabled
+        if (st.backgroundImage !== 'none') {
+          if (p.classList.contains('glass')) layers.push([...panel.slice(0, 3), 0.9])
+          else return null // a gradient: no single colour to measure against
+        }
+        const c = rgba(st.backgroundColor)
+        if (c[3] > 0) layers.push(c)
+        if (c[3] >= 0.99) break
+      }
+      let base = app.slice(0, 3)
+      for (const l of layers.reverse()) base = over(l, base)
+      return base
+    }
+    for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+      if (el.closest(media)) continue
+      const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())
+      if (!own) continue
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0 || r.bottom < 0 || r.top > innerHeight) continue
+      const st = getComputedStyle(el)
+      if (st.visibility === 'hidden') continue
+      const fg = rgba(st.color)
+      if (fg[3] < 0.05) continue // gradient text (background-clip)
+      const bg = behind(el)
+      if (!bg) continue
+      const text = over(fg, bg)
+      const [a, b] = [lum(text), lum(bg)].sort((x, y) => y - x)
+      const ratio = (a! + 0.05) / (b! + 0.05)
+      if (ratio < 3) out.push(`low contrast ${ratio.toFixed(2)}: “${el.textContent!.trim().slice(0, 40)}”`)
+    }
+    for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+      if (el.matches(media) || el.closest(media) || el.querySelector('video, canvas')) continue
+      const r = el.getBoundingClientRect()
+      if (r.width * r.height < 1500 || r.bottom < 0 || r.top > innerHeight) continue
+      const c = rgba(getComputedStyle(el).backgroundColor)
+      if (c[3] >= 0.6 && lum(c) < 0.06) out.push(`dark surface (${el.className.toString().slice(0, 60)})`)
+    }
+    return [...new Set(out)]
+  })
+  for (const f of found) problems.push(`light-${name}: ${f}`)
 }
 
 const call = <T>(method: string, params: unknown = {}) =>
@@ -94,12 +194,16 @@ afterAll(async () => {
 
 describe('UI tour at 1280×800', () => {
   it('the header is the title bar: draggable, with room for the window buttons', async () => {
-    // The window reports the buttons' area a moment after it shows.
+    // The window reports the buttons' area a moment after it shows, and the header lays out
+    // around it a frame later; a busy machine can split the two.
     await page.waitForFunction(() => {
       const wco = (navigator as { windowControlsOverlay?: { getTitlebarAreaRect(): DOMRect } })
         .windowControlsOverlay
       const area = wco?.getTitlebarAreaRect()
-      return area !== undefined && area.width > 0 && area.x + area.width < window.innerWidth - 60
+      if (area === undefined || area.width <= 0 || area.x + area.width >= window.innerWidth - 60) return false
+      const buttons = document.querySelectorAll('[data-testid=app-header] button')
+      const last = buttons[buttons.length - 1]
+      return last !== undefined && last.getBoundingClientRect().right <= area.x + area.width
     })
     const bar = await page.evaluate(() => {
       const header = document.querySelector<HTMLElement>('[data-testid=app-header]')!
@@ -284,7 +388,7 @@ describe('UI tour at 1280×800', () => {
   it('at the default window size (1440×900) labels appear and still fit', async () => {
     await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900))
     await page.waitForFunction(() => window.innerWidth >= 1440)
-    await expect.poll(() => page.getByTestId('app-header').getByText('Templates').isVisible()).toBe(true)
+    await expect.poll(() => page.getByTestId('app-header').getByText('Save').isVisible()).toBe(true)
     await audit('studio-1440')
     await page.getByTestId('mode-publish').click()
     await audit('publish-1440')
@@ -316,6 +420,84 @@ describe('UI tour at 1280×800', () => {
       .poll(() => h.app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened))
       .toEqual(['https://www.linkedin.com/in/chandra-shekhar-chaudhary'])
     await page.keyboard.press('Escape')
+  })
+
+  it('Light theme: switches from the header, and the window follows', async () => {
+    await page.getByTestId('mode-home').click()
+    await page.getByTestId('theme-toggle').click()
+    await audit('theme-menu')
+    await page.getByTestId('theme-light').click()
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['theme'])).toBe('light')
+    expect(
+      await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBackgroundColor()),
+    ).toMatch(/^#F6F6FA$/i)
+    await page.waitForTimeout(900) // the reveal and count-ups settle
+    await lightAudit('home')
+    await page.getByTestId('home').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    await lightAudit('home-lower')
+  })
+
+  it('Light theme: Studio', async () => {
+    await page.getByTestId('mode-studio').click()
+    await lightAudit('studio-editor')
+    await page.keyboard.press('Control+e')
+    await page.getByTestId('export-drawer').waitFor()
+    await lightAudit('studio-export')
+    await page.getByRole('button', { name: 'Close export' }).click()
+    await page.getByTestId('templates-button').click()
+    await lightAudit('studio-templates')
+    await page.getByRole('button', { name: 'Close templates' }).click()
+  })
+
+  it('Light theme: every Publish screen, panel and dialog', async () => {
+    await page.getByTestId('mode-publish').click()
+    for (const screen of [
+      'home',
+      'facebook',
+      'instagram',
+      'queue',
+      'library',
+      'calendar',
+      'jobs',
+      'activity',
+      'analytics',
+      'settings',
+    ]) {
+      await page.getByTestId(`publish-nav-${screen}`).click()
+      await page.waitForTimeout(500)
+      await lightAudit(`publish-${screen}`)
+    }
+    await page.getByTestId('publish-nav-library').click()
+    await page.getByTestId('publish-video-row').first().click()
+    await page.getByTestId('video-panel').filter({ hasText: 'Facebook' }).waitFor({ timeout: 15_000 })
+    await lightAudit('publish-video-panel')
+    await page.keyboard.press('Escape')
+    await page.getByTestId('publish-nav-queue').click()
+    await page.getByTestId('open-publish-plan').click()
+    await page.getByTestId('publish-plan').waitFor()
+    await page.waitForTimeout(800)
+    await lightAudit('publish-plan')
+    await page.keyboard.press('Escape')
+    await page.getByTestId('brand').click()
+    await page.getByTestId('about-dialog').waitFor()
+    await page.waitForTimeout(400)
+    await lightAudit('about')
+    await page.keyboard.press('Escape')
+  })
+
+  it('Light theme: Studio home, then back to dark', async () => {
+    await page.getByTestId('mode-studio').click()
+    await page.getByRole('button', { name: 'New' }).click()
+    if (await page.getByTestId('confirm-dialog').count()) await page.getByTestId('confirm-ok').click()
+    await page.getByTestId('welcome').waitFor()
+    await page.waitForTimeout(600)
+    await lightAudit('studio-home')
+    await page.getByTestId('theme-toggle').click()
+    await page.getByTestId('theme-dark').click()
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['theme'])).toBe('dark')
+    expect(
+      await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBackgroundColor()),
+    ).toMatch(/^#0B0D12$/i)
   })
 
   it('found no layout problems or page errors', () => {

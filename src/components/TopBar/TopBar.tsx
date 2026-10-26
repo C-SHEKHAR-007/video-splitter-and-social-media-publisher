@@ -32,12 +32,14 @@ import { ThemeMenu } from './ThemeMenu'
 function HeaderButton({
   label,
   icon,
+  wide = false,
   className = '',
   ...rest
-}: { label: string; icon: ReactNode } & ButtonHTMLAttributes<HTMLButtonElement>) {
+}: { label: string; icon: ReactNode; wide?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  // `wide` labels wait for a wider window (1600 px): the header has room for only some of them at 1440.
   return (
     <Button variant="ghost" aria-label={label} icon={icon} className={`px-2 ${className}`} {...rest}>
-      <span className="hidden min-[1440px]:inline">{label}</span>
+      <span className={wide ? 'hidden min-[1600px]:inline' : 'hidden min-[1440px]:inline'}>{label}</span>
     </Button>
   )
 }
@@ -171,6 +173,7 @@ function StudioActions() {
           data-testid="save-button"
         />
         <HeaderButton
+          wide
           label="History"
           icon={<History size={15} />}
           disabled={!projectDir}
@@ -179,6 +182,7 @@ function StudioActions() {
           data-testid="history-button"
         />
         <HeaderButton
+          wide
           label="Templates"
           icon={<LayoutTemplate size={15} />}
           onClick={() => setTemplatesOpen(true)}
