@@ -45,6 +45,13 @@ async function hasPendingPublishing(): Promise<boolean> {
 
 // One window: a second launch (e.g. double-clicking a project) hands its files to the running app.
 if (!app.requestSingleInstanceLock()) {
+  // Say why in a terminal: a dev run would otherwise just bring up the already-running (often the
+  // installed, tray) copy and look like old code. Two copies must not run: they share the publisher.
+  if (!app.isPackaged)
+    console.warn(
+      '\nReel Studio is already running (maybe the installed app, in the tray), so this launch handed over to it and quit.\n' +
+        'Quit that one first (tray icon → Quit, or close it from its window), then run this again.\n',
+    )
   app.quit()
 } else {
   registerMediaScheme()
