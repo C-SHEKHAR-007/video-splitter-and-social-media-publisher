@@ -8,6 +8,7 @@ import { markInterruptedRuns, setVideosFolder } from './engine/workspace'
 import { logAppLifecycle } from './lifecycleLog'
 import { handleMediaProtocol, registerMediaScheme } from './mediaProtocol'
 import { projectFilesFromArgv, queueOpenFiles, sendOpenFiles } from './openFiles'
+import { watchSystemTheme } from './theme'
 import { createMainWindow } from './window'
 import { publisherHost } from './publisherHost'
 import { publishingAppSettings } from './publishingIpc'
@@ -77,6 +78,7 @@ if (!app.requestSingleInstanceLock()) {
     // Caches unused for 60 days (preview copies of long videos are hundreds of MB).
     void evictStale(['proxies', 'thumbs', 'analysis']).catch(() => {})
     registerIpc()
+    watchSystemTheme()
     publisherHost.start()
     if (startInBackground) ensureTray(openWindow)
     else createMainWindow()

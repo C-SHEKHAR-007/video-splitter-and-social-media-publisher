@@ -23,6 +23,7 @@ export const IPC = {
   recentList: 'recent:list',
   recentAdd: 'recent:add',
   engineStatus: 'engine:status',
+  setTheme: 'app:set-theme',
   enginePick: 'engine:pick',
   pendingFiles: 'app:pending-files',
   openFiles: 'app:open-files',

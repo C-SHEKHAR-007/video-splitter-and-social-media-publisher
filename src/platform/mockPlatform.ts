@@ -30,7 +30,10 @@ export function createMockPlatform(overrides: Partial<Platform> = {}): Platform 
       platform: 'browser',
       versions: { electron: '', chrome: '', node: '' },
       dev: false,
+      theme: 'dark',
     },
+    setTheme: async (choice) =>
+      choice === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : choice,
     openFile: unavailable,
     saveFile: unavailable,
     mediaUrl: mediaUrlFor,

@@ -1,6 +1,7 @@
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { z } from 'zod'
 import { IPC } from '@shared/ipc'
 import { appDir } from './engine/appDirs'
 import { availableEncoders, encoderSpeeds, outputInfo } from './engine/capabilities'
@@ -47,6 +48,7 @@ import {
 import { allowMediaPath, isMediaPathAllowed, isVideoPath } from './mediaAccess'
 import { publisherHost } from './publisherHost'
 import { registerPublishingIpc } from './publishingIpc'
+import { chooseTheme } from './theme'
 
 /** Only our own page may call into main. */
 function assertTrustedSender(event: IpcMainInvokeEvent): void {
@@ -92,6 +94,8 @@ export function registerIpc(): void {
       )
     }
   })
+
+  handle(IPC.setTheme, async (_event, raw) => chooseTheme(z.enum(['dark', 'light', 'system']).parse(raw)))
 
   handle(IPC.openFile, async (event, raw) => {
     const { title, filters } = openFileSchema.parse(raw)

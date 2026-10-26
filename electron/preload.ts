@@ -5,6 +5,7 @@ import type { AudioLevels } from '@shared/audio'
 import type { EngineStatus } from '@shared/engine'
 import type { MediaInfo } from '@shared/media'
 import type { CopyResult, ProjectHistory, WorkspaceInfo, WorkspaceProject } from '@shared/workspace'
+import type { Theme } from '@shared/theme'
 import type {
   CallResult,
   PublishingAppSettings,
@@ -43,6 +44,8 @@ const publishing: PublishingPlatform = {
   openExternal: (url) => ipcRenderer.invoke(IPC.openExternal, url) as Promise<void>,
 }
 
+const themeArg = process.argv.find((a) => a.startsWith('--reel-theme='))?.split('=')[1]
+
 const api: Platform = {
   appInfo: {
     version: process.argv.find((a) => a.startsWith('--reel-version='))?.split('=')[1] ?? '',
@@ -53,6 +56,7 @@ const api: Platform = {
       node: process.versions.node ?? '',
     },
     dev: isDev,
+    theme: themeArg === 'light' || themeArg === 'system' ? themeArg : 'dark',
   },
   openFile: (opts) => ipcRenderer.invoke(IPC.openFile, opts) as Promise<string | null>,
   saveFile: (opts) => ipcRenderer.invoke(IPC.saveFile, opts) as Promise<string | null>,
@@ -66,6 +70,7 @@ const api: Platform = {
   appFilePath: (kind, name) => ipcRenderer.invoke(IPC.appFilePath, { kind, name }) as Promise<string>,
   deleteAppFile: (kind, name) => ipcRenderer.invoke(IPC.deleteAppFile, { kind, name }) as Promise<void>,
   engineStatus: () => ipcRenderer.invoke(IPC.engineStatus) as Promise<EngineStatus>,
+  setTheme: (choice) => ipcRenderer.invoke(IPC.setTheme, choice) as Promise<Theme>,
   pickEngineBinary: (kind) => ipcRenderer.invoke(IPC.enginePick, kind) as Promise<EngineStatus>,
   onOpenFiles: (cb) => {
     const listener = (_e: unknown, paths: string[]) => cb(paths)

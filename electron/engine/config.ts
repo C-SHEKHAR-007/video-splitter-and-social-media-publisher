@@ -12,6 +12,8 @@ export interface AppConfig {
   publishingBackground?: boolean
   /** Start in the tray at login. */
   startAtLogin?: boolean
+  /** Dark, light, or follow the system. */
+  theme?: 'dark' | 'light' | 'system'
 }
 
 const file = () => join(appRoot(), 'config.json')

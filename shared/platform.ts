@@ -1,3 +1,4 @@
+import type { Theme, ThemeChoice } from './theme'
 import type { Encoder, ExportBatch, KeyframeInfo, QueueEvent, QueueState, TestFrameRequest } from './export'
 import type { AudioLevels } from './audio'
 import type { EngineStatus } from './engine'
@@ -23,6 +24,8 @@ export interface AppInfo {
   versions: { electron: string; chrome: string; node: string }
   /** Unpackaged build: E2E test hooks are installed. */
   dev: boolean
+  /** The theme chosen at launch (the window opens in it). */
+  theme: ThemeChoice
 }
 
 /**
@@ -44,6 +47,8 @@ export interface Platform {
   deleteAppFile(kind: 'templates' | 'autosave', name: string): Promise<void>
   /** Whether ffmpeg/ffprobe can run, and which binaries are used. */
   engineStatus(): Promise<EngineStatus>
+  /** Saves the theme and applies it to the window frame; resolves to what is now shown. */
+  setTheme(choice: ThemeChoice): Promise<Theme>
   /** Lets the user pick an ffmpeg/ffprobe binary; validated by running it. Returns the new status. */
   pickEngineBinary(kind: 'ffmpeg' | 'ffprobe'): Promise<EngineStatus>
   /** Project files the app was asked to open (command line, file manager), now and later. */
