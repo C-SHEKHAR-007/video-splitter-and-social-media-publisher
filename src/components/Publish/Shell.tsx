@@ -18,7 +18,7 @@ export function ModeTabs() {
     `relative flex h-7 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors ${
       active
         ? 'bg-accent/15 text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_0_0_1px_rgba(139,92,246,0.35)]'
-        : 'text-muted hover:bg-white/5 hover:text-fg'
+        : 'text-muted hover:bg-fg/5 hover:text-fg'
     }`
   return (
     <div
@@ -79,7 +79,7 @@ export function ModeTabs() {
         Publish
         {attention > 0 && (
           <span
-            className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-red-400"
+            className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-danger"
             title={`${attention} publishing problem(s)`}
           />
         )}
@@ -140,7 +140,7 @@ export function JobsMenu() {
       {open && (
         <div
           data-no-drag
-          className="absolute right-0 top-10 z-50 w-96 animate-fade-up rounded-xl border border-line/80 bg-panel/95 p-2 shadow-2xl shadow-black/50 backdrop-blur-xl"
+          className="absolute right-0 top-10 z-50 w-96 animate-fade-up rounded-xl border border-line/80 bg-panel/95 p-2 shadow-2xl shadow-shade/50 backdrop-blur-xl"
           data-testid="jobs-dock-panel"
         >
           <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -149,7 +149,7 @@ export function JobsMenu() {
           {queue.jobs.length > 0 && (
             <button
               type="button"
-              className="block w-full rounded-lg px-2 py-2 text-left hover:bg-white/5"
+              className="block w-full rounded-lg px-2 py-2 text-left hover:bg-fg/5"
               onClick={() => {
                 setOpen(false)
                 usePublishStore.getState().setMode('studio')
@@ -169,7 +169,7 @@ export function JobsMenu() {
             <button
               key={j.id}
               type="button"
-              className="block w-full rounded-lg px-2 py-2 text-left hover:bg-white/5"
+              className="block w-full rounded-lg px-2 py-2 text-left hover:bg-fg/5"
               onClick={() => {
                 setOpen(false)
                 usePublishStore.getState().openJob(j.id)
@@ -190,7 +190,7 @@ export function JobsMenu() {
           )}
           <button
             type="button"
-            className="mt-1 w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-accent hover:bg-white/5"
+            className="mt-1 w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-accent hover:bg-fg/5"
             onClick={() => {
               setOpen(false)
               usePublishStore.getState().go('jobs')
@@ -235,7 +235,7 @@ export function StatusStrip({ compact = false }: { compact?: boolean }) {
         <span
           className={`status-dot ${
             paused || scheduler?.lastError
-              ? 'text-red-400'
+              ? 'text-danger'
               : scheduler?.paused
                 ? 'text-warn'
                 : scheduler?.running

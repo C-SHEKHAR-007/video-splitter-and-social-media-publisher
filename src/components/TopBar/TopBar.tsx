@@ -26,6 +26,7 @@ import { AboutDialog } from '../Brand/About'
 import { BrandIcon } from '../Brand/Logo'
 import { Button } from '../ui/Button'
 import { Portal } from '../ui/Portal'
+import { ThemeMenu } from './ThemeMenu'
 
 /** An icon button whose label shows only on wide windows; the label is always its accessible name. */
 function HeaderButton({
@@ -88,6 +89,7 @@ export function TopBar() {
       <div className="flex shrink-0 items-center gap-1.5">
         {mode === 'studio' && <ExportStatus />}
         <StatusStrip compact={mode === 'studio'} />
+        <ThemeMenu />
         <JobsMenu />
         {mode === 'studio' && (
           <>
@@ -244,7 +246,7 @@ function OpenMenu() {
       {open && (
         <div
           data-no-drag
-          className="absolute left-0 top-9 z-30 w-96 animate-fade-up rounded-xl border border-line/80 bg-panel/95 p-1 shadow-2xl shadow-black/50 backdrop-blur-xl"
+          className="absolute left-0 top-9 z-30 w-96 animate-fade-up rounded-xl border border-line/80 bg-panel/95 p-1 shadow-2xl shadow-shade/50 backdrop-blur-xl"
           data-testid="recent-menu"
         >
           <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -259,7 +261,7 @@ function OpenMenu() {
                 type="button"
                 data-testid="recent-item"
                 title={p.dir}
-                className="block w-full truncate rounded-lg px-2 py-1.5 text-left hover:bg-white/[0.06]"
+                className="block w-full truncate rounded-lg px-2 py-1.5 text-left hover:bg-fg/[0.06]"
                 onClick={() => {
                   setOpen(false)
                   void openProject(p.projectPath)
