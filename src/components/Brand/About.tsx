@@ -16,12 +16,12 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-scrim/60 backdrop-blur-sm"
       data-testid="about-dialog"
       onClick={onClose}
     >
       <div
-        className="glow-border relative flex w-[380px] animate-dialog-in flex-col items-center gap-3 rounded-xl bg-panel p-6 shadow-2xl shadow-black/60"
+        className="glow-border relative flex w-[380px] animate-dialog-in flex-col items-center gap-3 rounded-xl bg-panel p-6 shadow-2xl shadow-shade/60"
         onClick={(e) => e.stopPropagation()}
       >
         <button

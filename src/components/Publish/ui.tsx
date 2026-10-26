@@ -65,7 +65,7 @@ export function Stat({
   iconTone?: Tone
 }) {
   return (
-    <div className="glass animate-fade-up rounded-xl border border-line/80 p-3.5 transition-all hover:border-line hover:shadow-lg hover:shadow-black/30">
+    <div className="glass animate-fade-up rounded-xl border border-line/80 p-3.5 transition-all hover:border-line hover:shadow-lg hover:shadow-shade/30">
       <div className="flex items-center gap-2.5">
         {icon && (
           <span
@@ -92,26 +92,26 @@ const TONE_TILE: Record<Tone, string> = {
   ok: 'bg-ok/15 text-ok',
   info: 'bg-accent/15 text-accent',
   warn: 'bg-warn/15 text-warn',
-  error: 'bg-red-500/15 text-red-400',
-  muted: 'bg-white/[0.06] text-muted',
+  error: 'bg-red-500/15 text-danger',
+  muted: 'bg-fg/[0.06] text-muted',
   live: 'bg-info/15 text-info',
 }
 
 const TONE_TEXT: Record<Tone, string> = {
   ok: 'text-ok',
-  info: 'text-violet-300',
+  info: 'text-accent-fg',
   warn: 'text-warn',
-  error: 'text-red-400',
+  error: 'text-danger',
   muted: 'text-muted',
   live: 'text-info',
 }
 
 const TONE_BADGE: Record<Tone, string> = {
   ok: 'border-transparent bg-ok/15 text-ok',
-  info: 'border-transparent bg-accent/15 text-violet-300',
+  info: 'border-transparent bg-accent/15 text-accent-fg',
   warn: 'border-transparent bg-warn/15 text-warn',
-  error: 'border-transparent bg-red-500/15 text-red-300',
-  muted: 'border-line/80 bg-white/[0.04] text-muted',
+  error: 'border-transparent bg-red-500/15 text-danger',
+  muted: 'border-line/80 bg-fg/[0.04] text-muted',
   live: 'border-transparent bg-info/15 text-info',
 }
 
@@ -251,7 +251,7 @@ export function Spinner({ label }: { label?: string }) {
 
 export function ErrorNote({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-red-300" role="alert">
+    <p className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-danger" role="alert">
       {children}
     </p>
   )
@@ -270,7 +270,7 @@ export function Meter({ used, limit, label }: { used: number; limit: number; lab
     return () => cancelAnimationFrame(frame)
   }, [])
   const pct = shown ? target : 0
-  const tone = target >= 100 ? 'bg-red-400' : target >= 80 ? 'bg-warn' : 'bg-brand-gradient'
+  const tone = target >= 100 ? 'bg-danger' : target >= 80 ? 'bg-warn' : 'bg-brand-gradient'
   return (
     <div>
       <div className="mb-1 flex justify-between text-[12px]">

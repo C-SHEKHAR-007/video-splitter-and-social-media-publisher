@@ -25,11 +25,11 @@ export function Modal({
   return (
     <Portal>
       <div className="fixed inset-0 z-50 flex items-center justify-center" data-testid={testId}>
-        <div className="absolute inset-0 animate-overlay-in bg-black/60 backdrop-blur-sm" onClick={onClose} />
+        <div className="absolute inset-0 animate-overlay-in bg-scrim/60 backdrop-blur-sm" onClick={onClose} />
         <div
           role="dialog"
           aria-label={typeof title === 'string' ? title : undefined}
-          className="relative flex max-h-[85vh] max-w-[calc(100vw-32px)] animate-dialog-in flex-col rounded-xl border border-line/80 bg-panel shadow-2xl shadow-black/60"
+          className="relative flex max-h-[85vh] max-w-[calc(100vw-32px)] animate-dialog-in flex-col rounded-xl border border-line/80 bg-panel shadow-2xl shadow-shade/60"
           style={{ width }}
         >
           <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line/70 px-4">
@@ -37,7 +37,7 @@ export function Modal({
             <button
               type="button"
               aria-label="Close"
-              className="ml-auto rounded-md p-1 text-muted transition-colors hover:bg-white/[0.06] hover:text-fg"
+              className="ml-auto rounded-md p-1 text-muted transition-colors hover:bg-fg/[0.06] hover:text-fg"
               onClick={onClose}
             >
               <X size={16} />
@@ -76,11 +76,11 @@ export function SidePanel({
     <Portal>
       <div className="fixed inset-0 z-40" data-testid={testId}>
         <div
-          className="absolute inset-0 animate-overlay-in bg-black/50 backdrop-blur-[2px]"
+          className="absolute inset-0 animate-overlay-in bg-scrim/50 backdrop-blur-[2px]"
           onClick={onClose}
         />
         <aside
-          className="absolute bottom-0 right-0 top-0 flex animate-drawer-in flex-col border-l border-line/80 bg-panel/95 shadow-2xl shadow-black/60 backdrop-blur-xl"
+          className="absolute bottom-0 right-0 top-0 flex animate-drawer-in flex-col border-l border-line/80 bg-panel/95 shadow-2xl shadow-shade/60 backdrop-blur-xl"
           style={{ width }}
         >
           {children}

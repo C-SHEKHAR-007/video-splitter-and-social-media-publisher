@@ -32,13 +32,13 @@ export function FastSplitStatus() {
   return (
     <div className="mb-2.5 rounded-md border border-line bg-raised p-2.5" data-testid="fast-split-status">
       {errors.length === 0 ? (
-        <p className="flex items-center gap-2 text-emerald-400">
+        <p className="flex items-center gap-2 text-ok">
           <CheckCircle2 size={14} /> Ready for a fast split.
         </p>
       ) : (
         <ul className="space-y-1">
           {errors.map((e) => (
-            <li key={e} className={`flex gap-2 ${e.startsWith('Checking') ? 'text-muted' : 'text-red-400'}`}>
+            <li key={e} className={`flex gap-2 ${e.startsWith('Checking') ? 'text-muted' : 'text-danger'}`}>
               {e.startsWith('Checking') ? (
                 <Loader2 size={14} className="mt-0.5 shrink-0 animate-spin" />
               ) : (

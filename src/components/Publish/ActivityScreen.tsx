@@ -57,7 +57,7 @@ export function ActivityScreen() {
           <li key={a.id} className="relative py-1.5">
             <span
               className={`absolute -left-[21px] top-3 h-2 w-2 rounded-full ${
-                a.action === 'failed' ? 'bg-red-400' : a.action === 'published' ? 'bg-brand-teal' : 'bg-faint'
+                a.action === 'failed' ? 'bg-danger' : a.action === 'published' ? 'bg-brand-teal' : 'bg-faint'
               }`}
             />
             <div className="flex items-baseline gap-2">

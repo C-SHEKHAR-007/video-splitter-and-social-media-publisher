@@ -47,7 +47,7 @@ export function InstagramConnection() {
           <div className="flex flex-wrap items-center gap-3">
             <p className="flex items-center gap-2 text-[15px] font-medium">
               {ig.ready ? (
-                <CheckCircle2 size={16} className="text-emerald-400" />
+                <CheckCircle2 size={16} className="text-ok" />
               ) : (
                 <XCircle size={16} className="text-warn" />
               )}
@@ -274,7 +274,7 @@ function DirectLogin({ view }: { view: InstagramDirectView }) {
             <Button onClick={() => void act(pub('cancelInstagramLogin', {}))}>Cancel</Button>
           </>
         )}
-        {login.state === 'failed' && <span className="text-[12px] text-red-300">{login.error}</span>}
+        {login.state === 'failed' && <span className="text-[12px] text-danger">{login.error}</span>}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
         <KeyRound size={14} className="text-muted" />
@@ -371,7 +371,7 @@ function StorageSetup({ view }: { view: InstagramDirectView }) {
         {result && (
           <p
             data-testid="storage-result"
-            className={`mt-2 text-[12px] ${result.ok ? 'text-emerald-400' : 'text-red-300'}`}
+            className={`mt-2 text-[12px] ${result.ok ? 'text-ok' : 'text-danger'}`}
           >
             {result.text}
           </p>
@@ -453,7 +453,7 @@ function StorageSetup({ view }: { view: InstagramDirectView }) {
         {result && (
           <span
             data-testid="storage-result"
-            className={`text-[12px] ${result.ok ? 'text-emerald-400' : 'text-red-300'}`}
+            className={`text-[12px] ${result.ok ? 'text-ok' : 'text-danger'}`}
           >
             {result.text}
           </span>

@@ -56,7 +56,7 @@ function StageNode({ stage, active, hot }: { stage: PipelineStage; active: boole
           active
             ? live
               ? 'border-info/50 bg-info/15 text-info shadow-[0_0_26px_-4px_rgba(34,211,238,0.7)]'
-              : 'border-accent/50 bg-accent/15 text-violet-200 shadow-[0_0_26px_-4px_rgba(139,92,246,0.75)]'
+              : 'border-accent/50 bg-accent/15 text-accent-fg shadow-[0_0_26px_-4px_rgba(139,92,246,0.75)]'
             : 'border-line bg-app/50 text-faint'
         } ${hot ? 'stage-hot' : ''}`}
       >

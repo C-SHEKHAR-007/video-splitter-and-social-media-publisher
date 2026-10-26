@@ -18,13 +18,13 @@ export function ConfirmDialog() {
   if (!request) return null
   return (
     <div
-      className="fixed inset-0 z-[60] flex animate-overlay-in items-center justify-center bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex animate-overlay-in items-center justify-center bg-scrim/60 backdrop-blur-sm"
       data-testid="confirm-dialog"
     >
       <div
         role="alertdialog"
         aria-labelledby="confirm-title"
-        className="w-[460px] max-w-[calc(100vw-32px)] animate-dialog-in rounded-xl border border-line/80 bg-panel p-5 shadow-2xl shadow-black/60"
+        className="w-[460px] max-w-[calc(100vw-32px)] animate-dialog-in rounded-xl border border-line/80 bg-panel p-5 shadow-2xl shadow-shade/60"
       >
         <h2 id="confirm-title" className="mb-2 text-[15px] font-semibold">
           {request.title}
@@ -33,7 +33,7 @@ export function ConfirmDialog() {
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            className="h-8 rounded-lg px-3 text-muted transition-colors hover:bg-white/[0.06] hover:text-fg"
+            className="h-8 rounded-lg px-3 text-muted transition-colors hover:bg-fg/[0.06] hover:text-fg"
             onClick={() => answerConfirm(false)}
           >
             Cancel

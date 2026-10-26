@@ -102,10 +102,10 @@ export function ExportDrawer() {
     <div className="fixed inset-0 z-40" data-testid="export-drawer">
       <div
         data-testid="export-drawer-backdrop"
-        className="absolute inset-0 animate-overlay-in bg-black/50 backdrop-blur-[2px]"
+        className="absolute inset-0 animate-overlay-in bg-scrim/50 backdrop-blur-[2px]"
         onClick={() => setOpen(false)}
       />
-      <aside className="absolute bottom-0 right-0 top-0 flex w-[480px] animate-drawer-in flex-col border-l border-line/80 bg-panel/95 shadow-2xl shadow-black/60 backdrop-blur-xl">
+      <aside className="absolute bottom-0 right-0 top-0 flex w-[480px] animate-drawer-in flex-col border-l border-line/80 bg-panel/95 shadow-2xl shadow-shade/60 backdrop-blur-xl">
         <header className="flex h-12 items-center gap-2 border-b border-line px-4">
           <h2 className="text-[15px] font-semibold">Export</h2>
           <span className="text-faint">
@@ -340,7 +340,7 @@ export function ExportDrawer() {
                 <Loader2 size={14} className="animate-spin" /> Checking…
               </p>
             ) : checks.length === 0 ? (
-              <p className="flex items-center gap-2 text-emerald-400" data-testid="checks-ok">
+              <p className="flex items-center gap-2 text-ok" data-testid="checks-ok">
                 <CheckCircle2 size={14} /> Ready to export
               </p>
             ) : (
@@ -349,7 +349,7 @@ export function ExportDrawer() {
                   <li
                     key={c.id}
                     data-level={c.level}
-                    className={`flex gap-2 ${c.level === 'error' ? 'text-red-400' : 'text-warn'}`}
+                    className={`flex gap-2 ${c.level === 'error' ? 'text-danger' : 'text-warn'}`}
                   >
                     {c.level === 'error' ? (
                       <AlertCircle size={14} className="mt-0.5 shrink-0" />
@@ -484,7 +484,7 @@ function QueueView() {
           </>
         )}
       </div>
-      {lastError && <p className="mt-2 text-red-400">{lastError}</p>}
+      {lastError && <p className="mt-2 text-danger">{lastError}</p>}
     </Section>
   )
 }
@@ -493,9 +493,9 @@ function JobRow({ job, batchId }: { job: JobState; batchId: string }) {
   const [showError, setShowError] = useState(false)
   const icon =
     job.status === 'done' ? (
-      <CheckCircle2 size={13} className="text-emerald-400" />
+      <CheckCircle2 size={13} className="text-ok" />
     ) : job.status === 'error' ? (
-      <XCircle size={13} className="text-red-400" />
+      <XCircle size={13} className="text-danger" />
     ) : job.status === 'rendering' ? (
       <Loader2 size={13} className="animate-spin text-accent" />
     ) : (
@@ -534,7 +534,7 @@ function JobRow({ job, batchId }: { job: JobState; batchId: string }) {
         {job.status === 'error' && (
           <button
             type="button"
-            className="text-[11px] text-red-400 underline"
+            className="text-[11px] text-danger underline"
             onClick={() => setShowError((s) => !s)}
           >
             details
@@ -542,7 +542,7 @@ function JobRow({ job, batchId }: { job: JobState; batchId: string }) {
         )}
       </div>
       {showError && job.error && (
-        <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-app p-2 text-[11px] text-red-300">
+        <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-app p-2 text-[11px] text-danger">
           {job.error}
         </pre>
       )}

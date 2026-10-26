@@ -580,7 +580,7 @@ export function CsvImportDialog({ onClose }: { onClose: () => void }) {
             {view.rows} row(s): {view.changed} video change(s), {view.instagramChanged} Instagram change(s),{' '}
             {view.errors.length} invalid.
           </p>
-          <ul className="max-h-64 space-y-1 overflow-y-auto text-[12px] text-red-300">
+          <ul className="max-h-64 space-y-1 overflow-y-auto text-[12px] text-danger">
             {view.errors.map((e) => (
               <li key={e.row}>
                 Row {e.row}

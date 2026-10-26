@@ -94,11 +94,11 @@ export function TestFrameDialog({ onClose }: { onClose: () => void }) {
   const canvasClass = 'h-full w-auto rounded border border-line bg-black'
   return (
     <div
-      className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-scrim/70 p-6 backdrop-blur-sm"
       data-testid="test-frame-dialog"
       data-status={status}
     >
-      <div className="flex h-full max-h-[900px] w-full max-w-[1100px] animate-dialog-in flex-col rounded-xl border border-line/80 bg-panel shadow-2xl shadow-black/60">
+      <div className="flex h-full max-h-[900px] w-full max-w-[1100px] animate-dialog-in flex-col rounded-xl border border-line/80 bg-panel shadow-2xl shadow-shade/60">
         <div className="flex items-center gap-3 border-b border-line px-4 py-2.5">
           <h2 className="font-semibold">Test frame</h2>
           <span className="text-faint">

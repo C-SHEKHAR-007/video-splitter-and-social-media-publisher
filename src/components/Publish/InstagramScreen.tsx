@@ -82,7 +82,7 @@ export function InstagramScreen() {
       {scheduling && <InstagramScheduleDialog onClose={() => setScheduling(false)} />}
       {data.paused && (
         <div className="mb-4 flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-3">
-          <p className="flex-1 text-red-200">Instagram publishing is paused: {data.paused}</p>
+          <p className="flex-1 text-danger">Instagram publishing is paused: {data.paused}</p>
           <Button
             onClick={async () => {
               if (

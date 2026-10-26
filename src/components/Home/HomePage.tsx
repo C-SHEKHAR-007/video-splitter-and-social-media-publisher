@@ -111,7 +111,7 @@ export function HomePage() {
               </button>
               <button
                 type="button"
-                className="flex h-11 items-center gap-2 rounded-xl px-3 text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+                className="flex h-11 items-center gap-2 rounded-xl px-3 text-muted transition-colors hover:bg-fg/[0.05] hover:text-fg"
                 onClick={() => setMode('publish')}
               >
                 <Send size={15} /> Go to Publish
@@ -121,7 +121,7 @@ export function HomePage() {
             <div className="mt-7 grid max-w-[600px] grid-cols-4 gap-2" data-testid="home-kpis">
               <Kpi label="Projects" value={projects?.length ?? 0} />
               <Kpi label="Exports" value={exports} />
-              <Kpi label="Waiting to post" value={waiting} tone="text-violet-300" />
+              <Kpi label="Waiting to post" value={waiting} tone="text-accent-fg" />
               <Kpi label="Live" value={live} tone="text-info" />
             </div>
           </div>
@@ -232,7 +232,7 @@ export function HomePage() {
             action={
               <button
                 type="button"
-                className="text-[12px] text-violet-300 hover:underline"
+                className="text-[12px] text-accent-fg hover:underline"
                 onClick={() => setMode('studio')}
               >
                 All in Studio
@@ -244,11 +244,7 @@ export function HomePage() {
             ) : projects.length === 0 ? (
               <Quiet>
                 No projects yet.{' '}
-                <button
-                  type="button"
-                  className="text-violet-300 hover:underline"
-                  onClick={() => void start()}
-                >
+                <button type="button" className="text-accent-fg hover:underline" onClick={() => void start()}>
                   Start from a video
                 </button>
               </Quiet>
@@ -322,9 +318,9 @@ function StatusPill({ overview }: { overview: Overview | null }) {
   const scheduler = usePublishStore((s) => s.scheduler)
   const paused = overview && (overview.paused.facebook || overview.paused.instagram)
   const [label, tone, liveDot] = paused
-    ? ['Publishing paused', 'text-red-400', false]
+    ? ['Publishing paused', 'text-danger', false]
     : scheduler?.lastError
-      ? ['Background publishing stopped', 'text-red-400', false]
+      ? ['Background publishing stopped', 'text-danger', false]
       : scheduler?.paused
         ? ['Background publishing off', 'text-warn', false]
         : scheduler?.running
@@ -363,7 +359,7 @@ function ModeCard(props: {
   const tile =
     props.accent === 'info'
       ? 'bg-info/15 text-info shadow-[0_0_24px_-6px_rgba(34,211,238,0.8)]'
-      : 'bg-accent/20 text-violet-200 shadow-[0_0_24px_-6px_rgba(139,92,246,0.9)]'
+      : 'bg-accent/20 text-accent-fg shadow-[0_0_24px_-6px_rgba(139,92,246,0.9)]'
   return (
     <button
       type="button"
@@ -485,7 +481,7 @@ function NextPost({ overview }: { overview: Overview | null }) {
           <Quiet>Nothing scheduled yet.</Quiet>
           <button
             type="button"
-            className="flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-[12px] text-violet-200 hover:bg-accent/20"
+            className="flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-[12px] text-accent-fg hover:bg-accent/20"
             onClick={() => usePublishStore.getState().go('queue')}
           >
             <CalendarClock size={13} /> Plan posts in the Queue
@@ -522,7 +518,7 @@ function Rhythm({ days }: { days: Array<{ day: string; facebook: number; instagr
                 style={{ height: `${Math.max(6, ((fb + ig) / max) * 100)}%`, animationDelay: `${i * 35}ms` }}
               >
                 {fb + ig === 0 ? (
-                  <div className="h-full bg-white/[0.06]" />
+                  <div className="h-full bg-fg/[0.06]" />
                 ) : (
                   <>
                     <div className="bg-[linear-gradient(180deg,#f472b6,#d6249f)]" style={{ flex: ig }} />
@@ -553,7 +549,7 @@ function ProjectTile({ project: p }: { project: WorkspaceProject }) {
     : run.status === 'done'
       ? { text: `${run.done} parts exported`, tone: 'text-ok' }
       : run.status === 'running'
-        ? { text: `Exporting ${run.done}/${run.total}`, tone: 'text-violet-300' }
+        ? { text: `Exporting ${run.done}/${run.total}`, tone: 'text-accent-fg' }
         : { text: `${run.unfinished} part(s) to retry`, tone: 'text-warn' }
   return (
     <button
@@ -563,7 +559,7 @@ function ProjectTile({ project: p }: { project: WorkspaceProject }) {
       onClick={() => void openProject(p.projectPath)}
       className="spotlight group flex w-full items-center gap-3 rounded-xl border border-line/70 bg-app/40 px-3 py-3 text-left transition-all hover:border-accent/45 hover:bg-app/60"
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[linear-gradient(135deg,rgba(139,92,246,0.35),rgba(34,211,238,0.2))] text-violet-100 ring-1 ring-white/10">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[linear-gradient(135deg,rgba(139,92,246,0.35),rgba(34,211,238,0.2))] text-accent-fg ring-1 ring-fg/10">
         <Film size={16} />
       </span>
       <span className="min-w-0 flex-1">
@@ -591,7 +587,7 @@ function ActivityFeed() {
       action={
         <button
           type="button"
-          className="text-[12px] text-violet-300 hover:underline"
+          className="text-[12px] text-accent-fg hover:underline"
           onClick={() => usePublishStore.getState().go('activity')}
         >
           View all

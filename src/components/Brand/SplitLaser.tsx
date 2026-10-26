@@ -14,7 +14,7 @@ const PARTS = [
 export function SplitLaser() {
   return (
     <div
-      className="relative aspect-square w-full max-w-[380px] overflow-hidden rounded-2xl border border-line/70 bg-[radial-gradient(circle_at_50%_40%,rgba(139,92,246,0.18),transparent_62%),linear-gradient(rgba(238,240,246,0.025)_1px,transparent_1px),linear-gradient(90deg,rgba(238,240,246,0.025)_1px,transparent_1px),#0d1017] [background-size:auto,26px_26px,26px_26px,auto]"
+      className="split-stage relative aspect-square w-full max-w-[380px] overflow-hidden rounded-2xl border border-line/70"
       aria-hidden="true"
       data-testid="split-laser"
     >
@@ -44,7 +44,10 @@ export function SplitLaser() {
         ))}
       </div>
 
-      <div className="split-strip absolute inset-x-0 bottom-[14%] h-[24%] overflow-hidden border-y border-white/[0.08] bg-black/35">
+      <div
+        data-media
+        className="split-strip absolute inset-x-0 bottom-[14%] h-[24%] overflow-hidden border-y border-white/[0.08]"
+      >
         <div className="split-track flex h-full w-max gap-1.5 py-[14px]">
           {[...FRAMES, ...FRAMES].map((h, i) => (
             <div

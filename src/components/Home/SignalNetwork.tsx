@@ -45,8 +45,15 @@ export function SignalNetwork({ facebook, instagram }: { facebook: string; insta
           </radialGradient>
         </defs>
         {/* Faint orbit guides behind everything. */}
-        <circle cx="150" cy="150" r="118" stroke="rgb(255 255 255 / 0.05)" strokeDasharray="2 6" />
-        <circle cx="150" cy="150" r="70" stroke="rgb(255 255 255 / 0.05)" />
+        <circle
+          cx="150"
+          cy="150"
+          r="118"
+          stroke="var(--color-fg)"
+          strokeOpacity="0.07"
+          strokeDasharray="2 6"
+        />
+        <circle cx="150" cy="150" r="70" stroke="var(--color-fg)" strokeOpacity="0.07" />
 
         <path d={IN} stroke={`url(#${id}-in)`} strokeWidth="2" />
         <path d={TO_FB} stroke={`url(#${id}-fb)`} strokeWidth="2" />
@@ -56,7 +63,8 @@ export function SignalNetwork({ facebook, instagram }: { facebook: string; insta
           <path
             key={d}
             d={d}
-            stroke="rgb(255 255 255 / 0.35)"
+            stroke="var(--color-fg)"
+            strokeOpacity="0.3"
             strokeWidth="1"
             strokeDasharray="2 10"
             className={moving ? 'wire-flow' : ''}
@@ -73,7 +81,7 @@ export function SignalNetwork({ facebook, instagram }: { facebook: string; insta
       </svg>
 
       <Node at={STUDIO} label="Studio" ring="ring-accent/50" pulse="node-pulse-violet">
-        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#191d28] text-violet-200">
+        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-raised text-accent-fg">
           <Clapperboard size={19} strokeWidth={1.8} />
         </span>
       </Node>
@@ -82,7 +90,7 @@ export function SignalNetwork({ facebook, instagram }: { facebook: string; insta
         className="absolute flex items-center justify-center"
         style={{ left: '50%', top: '50%', width: '23%', height: '23%', transform: 'translate(-50%, -50%)' }}
       >
-        <div className="pulse-glow flex h-full w-full items-center justify-center rounded-[28%] bg-[radial-gradient(circle_at_30%_25%,#1c2030,#0b0d12)]">
+        <div className="pulse-glow flex h-full w-full items-center justify-center rounded-[28%] bg-[radial-gradient(circle_at_30%_25%,var(--color-raised),var(--color-app))]">
           <img src={iconUrl} alt="" className="h-[64%] w-[64%] object-contain" draggable={false} />
         </div>
       </div>
@@ -125,7 +133,7 @@ function Node(props: {
   const caption = (
     <span className="flex flex-col items-center whitespace-nowrap leading-tight">
       <span className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-muted">{props.label}</span>
-      {props.when && <span className="digits text-[10.5px] font-semibold text-violet-300">{props.when}</span>}
+      {props.when && <span className="digits text-[10.5px] font-semibold text-accent-fg">{props.when}</span>}
     </span>
   )
   return (
@@ -147,7 +155,7 @@ function Node(props: {
 /** Facebook's logo: the white "f" in the blue circle (Simple Icons, CC0). */
 function FacebookLogo() {
   return (
-    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#191d28]">
+    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-raised">
       <svg viewBox="0 0 24 24" width="26" height="26">
         <circle cx="12" cy="12" r="10.5" fill="#fff" />
         <path
@@ -163,7 +171,7 @@ function FacebookLogo() {
 function InstagramLogo() {
   const id = useId().replace(/:/g, '')
   return (
-    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#191d28]">
+    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-raised">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
         <defs>
           <radialGradient id={id} cx="0.3" cy="1.07" r="1.3">

@@ -110,7 +110,7 @@ export function HomeScreen() {
         <div className="space-y-4">
           <Card title="Needs your attention" testId="attention">
             {o.attention.length === 0 ? (
-              <p className="flex items-center gap-2 text-emerald-400">
+              <p className="flex items-center gap-2 text-ok">
                 <CheckCircle2 size={15} /> All good. Nothing needs you right now.
               </p>
             ) : (
@@ -181,7 +181,7 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
   const [schedule, setSchedule] = useState(false)
   const icon =
     item.severity === 'error' ? (
-      <XCircle size={16} className="text-red-400" />
+      <XCircle size={16} className="text-danger" />
     ) : item.severity === 'warn' ? (
       <AlertTriangle size={16} className="text-warn" />
     ) : (
@@ -445,7 +445,7 @@ function SetupGuide({ libraryTotal }: { libraryTotal: number }) {
           >
             <span className="flex items-center gap-2 font-medium">
               {st.done ? (
-                <CheckCircle2 size={15} className="shrink-0 text-emerald-400" />
+                <CheckCircle2 size={15} className="shrink-0 text-ok" />
               ) : (
                 <Circle size={15} className="shrink-0 text-faint" />
               )}
@@ -474,7 +474,7 @@ function Countdown({ at }: { at: string }) {
   const now = useNow(1000)
   return (
     <span
-      className="digits text-[12px] font-semibold text-violet-300"
+      className="digits text-[12px] font-semibold text-accent-fg"
       title={when(at)}
       data-testid="next-countdown"
     >
@@ -487,7 +487,7 @@ function Countdown({ at }: { at: string }) {
 function LiveChip() {
   const scheduler = usePublishStore((s) => s.scheduler)
   const [label, tone, live] = scheduler?.lastError
-    ? ['Background stopped', 'text-red-400', false]
+    ? ['Background stopped', 'text-danger', false]
     : scheduler?.paused
       ? ['Background off', 'text-warn', false]
       : scheduler?.running

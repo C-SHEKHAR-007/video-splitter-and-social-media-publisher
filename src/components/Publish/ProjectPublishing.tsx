@@ -16,7 +16,7 @@ export function ProjectPublishingLine({ projectDir }: { projectDir: string }) {
     p.instagram.published ? `${p.instagram.published} on Instagram` : null,
   ].filter(Boolean)
   return (
-    <span className="block truncate text-[11px] text-brand-teal/80" data-testid="project-publishing">
+    <span className="block truncate text-[11px] text-info" data-testid="project-publishing">
       {bits.join(' · ')}
     </span>
   )
@@ -39,7 +39,7 @@ export function PartPublishingBadge({
     <span
       data-testid="part-publishing"
       title={`Facebook: ${stateLabel(entry.facebook)}${entry.instagram ? ` · Instagram: ${stateLabel(entry.instagram)}` : ''}`}
-      className={`flex items-center gap-0.5 rounded px-1 text-[10px] ${live ? 'bg-brand-teal/15 text-brand-teal' : 'bg-app text-muted'}`}
+      className={`flex items-center gap-0.5 rounded px-1 text-[10px] ${live ? 'bg-info/15 text-info' : 'bg-app text-muted'}`}
     >
       <PlatformMark platform="facebook" size={9} />
       {entry.instagram && <PlatformMark platform="instagram" size={9} />}

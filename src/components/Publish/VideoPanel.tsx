@@ -150,7 +150,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
                 data-testid="video-player"
               />
             ) : (
-              <p className="p-3 text-[12px] text-red-300">The file is missing: {v.filePath}</p>
+              <p className="p-3 text-[12px] text-danger">The file is missing: {v.filePath}</p>
             )}
           </div>
           <dl className="space-y-1 text-[12px] text-muted">
@@ -211,7 +211,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
           {v.specIssues.length > 0 && (
             <ul className="space-y-1 text-[12px]">
               {v.specIssues.map((i) => (
-                <li key={i.code} className={i.blocking ? 'text-red-300' : 'text-warn'}>
+                <li key={i.code} className={i.blocking ? 'text-danger' : 'text-warn'}>
                   {i.message}
                 </li>
               ))}
@@ -300,7 +300,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
                   Planned without a caption: Facebook won’t take it and Instagram skips it.
                 </span>
               )}
-              <span className={`ml-auto ${description.length > 2200 ? 'text-red-300' : 'text-faint'}`}>
+              <span className={`ml-auto ${description.length > 2200 ? 'text-danger' : 'text-faint'}`}>
                 {description.length}/2200
               </span>
             </p>
@@ -464,7 +464,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
                     <span
                       className={
                         e.tone === 'failed' || e.tone === 'fatal' || e.tone === 'permanent'
-                          ? 'text-red-300'
+                          ? 'text-danger'
                           : ''
                       }
                     >
@@ -477,7 +477,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
         </div>
       </div>
       <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">
-        {saveError && <span className="min-w-0 flex-1 truncate text-red-300">{saveError}</span>}
+        {saveError && <span className="min-w-0 flex-1 truncate text-danger">{saveError}</span>}
         <Button className="ml-auto" onClick={() => setDraft(toDraft(v))} disabled={!dirty}>
           Undo changes
         </Button>
@@ -547,7 +547,7 @@ function PostFacts({ lines, link }: { lines: Array<string | null>; link: string 
       {link && (
         <button
           type="button"
-          className="flex items-center gap-1 text-violet-300 hover:underline"
+          className="flex items-center gap-1 text-accent-fg hover:underline"
           onClick={() => void platform.publishing.openExternal(link)}
         >
           <ExternalLink size={12} /> Open the post

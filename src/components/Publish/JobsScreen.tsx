@@ -57,7 +57,7 @@ export function JobsScreen() {
                 >
                   <td className="px-3 py-2">
                     <p className="font-medium">{j.title}</p>
-                    {j.error && <p className="truncate text-[12px] text-red-300">{j.error}</p>}
+                    {j.error && <p className="truncate text-[12px] text-danger">{j.error}</p>}
                   </td>
                   <td>
                     <JobBadge status={j.status} />
@@ -198,7 +198,7 @@ function JobDetailView({ id, onClose }: { id: string; onClose: () => void }) {
                   {events.map((e) => (
                     <li
                       key={e.id}
-                      className={e.level === 'error' ? 'text-red-300' : e.level === 'warn' ? 'text-warn' : ''}
+                      className={e.level === 'error' ? 'text-danger' : e.level === 'warn' ? 'text-warn' : ''}
                     >
                       <span className="text-faint">{new Date(e.at).toLocaleTimeString()}</span> {e.message}
                     </li>

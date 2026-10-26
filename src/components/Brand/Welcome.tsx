@@ -63,7 +63,7 @@ export function Welcome() {
               <button
                 type="button"
                 data-testid="welcome-blank"
-                className="flex h-10 items-center gap-2 rounded-lg px-3 text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+                className="flex h-10 items-center gap-2 rounded-lg px-3 text-muted transition-colors hover:bg-fg/[0.05] hover:text-fg"
                 title="Design text and images first; add the video later"
                 onClick={() => useUiStore.getState().setBlankCanvas(true)}
               >

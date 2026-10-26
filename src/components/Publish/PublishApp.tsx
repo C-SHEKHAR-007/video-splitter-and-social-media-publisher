@@ -132,7 +132,7 @@ function NavButton({
       className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-all duration-150 ${
         active
           ? 'bg-accent/15 font-medium text-fg shadow-[inset_0_0_0_1px_rgba(139,92,246,0.25)]'
-          : 'text-muted hover:bg-white/[0.05] hover:text-fg'
+          : 'text-muted hover:bg-fg/[0.05] hover:text-fg'
       }`}
     >
       <span
@@ -144,7 +144,7 @@ function NavButton({
       {badge > 0 && (
         <span
           className={`rounded-full px-1.5 text-[11px] font-medium tabular-nums ${
-            active ? 'bg-accent/25 text-violet-200' : 'bg-white/[0.07] text-fg'
+            active ? 'bg-accent/25 text-accent-fg' : 'bg-fg/[0.07] text-fg'
           }`}
         >
           {badge}

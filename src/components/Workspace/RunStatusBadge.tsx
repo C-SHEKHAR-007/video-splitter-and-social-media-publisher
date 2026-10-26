@@ -1,9 +1,9 @@
 import type { RunStatus } from '@shared/workspace'
 
 const STYLE: Record<RunStatus, string> = {
-  done: 'bg-emerald-500/15 text-emerald-400',
+  done: 'bg-emerald-500/15 text-ok',
   running: 'bg-accent/15 text-accent',
-  failed: 'bg-red-500/15 text-red-400',
+  failed: 'bg-red-500/15 text-danger',
   cancelled: 'bg-raised text-muted',
   interrupted: 'bg-amber-500/15 text-warn',
 }

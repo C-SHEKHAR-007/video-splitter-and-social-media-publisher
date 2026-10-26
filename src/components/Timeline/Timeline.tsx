@@ -321,10 +321,10 @@ function Track() {
                 title="Drag to move · double-click to remove"
               >
                 <div
-                  className={`absolute left-1/2 top-0 h-full w-0.5 -translate-x-1/2 ${selected ? 'bg-white' : 'bg-fg/70 group-hover:bg-white'}`}
+                  className={`absolute left-1/2 top-0 h-full w-0.5 -translate-x-1/2 ${selected ? 'bg-fg' : 'bg-fg/70 group-hover:bg-fg'}`}
                 />
                 <div
-                  className={`absolute left-1/2 top-0 h-2.5 w-2.5 -translate-x-1/2 rotate-45 ${selected ? 'bg-white' : 'bg-fg/80'}`}
+                  className={`absolute left-1/2 top-0 h-2.5 w-2.5 -translate-x-1/2 rotate-45 ${selected ? 'bg-fg' : 'bg-fg/80'}`}
                 />
               </div>
             )

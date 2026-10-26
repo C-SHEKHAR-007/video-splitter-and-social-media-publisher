@@ -69,7 +69,7 @@ export function EngineGate({ children }: { children: ReactNode }) {
         </pre>
         <ToolRow name="ffmpeg" tool={status.ffmpeg} onPick={() => void pick('ffmpeg')} />
         <ToolRow name="ffprobe" tool={status.ffprobe} onPick={() => void pick('ffprobe')} />
-        {error && <p className="mt-3 text-red-400">{error}</p>}
+        {error && <p className="mt-3 text-danger">{error}</p>}
         <div className="mt-5 flex justify-end">
           <button
             type="button"
@@ -89,9 +89,9 @@ function ToolRow({ name, tool, onPick }: { name: string; tool: ToolStatus; onPic
   return (
     <div className="mb-2 flex items-center gap-2" data-testid={`engine-${name}`} data-ok={tool.ok}>
       {tool.ok ? (
-        <CheckCircle2 size={15} className="text-emerald-400" />
+        <CheckCircle2 size={15} className="text-ok" />
       ) : (
-        <XCircle size={15} className="text-red-400" />
+        <XCircle size={15} className="text-danger" />
       )}
       <span className="w-16 font-medium">{name}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-faint" title={tool.path}>

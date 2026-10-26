@@ -79,7 +79,7 @@ export function ProjectList() {
                 data-testid="project-item"
                 data-name={p.name}
                 title={p.dir}
-                className="glass flex w-full items-center gap-3 rounded-lg border border-line/80 px-3 py-2.5 text-left transition-all hover:border-accent/40 hover:shadow-lg hover:shadow-black/30"
+                className="glass flex w-full items-center gap-3 rounded-lg border border-line/80 px-3 py-2.5 text-left transition-all hover:border-accent/40 hover:shadow-lg hover:shadow-shade/30"
                 onClick={() => void openProject(p.projectPath)}
               >
                 <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">

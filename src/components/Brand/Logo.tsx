@@ -8,6 +8,7 @@ export function BrandIcon({ size = 24 }: { size?: number }) {
 export function BrandLogo({ size = 220 }: { size?: number }) {
   return (
     <div
+      data-media
       className="overflow-hidden rounded-2xl bg-brand-ink shadow-[0_0_0_1px_rgba(255,255,255,0.05),0_20px_60px_rgba(0,0,0,0.5)]"
       style={{ width: size, height: size }}
     >

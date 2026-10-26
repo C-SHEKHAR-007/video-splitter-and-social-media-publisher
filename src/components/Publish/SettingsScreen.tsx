@@ -149,7 +149,7 @@ function SettingsForm({ data }: { data: SettingsView }) {
         </label>
       </div>
       {problems.length > 0 && (
-        <ul className="mt-3 space-y-0.5 text-red-300" role="alert">
+        <ul className="mt-3 space-y-0.5 text-danger" role="alert">
           {problems.map((p) => (
             <li key={p}>{p}</li>
           ))}
@@ -209,11 +209,11 @@ function Health() {
         {data?.map((c) => (
           <li key={c.name} className="flex gap-2">
             {c.status === 'ok' ? (
-              <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-emerald-400" />
+              <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-ok" />
             ) : c.status === 'warn' ? (
               <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" />
             ) : (
-              <XCircle size={15} className="mt-0.5 shrink-0 text-red-400" />
+              <XCircle size={15} className="mt-0.5 shrink-0 text-danger" />
             )}
             <span className="w-20 shrink-0 font-medium">{c.name}</span>
             <span className="min-w-0 text-muted">{c.detail}</span>
@@ -238,7 +238,7 @@ function Templates() {
             <button
               type="button"
               aria-label={`Delete ${t.name}`}
-              className="text-faint hover:text-red-300"
+              className="text-faint hover:text-danger"
               onClick={() => void act(pub('deleteCaptionTemplate', { id: t.id })).then(reload)}
             >
               <Trash2 size={14} />
@@ -294,7 +294,7 @@ function HashtagSets() {
             <button
               type="button"
               aria-label={`Delete ${s.name}`}
-              className="text-faint hover:text-red-300"
+              className="text-faint hover:text-danger"
               onClick={() => void act(pub('deleteHashtagSet', { id: s.id })).then(reload)}
             >
               <Trash2 size={14} />

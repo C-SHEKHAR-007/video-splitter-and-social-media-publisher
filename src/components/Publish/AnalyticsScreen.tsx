@@ -86,11 +86,7 @@ export function AnalyticsScreen() {
           {!data.insightsAvailable && (
             <p className="rounded-lg border border-line bg-panel px-3 py-2 text-muted">
               Views and reach need analytics access (one more Facebook login).{' '}
-              <button
-                type="button"
-                className="text-violet-300 hover:underline"
-                onClick={() => go('facebook')}
-              >
+              <button type="button" className="text-accent-fg hover:underline" onClick={() => go('facebook')}>
                 Grant it in Accounts
               </button>
               . Everything else here comes from your own data.

@@ -7,7 +7,7 @@ const variants: Record<Variant, string> = {
     'border border-line bg-raised/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:border-faint/70 hover:bg-raised',
   primary:
     'bg-brand-gradient text-white shadow-[0_4px_18px_-4px_rgba(139,92,246,0.65)] hover:brightness-110 hover:shadow-[0_6px_22px_-4px_rgba(139,92,246,0.8)]',
-  ghost: 'hover:bg-white/[0.06]',
+  ghost: 'hover:bg-fg/[0.06]',
 }
 
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {

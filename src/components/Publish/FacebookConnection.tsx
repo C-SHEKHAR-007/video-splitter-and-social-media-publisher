@@ -67,7 +67,7 @@ export function FacebookConnection() {
           {fb.connected ? (
             <div className="space-y-2">
               <p className="flex items-center gap-2 text-[15px] font-medium">
-                <CheckCircle2 size={16} className="text-emerald-400" /> {fb.pageName ?? fb.pageId}
+                <CheckCircle2 size={16} className="text-ok" /> {fb.pageName ?? fb.pageId}
               </p>
               <p className="text-[12px] text-muted">
                 Page {fb.pageId} · token in the{' '}
@@ -121,7 +121,7 @@ export function FacebookConnection() {
               </div>
               {verify && (
                 <div className="rounded-lg border border-line p-2.5 text-[12px]" data-testid="verify-result">
-                  <p className={verify.ok ? 'text-emerald-400' : 'text-red-300'}>
+                  <p className={verify.ok ? 'text-ok' : 'text-danger'}>
                     {verify.ok ? 'The token is valid for publishing.' : verify.problems.join('; ')}
                   </p>
                   <p className="text-muted">
@@ -233,7 +233,7 @@ function LoginProgress() {
           {login.url && (
             <button
               type="button"
-              className="text-[12px] text-violet-300 hover:underline"
+              className="text-[12px] text-accent-fg hover:underline"
               onClick={() => void navigator.clipboard.writeText(login.url)}
             >
               Copy the login link
@@ -274,11 +274,11 @@ function LoginProgress() {
       )}
       {login.state === 'done' && (
         <div>
-          <p className="text-emerald-400">Connected to “{login.pageName}”.</p>
+          <p className="text-ok">Connected to “{login.pageName}”.</p>
           {login.note && <p className="mt-1 text-[12px] text-warn">{login.note}</p>}
         </div>
       )}
-      {login.state === 'failed' && <p className="text-red-300">{login.error}</p>}
+      {login.state === 'failed' && <p className="text-danger">{login.error}</p>}
     </div>
   )
 }

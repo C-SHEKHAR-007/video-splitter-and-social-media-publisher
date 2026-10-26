@@ -29,7 +29,15 @@ export function Gauge({
               <stop offset="100%" stopColor={hot ? '#ef4444' : '#22d3ee'} />
             </linearGradient>
           </defs>
-          <circle cx="40" cy="40" r={r} fill="none" stroke="rgb(255 255 255 / 0.06)" strokeWidth="6" />
+          <circle
+            cx="40"
+            cy="40"
+            r={r}
+            fill="none"
+            stroke="var(--color-fg)"
+            strokeOpacity="0.08"
+            strokeWidth="6"
+          />
           <circle
             cx="40"
             cy="40"
