@@ -625,6 +625,8 @@ export class PublishingService {
         setAppState(pub.db, 'instagram_login', 'page')
         deleteAppState(pub.db, 'instagram_token_expires')
         pub.audit('you', 'instagram-connected', 'Instagram connected', { platform: 'instagram' })
+        // Open screens (the Instagram screen's own layout) follow, as they do on disconnect.
+        pub.emit({ type: 'settings' })
         changed([])
         return this.accounts()
       },
