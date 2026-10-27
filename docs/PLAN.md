@@ -398,6 +398,27 @@ Learned from Agentry One's design language and applied across Studio and Publish
   the UI tour checks Home at both sizes and the new shortcuts. E2E tests start in Studio through the
   dev hook (`__reel.setMode`); the packaged test starts from Home's button.
 
+### Revision 10: light mode (0.5.6)
+- **Dark, Light or Match system** from the header's sun/moon menu (`TopBar/ThemeMenu`). Dark stays the
+  default and is unchanged. The choice is saved in the app config (`theme`); main applies it before the
+  window exists (`electron/theme.ts`: `nativeTheme.themeSource`, window background, the window buttons'
+  overlay colours), passes it to the page (`--reel-theme`), and follows the OS while it is 'system'.
+  Switching reveals the new look in a circle from the button (View Transitions; off with reduced motion).
+- **Tokens:** `<html data-theme="light">` redefines the colour tokens (`index.css`): a cool white canvas,
+  white surfaces, ink text, a deeper violet, darker status colours. New tokens: `danger`, `accent-fg`
+  (violet text and icons), `scrim` (behind dialogs) and `shade` (drop shadows). Components use tokens
+  only: dark-only literals (light red/green/violet text, white hover tints, `#191d28` tiles, bright brand
+  teal as text, black shadows and scrims) were replaced. Media stays dark on purpose (video, the film
+  strip, the logo tile); such surfaces carry `data-media`.
+- **Header at 1280 / 1440 with posts scheduled:** Studio's status pill is just its dot below 1536 px, and
+  History / Templates show their labels from 1600 px. The pill had been drawn over the redo and Templates
+  buttons.
+- **Guard:** the UI tour runs a light pass over Home, Studio, the export drawer, Templates, every Publish
+  screen, the video panel, Publish plan and About. It fails on text below 3:1 contrast against what is
+  behind it, on dark surfaces left on the light page, and (in both themes) on header items that overlap.
+- A dev launch that finds Reel Studio already running (often the installed app in the tray) says so in
+  the terminal instead of quietly handing over.
+
 ## 1. Goal
 
 Import one landscape video, then:

@@ -102,6 +102,8 @@ The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set
 
 Switch to **Publish** with the tab in the header (or Ctrl+3; Ctrl+2 goes back to Studio, Ctrl+1 to Home, where the app opens).
 
+Light or dark: the sun/moon button in the header switches between **Dark** (the default), **Light** and **Match system**; the choice is remembered.
+
 1. **Set up:** Publish → Home shows a short **Get publishing set up** guide until you can post.
    Facebook and Instagram are separate: each has its own screen, connects and disconnects on its own,
    and every video can go to Facebook, Instagram, or both (the **Post on** switches in the video panel).
