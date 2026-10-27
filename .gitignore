@@ -8,3 +8,4 @@ tests/fixtures/*.mkv
 tests/fixtures/*.webm
 tests/fixtures/*.png
 dist/
+.env
