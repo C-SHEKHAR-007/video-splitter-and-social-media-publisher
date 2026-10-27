@@ -10,6 +10,7 @@ export type TokenKey =
   | 'instagram-user'
   | 'instagram-app-secret'
   | 'storage-secret-key'
+  | 'storage-azure-connection'
 
 /** Where Facebook tokens live. Never the database, CSV or logs. */
 export interface TokenStore {
