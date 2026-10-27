@@ -11,6 +11,8 @@ export interface PlanFromFacebookOptions {
   offsetMinutes: number
   ids?: number[]
   apply?: boolean
+  /** The longest Reel Instagram takes now (90 s, or 15 min with video storage). */
+  instagramMaxS?: number
 }
 
 export interface PlannedInstagramPost {
@@ -37,7 +39,7 @@ const MIRRORABLE: Array<Video['state']> = [
 
 /**
  * Gives Instagram the same videos and times as Facebook (shifted by `offsetMinutes`). Only future
- * Facebook times are mirrored; videos Instagram can't take (> 90 s) are reported, and Instagram
+ * Facebook times are mirrored; videos Instagram can't take (too long) are reported, and Instagram
  * posts already sent to Instagram are never changed.
  */
 export function planInstagramFromFacebook(db: Db, opts: PlanFromFacebookOptions): PlanFromFacebookReport {
@@ -57,7 +59,9 @@ export function planInstagramFromFacebook(db: Db, opts: PlanFromFacebookOptions)
       report.skipped.push({ video: v, reason: 'Facebook time already passed' })
       continue
     }
-    const blockers = v.mediaInfo ? instagramBlockers(v.mediaInfo, v.fileSize) : ['no metadata']
+    const blockers = v.mediaInfo
+      ? instagramBlockers(v.mediaInfo, v.fileSize, opts.instagramMaxS)
+      : ['no metadata']
     if (blockers.length) {
       report.skipped.push({ video: v, reason: blockers.join('; ') })
       continue

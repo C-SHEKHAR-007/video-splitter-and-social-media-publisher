@@ -10,7 +10,7 @@ import { GraphClient } from '../core/facebook/graph-client.js'
 import { createTokenStore, type TokenStore } from '../core/facebook/token-store.js'
 import { storedInstagramAccount } from '../core/instagram/connect-service.js'
 import { IG_GRAPH_HOST } from '../core/instagram/ig-login.js'
-import { directDeps, instagramMode } from './instagram-direct.js'
+import { directDeps, instagramMode, pageHosting } from './instagram-direct.js'
 import type { InstagramDeps } from '../core/instagram/publisher.js'
 import { ffprobe, type Probe } from '../core/media/ffprobe.js'
 import { setMediaBinaries } from '../core/media/binaries.js'
@@ -166,7 +166,8 @@ export class Publisher {
     if (!acct) throw new UserError('Instagram is not connected (Instagram screen → Connect).')
     const t = this.opts.timing ?? {}
     // Direct login: its own token on graph.instagram.com, videos by URL through the user's storage.
-    // Page-linked: the Page token on graph.facebook.com, bytes uploaded straight to Instagram.
+    // Page-linked: the Page token on graph.facebook.com, bytes uploaded straight to Instagram; Reels
+    // over 90 s by URL through the storage when it is set up (bytes stop at 90 s).
     const direct = instagramMode(this) === 'direct'
     const conn = direct
       ? {
@@ -177,7 +178,7 @@ export class Publisher {
             fetch: this.opts.fetch,
           }),
         }
-      : { token: this.requirePage().token, client: this.client() }
+      : { token: this.requirePage().token, client: this.client(), hosting: pageHosting(this) }
     return {
       db: this.db,
       ...conn,

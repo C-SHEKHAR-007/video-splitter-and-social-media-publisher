@@ -8,7 +8,7 @@ import type { AttemptStep } from '../domain/states.js'
 import { buildDescription } from '../content/description.js'
 import { describeError, wasAnswered } from '../facebook/errors.js'
 import type { GraphClient } from '../facebook/graph-client.js'
-import { instagramBlockers } from '../media/instagram-spec.js'
+import { INSTAGRAM_REEL_SPEC, instagramBlockers } from '../media/instagram-spec.js'
 import { normalizeForInstagram, type NormalizeResult } from '../media/normalize.js'
 import { finishAttempt, startAttempt } from '../publisher/attempts.js'
 import type { Logger } from '../utils/logger.js'
@@ -42,15 +42,31 @@ export interface InstagramDeps {
   processingWaitMs: number
   pollIntervalMs: number
   /**
-   * Direct login (Instagram API with Instagram Login): Instagram only takes Reels by URL, so the file is
-   * put in the user's own storage first and Instagram is given a link; the copy is removed once
-   * Instagram has it. Unset: Page-linked login, the bytes are uploaded to Instagram directly.
+   * The person's own storage (S3/R2 or Azure): the file is put there and Instagram is given a link; the
+   * copy is removed once Instagram has it. Direct login (Instagram API with Instagram Login) only takes
+   * Reels by URL, so every video goes this way. Page-linked login uploads the bytes straight to
+   * Instagram, which fails above 90 s, so only longer videos go by link (`onlyAboveS`).
+   * Unset: no storage, bytes only, 90 s at most.
    */
   hosting?: {
     upload: (filePath: string, name: string) => Promise<{ key: string; url: string }>
     remove: (key: string) => Promise<void>
     keyFor: (name: string) => string
+    /** Only videos longer than this go by link; shorter ones are uploaded straight to Instagram. */
+    onlyAboveS?: number
   }
+}
+
+/** The longest Reel these deps can post: 15 min by link, 90 s as bytes. */
+export function instagramMaxDurationS(deps: Pick<InstagramDeps, 'hosting'>): number {
+  return deps.hosting ? INSTAGRAM_REEL_SPEC.maxLinkDurationS : INSTAGRAM_REEL_SPEC.maxDurationS
+}
+
+/** Whether this video goes to Instagram by link (through storage) rather than as uploaded bytes. */
+export function goesByLink(deps: Pick<InstagramDeps, 'hosting'>, video: Pick<Video, 'mediaInfo'>): boolean {
+  if (!deps.hosting) return false
+  const above = deps.hosting.onlyAboveS
+  return above === undefined || (video.mediaInfo?.durationS ?? 0) > above + 0.5
 }
 
 /** The storage copy's name for a post: stable, so a later cycle can remove it. */
@@ -58,11 +74,14 @@ function hostedName(post: PlatformPost, video: Pick<Video, 'fileHash'>): string 
   return `reel-studio-ig-${post.id}-${video.fileHash.slice(0, 16)}.mp4`
 }
 
-/** Removes the storage copy once Instagram no longer needs it (best effort; a lifecycle rule is the backstop). */
+/**
+ * Removes the storage copy once Instagram no longer needs it (best effort; the storage sweep or a
+ * lifecycle rule is the backstop).
+ */
 async function releaseHosted(deps: InstagramDeps, post: PlatformPost): Promise<void> {
   if (!deps.hosting) return
   const video = findVideoById(deps.db, post.videoId)
-  if (!video) return
+  if (!video || !goesByLink(deps, video)) return
   await deps.hosting
     .remove(deps.hosting.keyFor(hostedName(post, video)))
     .catch((err: unknown) =>
@@ -111,7 +130,7 @@ export async function prepareInstagramPost(deps: InstagramDeps, postId: number):
     const video = findVideoById(db, post.videoId)
     if (!video?.mediaInfo) return fail(deps, post, 'video or its metadata is missing; rescan the folder')
     if (!video.caption?.trim()) return skip(deps, post, 'caption is empty')
-    const blockers = instagramBlockers(video.mediaInfo, video.fileSize)
+    const blockers = instagramBlockers(video.mediaInfo, video.fileSize, instagramMaxDurationS(deps))
     if (blockers.length) return fail(deps, post, `not possible on Instagram: ${blockers.join('; ')}`)
 
     // A container from an earlier attempt: reuse it if Instagram still has it, otherwise start over.
@@ -132,9 +151,9 @@ export async function prepareInstagramPost(deps: InstagramDeps, postId: number):
       : await (deps.normalize ?? defaultNormalize)(video, deps.normalizedDir)
     const size = (await stat(normalized.path)).size
     const caption = buildDescription(video.caption, video.hashtags)
-    // Direct login: put the file where Instagram can fetch it (the user's own storage, a temporary link).
+    // By link: put the file where Instagram can fetch it (the person's own storage, a temporary link).
     let videoUrl: string | undefined
-    if (deps.hosting) {
+    if (deps.hosting && goesByLink(deps, video)) {
       const hosting = deps.hosting
       const stored = await step(
         deps,

@@ -63,6 +63,8 @@ export interface ImportOptions {
   now: Date
   force?: boolean
   reelMaxDurationS?: number
+  /** The longest Reel Instagram takes now (90 s, or 15 min with video storage). */
+  instagramMaxS?: number
 }
 
 interface ParsedRow {
@@ -377,7 +379,7 @@ function planInstagramRow(
     return undefined
   }
   if ((action === 'POST_NOW' || action === 'SCHEDULE') && video.mediaInfo) {
-    const blockers = instagramBlockers(video.mediaInfo, video.fileSize)
+    const blockers = instagramBlockers(video.mediaInfo, video.fileSize, opts.instagramMaxS)
     if (blockers.length) {
       messages.push(`Not possible on Instagram: ${blockers.join('; ')}`)
       return undefined

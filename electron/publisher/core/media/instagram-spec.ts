@@ -2,11 +2,16 @@ import type { MediaInfo, SpecIssue } from '../domain/media.js'
 
 /**
  * Instagram Reels API requirements (IG User Media reference, checked 2026-10-04). The reference says
- * 15 min, but uploads over 90 s fail with ProcessingFailedError (measured 2026-10-13: 85 s ok, 95 s not).
+ * 15 min, and that holds for Reels Instagram fetches from a link (video_url; 180 s published
+ * 2026-10-27). Bytes uploaded straight to Instagram (resumable upload) fail above 90 s with
+ * ProcessingFailedError (85 s ok, 95 s not on 2026-10-13; 180 s not on 2026-10-27).
  */
 export const INSTAGRAM_REEL_SPEC = {
   minDurationS: 3,
+  /** The limit for bytes uploaded straight to Instagram. */
   maxDurationS: 90,
+  /** The limit for Reels Instagram fetches from a link (the person's storage). */
+  maxLinkDurationS: 15 * 60,
   maxFileSize: 300 * 1024 * 1024,
   videoCodecs: ['h264', 'hevc'],
   audioCodec: 'aac',
@@ -20,11 +25,12 @@ const s = INSTAGRAM_REEL_SPEC
 
 /**
  * Pure. `fixable` issues are solved by re-encoding (normalize); anything else (length) cannot be
- * published to Instagram at all.
+ * published to Instagram at all. `maxDurationS`: 90 s unless storage is set up (then 15 min).
  */
 export function checkInstagramReelSpec(
   info: MediaInfo,
   fileSize: number,
+  maxDurationS: number = s.maxDurationS,
 ): Array<SpecIssue & { fixable: boolean }> {
   const issues: Array<SpecIssue & { fixable: boolean }> = []
   const add = (code: string, message: string, fixable: boolean) =>
@@ -34,8 +40,14 @@ export function checkInstagramReelSpec(
   if (d === null) add('DURATION_UNKNOWN', 'duration could not be determined', false)
   else if (d < s.minDurationS)
     add('DURATION_TOO_SHORT', `duration ${d.toFixed(1)}s < ${s.minDurationS}s`, false)
-  else if (d > s.maxDurationS + 0.5)
-    add('DURATION_TOO_LONG', `duration ${Math.round(d)} s > ${s.maxDurationS} s (Instagram API limit)`, false)
+  else if (d > maxDurationS + 0.5)
+    add(
+      'DURATION_TOO_LONG',
+      maxDurationS < s.maxLinkDurationS
+        ? `duration ${Math.round(d)} s > ${maxDurationS} s (longer Reels need video storage: Instagram screen)`
+        : `duration ${Math.round(d)} s > ${maxDurationS / 60} min (Instagram API limit)`,
+      false,
+    )
 
   const v = info.video
   if (!v) add('NO_VIDEO', 'no video stream', false)
@@ -65,8 +77,8 @@ export function needsInstagramTranscode(info: MediaInfo, fileSize: number): bool
   return checkInstagramReelSpec(info, fileSize).some((i) => i.fixable)
 }
 
-export function instagramBlockers(info: MediaInfo, fileSize: number): string[] {
-  return checkInstagramReelSpec(info, fileSize)
+export function instagramBlockers(info: MediaInfo, fileSize: number, maxDurationS?: number): string[] {
+  return checkInstagramReelSpec(info, fileSize, maxDurationS)
     .filter((i) => !i.fixable)
     .map((i) => i.message)
 }

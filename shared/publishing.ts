@@ -88,8 +88,13 @@ export interface InstagramPostView {
 export const SCHEDULE_ORDERS = ['filename', 'filename-desc', 'id', 'duration', 'random'] as const
 export type ScheduleOrder = (typeof SCHEDULE_ORDERS)[number]
 
-/** Instagram takes Reels up to 90 s; longer videos go to Facebook only. */
+/**
+ * Instagram takes Reels up to 90 s as uploaded bytes; longer ones only by link, through the person's
+ * video storage (up to 15 min). Without storage, longer videos go to Facebook only.
+ * The limit in force is AccountsView.instagram.maxSeconds.
+ */
 export const INSTAGRAM_MAX_SECONDS = 90
+export const INSTAGRAM_LINK_MAX_SECONDS = 15 * 60
 
 export interface VideoSummary {
   id: number
@@ -442,6 +447,8 @@ export interface AccountsView {
     ready: boolean
     /** Direct login: when the token runs out (it is refreshed automatically before that). */
     tokenExpiresAt: string | null
+    /** The longest Reel it takes now: 15 min with video storage set up, otherwise 90 s. */
+    maxSeconds: number
   }
   login: LoginState
   instagramLogin: InstagramLoginState
@@ -454,24 +461,39 @@ export type InstagramLoginState =
   | { state: 'done'; username: string | null }
   | { state: 'failed'; error: string }
 
-/** Instagram direct login and the S3-compatible storage its Reels go through (secrets never returned). */
+export type StorageProvider = 's3' | 'azure'
+
+/**
+ * The person's video storage (secrets never returned): Instagram fetches Reels from it by link. Needed for
+ * every Reel with the direct login, and for Reels over 90 s with the Page-linked one.
+ */
+export interface InstagramStorageView {
+  provider: StorageProvider
+  // S3-compatible (S3, R2, B2, …)
+  endpoint: string
+  region: string
+  bucket: string
+  prefix: string
+  publicBaseUrl: string
+  accessKeyId: string
+  virtualHosted: boolean
+  secretSet: boolean
+  // Azure Blob Storage
+  azureContainer: string
+  /** The storage account the saved connection string points at (not secret). */
+  azureAccount: string | null
+  azureConnectionSet: boolean
+  ready: boolean
+}
+
+/** Instagram direct login and the video storage (secrets never returned). */
 export interface InstagramDirectView {
   appId: string
   appSecretSet: boolean
   /** Register this in the Instagram app's valid OAuth redirect URIs. */
   redirectUri: string
   tokenExpiresAt: string | null
-  storage: {
-    endpoint: string
-    region: string
-    bucket: string
-    prefix: string
-    publicBaseUrl: string
-    accessKeyId: string
-    virtualHosted: boolean
-    secretSet: boolean
-    ready: boolean
-  }
+  storage: InstagramStorageView
 }
 
 export interface VerifyView {
@@ -679,10 +701,15 @@ export const PUBLISHING_CALLS = {
         accessKeyId: z.string().max(200).optional(),
         virtualHosted: z.boolean().optional(),
         secretAccessKey: z.string().max(300).optional(),
+        provider: z.enum(['s3', 'azure']).optional(),
+        azureConnectionString: z.string().max(1000).optional(),
+        azureContainer: z.string().max(63).optional(),
       })
       .optional(),
   }),
   testStorage: z.object({}),
+  /** Reel Studio's files in the storage now; `clean` first removes leftovers over an hour old. */
+  storageUsage: z.object({ clean: z.boolean() }),
   connectInstagramDirect: z.object({}),
   cancelInstagramLogin: z.object({}),
   connectInstagramToken: z.object({ token: z.string().min(1).max(2000) }),
@@ -781,6 +808,7 @@ export interface PublishingResults {
   instagramDirect: InstagramDirectView
   saveInstagramDirect: { ok: boolean; problems: string[]; view: InstagramDirectView }
   testStorage: { ok: boolean; url: string | null; error: string | null }
+  storageUsage: { count: number; bytes: number; removed: number; error: string | null }
   connectInstagramDirect: InstagramLoginState
   cancelInstagramLogin: InstagramLoginState
   connectInstagramToken: AccountsView

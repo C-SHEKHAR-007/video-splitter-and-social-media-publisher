@@ -25,6 +25,10 @@ export type InternalKey =
   | 'storage.publicBaseUrl'
   | 'storage.accessKeyId'
   | 'storage.virtualHosted'
+  // 's3' (S3, R2 and other S3-compatible services) or 'azure' (Azure Blob Storage).
+  | 'storage.provider'
+  | 'storage.azure.container'
+  | 'app.lastStorageSweep'
   | 'app.lastInstagramRefreshCheck'
 
 const SHOWN = new Set<string>(PUBLISHING_SETTING_KEYS)

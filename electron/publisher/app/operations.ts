@@ -1,6 +1,6 @@
 import { eq, inArray } from 'drizzle-orm'
 import { DateTime } from 'luxon'
-import { INSTAGRAM_MAX_SECONDS, type SchedulePlanView, type VideoPatch } from '@shared/publishing'
+import type { SchedulePlanView, VideoPatch } from '@shared/publishing'
 import { runInTransaction, type Db } from '../core/db/client.js'
 import { findPost, insertPost, listPosts, updatePostIfVersion } from '../core/db/platform-post-repository.js'
 import { videos, type NewVideo, type PlatformPost, type Video } from '../core/db/schema.js'
@@ -14,6 +14,7 @@ import type { ScheduleOptions, SchedulePlan, ScheduleOrder } from '../core/sched
 import { MIN_SCHEDULE_LEAD_MS } from '../core/scheduling/windows.js'
 import { UserError } from '../core/utils/errors.js'
 import type { Publisher } from './context.js'
+import { instagramMaxSeconds } from './instagram-direct.js'
 
 /** Instagram post states that can still be changed: UPLOADED keeps its container and only moves in time (P16). */
 const IG_EDITABLE: PostState[] = ['NEW', 'READY', 'HELD', 'FAILED', 'SKIPPED', 'UPLOADED']
@@ -45,7 +46,8 @@ export function scheduleOptions(
   }
 }
 
-export function planView(db: Db, plan: SchedulePlan): SchedulePlanView {
+/** `instagramMaxS`: the longest Reel Instagram takes now (90 s, or 15 min with video storage). */
+export function planView(db: Db, plan: SchedulePlan, instagramMaxS: number): SchedulePlanView {
   const byId = new Map(
     plan.rows.length
       ? db
@@ -70,7 +72,7 @@ export function planView(db: Db, plan: SchedulePlan): SchedulePlanView {
         target: r.target,
         at: r.at.toISOString(),
         hasCaption: Boolean(v?.caption?.trim()),
-        instagramOk: (v?.durationS ?? 0) <= INSTAGRAM_MAX_SECONDS + 0.5,
+        instagramOk: (v?.durationS ?? 0) <= instagramMaxS + 0.5,
       }
     }),
     alreadyPlanned: plan.skipped.alreadyScheduled + plan.skipped.postNow,
@@ -181,11 +183,16 @@ export function patchVideo(pub: Publisher, v: Video, patch: VideoPatch, expected
       throw new UserError(
         `#${v.id} changed meanwhile (another window or the scheduler). Reload and try again.`,
       )
-    if (patch.instagram) patchInstagram(tx, v, patch.instagram)
+    if (patch.instagram) patchInstagram(tx, v, patch.instagram, instagramMaxSeconds(pub))
   })
 }
 
-function patchInstagram(db: Db, v: Video, patch: NonNullable<VideoPatch['instagram']>): void {
+function patchInstagram(
+  db: Db,
+  v: Video,
+  patch: NonNullable<VideoPatch['instagram']>,
+  instagramMaxS: number,
+): void {
   const existing = findPost(db, v.id, 'instagram')
   const action = patch.action === undefined ? (existing?.action ?? null) : patch.action
   const scheduledAt =
@@ -195,7 +202,7 @@ function patchInstagram(db: Db, v: Video, patch: NonNullable<VideoPatch['instagr
     throw new UserError(`#${v.id} is already being posted on Instagram (${existing.state}).`)
   if (action === 'SCHEDULE' && !scheduledAt) throw new UserError('Pick a time for Instagram.')
   if ((action === 'POST_NOW' || action === 'SCHEDULE') && v.mediaInfo) {
-    const blockers = instagramBlockers(v.mediaInfo, v.fileSize)
+    const blockers = instagramBlockers(v.mediaInfo, v.fileSize, instagramMaxS)
     if (blockers.length) throw new UserError(`Not possible on Instagram: ${blockers.join('; ')}`)
   }
   if (existing?.state === 'UPLOADED') {

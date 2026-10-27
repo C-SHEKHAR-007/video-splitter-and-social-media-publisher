@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto'
 import type { InstagramDirectView, InstagramLoginState } from '@shared/publishing'
 import { deleteAppState, getAppState, setAppState } from '../core/db/app-state.js'
 import { startCallbackServer } from '../core/facebook/callback-server.js'
-import { deleteObject, objectKey, putFile, testStorage, type StorageConfig } from '../core/hosting/s3.js'
 import {
   buildInstagramLoginUrl,
   exchangeInstagramCode,
@@ -12,29 +11,22 @@ import {
   type InstagramToken,
 } from '../core/instagram/ig-login.js'
 import type { InstagramDeps } from '../core/instagram/publisher.js'
+import { INSTAGRAM_REEL_SPEC } from '../core/media/instagram-spec.js'
 import { UserError } from '../core/utils/errors.js'
 import type { Publisher } from './context.js'
+import { saveStorageSettings, storageView, videoStorage, type StoragePatch } from './video-storage.js'
 
 /*
  * Instagram can be connected two ways (the person picks on the Instagram screen):
  *   page:   Instagram API with Facebook Login: the professional account linked to the connected Page,
  *           the Page token, bytes uploaded straight to Instagram (no hosting).
+ *           With video storage set up, Reels over 90 s go by link through it (video-storage.ts).
  *   direct: Instagram API with Instagram Login: its own login and token (60 days, refreshed here),
- *           no Facebook Page needed; Reels go by URL through the person's own S3-compatible storage.
+ *           no Facebook Page needed; every Reel goes by link through the person's own storage.
  * Facebook and Instagram connect and disconnect independently.
  */
 
 export type InstagramMode = 'page' | 'direct'
-
-export const STORAGE_KEYS = [
-  'storage.endpoint',
-  'storage.region',
-  'storage.bucket',
-  'storage.prefix',
-  'storage.publicBaseUrl',
-  'storage.accessKeyId',
-  'storage.virtualHosted',
-] as const
 
 export function instagramMode(pub: Publisher): InstagramMode | null {
   if (!getAppState(pub.db, 'instagram_user_id')) return null
@@ -48,30 +40,11 @@ export function instagramApp(pub: Publisher): InstagramApp | undefined {
   return appId && appSecret ? { appId, appSecret } : undefined
 }
 
-export function storageConfig(pub: Publisher): StorageConfig | undefined {
-  const get = (k: (typeof STORAGE_KEYS)[number]) => pub.settings.get(k)?.trim() || undefined
-  const endpoint = get('storage.endpoint')
-  const bucket = get('storage.bucket')
-  const accessKeyId = get('storage.accessKeyId')
-  const secretAccessKey = safe(() => pub.store.get('storage-secret-key'))
-  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) return undefined
-  return {
-    endpoint,
-    region: get('storage.region') ?? 'auto',
-    bucket,
-    accessKeyId,
-    secretAccessKey,
-    prefix: get('storage.prefix') ?? 'reel-studio',
-    publicBaseUrl: get('storage.publicBaseUrl'),
-    virtualHosted: get('storage.virtualHosted') === 'true',
-  }
-}
-
 /** Ready to post on Instagram: connected, with a usable token (and storage, for direct). */
 export function instagramReady(pub: Publisher): boolean {
   const mode = instagramMode(pub)
   if (mode === 'page') return Boolean(pub.page())
-  if (mode === 'direct') return Boolean(directToken(pub) && storageConfig(pub))
+  if (mode === 'direct') return Boolean(directToken(pub) && videoStorage(pub))
   return false
 }
 
@@ -90,20 +63,29 @@ export function directDeps(pub: Publisher): Pick<InstagramDeps, 'token' | 'hosti
     throw new UserError(
       'The Instagram login has expired or is missing. Log in to Instagram again (Instagram screen).',
     )
-  const storage = storageConfig(pub)
+  const storage = videoStorage(pub)
   if (!storage)
     throw new UserError(
       'Instagram (direct login) needs your storage set up: Instagram screen → Video storage. Instagram fetches each video from there.',
     )
-  return {
-    token,
-    hosting: {
-      upload: (filePath, name) =>
-        putFile(storage, objectKey(storage, name), filePath, { fetch: pub.opts.fetch }),
-      remove: (key) => deleteObject(storage, key, { fetch: pub.opts.fetch }),
-      keyFor: (name) => objectKey(storage, name),
-    },
-  }
+  return { token, hosting: hostingOf(storage) }
+}
+
+/** The hosting the Page-linked login uses: only for Reels over 90 s, when storage is set up. */
+export function pageHosting(pub: Publisher): InstagramDeps['hosting'] {
+  const storage = videoStorage(pub)
+  return storage ? { ...hostingOf(storage), onlyAboveS: INSTAGRAM_REEL_SPEC.maxDurationS } : undefined
+}
+
+function hostingOf(
+  storage: NonNullable<ReturnType<typeof videoStorage>>,
+): NonNullable<InstagramDeps['hosting']> {
+  return { upload: storage.upload, remove: storage.remove, keyFor: storage.keyFor }
+}
+
+/** The longest Reel Instagram can take now: 15 min by link when storage is set up, else 90 s. */
+export function instagramMaxSeconds(pub: Publisher): number {
+  return videoStorage(pub) ? INSTAGRAM_REEL_SPEC.maxLinkDurationS : INSTAGRAM_REEL_SPEC.maxDurationS
 }
 
 export function directView(pub: Publisher): InstagramDirectView {
@@ -114,84 +96,31 @@ export function directView(pub: Publisher): InstagramDirectView {
     appSecretSet: Boolean(safe(() => pub.store.get('instagram-app-secret'))),
     redirectUri: `http://localhost:${pub.opts.oauthPort || pub.config().facebook.oauthPort}/callback`,
     tokenExpiresAt: instagramMode(pub) === 'direct' ? expires : null,
-    storage: {
-      endpoint: s('storage.endpoint'),
-      region: s('storage.region'),
-      bucket: s('storage.bucket'),
-      prefix: s('storage.prefix'),
-      publicBaseUrl: s('storage.publicBaseUrl'),
-      accessKeyId: s('storage.accessKeyId'),
-      virtualHosted: s('storage.virtualHosted') === 'true',
-      secretSet: Boolean(safe(() => pub.store.get('storage-secret-key'))),
-      ready: Boolean(storageConfig(pub)),
-    },
+    storage: storageView(pub),
   }
 }
 
 export interface DirectSettingsPatch {
   appId?: string
   appSecret?: string
-  storage?: Partial<{
-    endpoint: string
-    region: string
-    bucket: string
-    prefix: string
-    publicBaseUrl: string
-    accessKeyId: string
-    virtualHosted: boolean
-    secretAccessKey: string
-  }>
+  storage?: StoragePatch
 }
 
 export function saveDirectSettings(pub: Publisher, p: DirectSettingsPatch): string[] {
   const problems: string[] = []
   if (p.appId !== undefined && p.appId.trim() && !/^\d+$/.test(p.appId.trim()))
     problems.push('The Instagram app ID is a number (Meta app → Instagram → API setup with Instagram login).')
-  const st = p.storage ?? {}
-  for (const [k, v] of [
-    ['endpoint', st.endpoint],
-    ['publicBaseUrl', st.publicBaseUrl],
-  ] as const)
-    if (v?.trim() && !/^https:\/\/[^\s/]+/.test(v.trim()))
-      problems.push(
-        `${k === 'endpoint' ? 'The storage endpoint' : 'The public URL'} must start with https://`,
-      )
   if (problems.length) return problems
+  if (p.storage) {
+    const storageProblems = saveStorageSettings(pub, p.storage)
+    if (storageProblems.length) return storageProblems
+  }
   if (p.appId !== undefined) pub.settings.set('ig.appId', p.appId.trim() || null)
   if (p.appSecret !== undefined) {
     if (p.appSecret.trim()) pub.store.set('instagram-app-secret', p.appSecret.trim())
     else pub.store.delete('instagram-app-secret')
   }
-  const map: Record<string, string | undefined> = {
-    'storage.endpoint': st.endpoint,
-    'storage.region': st.region,
-    'storage.bucket': st.bucket,
-    'storage.prefix': st.prefix,
-    'storage.publicBaseUrl': st.publicBaseUrl,
-    'storage.accessKeyId': st.accessKeyId,
-    'storage.virtualHosted': st.virtualHosted === undefined ? undefined : String(st.virtualHosted),
-  }
-  for (const [k, v] of Object.entries(map))
-    if (v !== undefined) pub.settings.set(k as (typeof STORAGE_KEYS)[number], v.trim() || null)
-  if (st.secretAccessKey !== undefined) {
-    if (st.secretAccessKey.trim()) pub.store.set('storage-secret-key', st.secretAccessKey.trim())
-    else pub.store.delete('storage-secret-key')
-  }
   return []
-}
-
-export async function checkStorage(
-  pub: Publisher,
-): Promise<{ ok: boolean; url: string | null; error: string | null }> {
-  const cfg = storageConfig(pub)
-  if (!cfg)
-    return { ok: false, url: null, error: 'Fill in the endpoint, bucket, access key and secret first.' }
-  try {
-    const { url } = await testStorage(cfg, { fetch: pub.opts.fetch })
-    return { ok: true, url, error: null }
-  } catch (err) {
-    return { ok: false, url: null, error: (err as Error).message }
-  }
 }
 
 /** Saves a direct-login token after checking it against Instagram; replaces any Page-linked account. */

@@ -41,15 +41,16 @@ import { UserError } from '../core/utils/errors.js'
 import { nowIso } from '../core/utils/time.js'
 import { Publisher, type PublisherOptions } from './context.js'
 import {
-  checkStorage,
   connectWithToken,
   directView,
   disconnectInstagram,
   InstagramLoginController,
+  instagramMaxSeconds,
   instagramMode,
   instagramReady,
   saveDirectSettings,
 } from './instagram-direct.js'
+import { checkStorage, storageUsage } from './video-storage.js'
 import { LoginController } from './login.js'
 import {
   freeInstagramSlots,
@@ -239,6 +240,7 @@ export class PublishingService {
         ready: instagramReady(pub),
         tokenExpiresAt:
           instagramMode(pub) === 'direct' ? (getAppState(pub.db, 'instagram_token_expires') ?? null) : null,
+        maxSeconds: instagramMaxSeconds(pub),
       },
       login: this.login.current(),
       instagramLogin: this.instagramLogin.current(),
@@ -284,13 +286,14 @@ export class PublishingService {
       scanFolder: (p) => ({ jobId: startScan(pub, p.dir) }),
       recheck: (p) => ({ jobId: startRecheck(pub, p.ids) }),
       validate: (p) => ({ jobId: startValidate(pub, p.ids) }),
-      schedulePreview: (p) => planView(pub.db, buildSchedulePlan(pub.db, scheduleOptions(pub, p))),
+      schedulePreview: (p) =>
+        planView(pub.db, buildSchedulePlan(pub.db, scheduleOptions(pub, p)), instagramMaxSeconds(pub)),
       scheduleApply: (p) => {
         const plan = buildSchedulePlan(pub.db, scheduleOptions(pub, p))
         applySchedulePlan(pub.db, plan)
         if (plan.rows.length) pub.audit('you', 'scheduled', `Auto-scheduled ${plan.rows.length} video(s)`)
         changed(plan.rows.map((r) => r.id))
-        return planView(pub.db, plan)
+        return planView(pub.db, plan, instagramMaxSeconds(pub))
       },
       scheduleClear: (p) => {
         const rows = findClearable(pub.db, { ids: p.ids })
@@ -315,6 +318,7 @@ export class PublishingService {
           now: pub.now(),
           force: p.force ?? false,
           reelMaxDurationS: pub.config().publishing.reelMaxDurationS,
+          instagramMaxS: instagramMaxSeconds(pub),
         })
         const errors = plan.errors.map((e) => ({ row: e.row, videoId: e.id, messages: e.messages }))
         const apply =
@@ -411,6 +415,7 @@ export class PublishingService {
           offsetMinutes: p.offsetMinutes,
           ids: p.ids,
           apply: p.apply,
+          instagramMaxS: instagramMaxSeconds(pub),
         })
         const planned = r.planned.filter((x) => x.change !== 'unchanged')
         if (p.apply && planned.length) {
@@ -431,6 +436,7 @@ export class PublishingService {
         // Instagram on its own: each video gets the next free Instagram slot (Reel slots, daily limit),
         // independent of Facebook.
         const posts = new Map(listPosts(pub.db, 'instagram').map((x) => [x.videoId, x]))
+        const igMax = instagramMaxSeconds(pub)
         const rows: PublishingResults['instagramSchedule']['rows'] = []
         const skipped: PublishingResults['instagramSchedule']['skipped'] = []
         const candidates = pub.db
@@ -444,7 +450,7 @@ export class PublishingService {
           const post = posts.get(v.id)
           const why = !v.mediaInfo
             ? 'not measured yet'
-            : instagramBlockers(v.mediaInfo, v.fileSize).join('; ') ||
+            : instagramBlockers(v.mediaInfo, v.fileSize, igMax).join('; ') ||
               (post && !['NEW', 'READY', 'HELD', 'FAILED'].includes(post.state)
                 ? 'already on Instagram'
                 : post?.action === 'SKIP' && !p.ids
@@ -630,10 +636,13 @@ export class PublishingService {
             platform: 'instagram',
           })
           pub.emit({ type: 'settings' })
+          // Storage decides how long an Instagram Reel can be: the video views change with it.
+          if (p.storage) pub.videosChanged([])
         }
         return { ok: !problems.length, problems, view: directView(pub) }
       },
       testStorage: () => checkStorage(pub),
+      storageUsage: (p) => storageUsage(pub, p.clean),
       connectInstagramDirect: () => this.instagramLogin.start(),
       cancelInstagramLogin: () => this.instagramLogin.cancel(),
       connectInstagramToken: async (p) => {

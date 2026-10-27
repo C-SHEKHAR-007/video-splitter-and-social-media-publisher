@@ -13,6 +13,7 @@ import { mtimeOf, sha256File } from '../core/scanner/file-identity.js'
 import { applySchedulePlan, buildSchedulePlan } from '../core/scheduling/schedule-service.js'
 import { toIso } from '../core/utils/time.js'
 import type { Publisher } from './context.js'
+import { instagramMaxSeconds } from './instagram-direct.js'
 import { freeInstagramSlots, normaliseTags, scheduleOptions } from './operations.js'
 
 export type RegisterRequest = MainRequests['registerExportPart']
@@ -166,9 +167,11 @@ function applyAfterExport(pub: Publisher, video: Video, after: AfterExport, resu
     }
   }
   if (!after.instagram || after.schedule === 'draft') return
-  const blockers = video.mediaInfo ? instagramBlockers(video.mediaInfo, video.fileSize) : []
+  const blockers = video.mediaInfo
+    ? instagramBlockers(video.mediaInfo, video.fileSize, instagramMaxSeconds(pub))
+    : []
   if (blockers.length) {
-    // Parts over 90 s go to Facebook only (flagged up front in the export drawer).
+    // Parts too long for Instagram (over 90 s without video storage) go to Facebook only.
     result.instagramSkipped = blockers.join('; ')
     return
   }

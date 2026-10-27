@@ -43,7 +43,8 @@ import { runInstagramCycle } from '../core/instagram/cycle.js'
 import { quotaFreesAt, quotaUsed, uploadsFreeAt, uploadsUsed } from '../core/scheduling/quota.js'
 import { MIN_SCHEDULE_LEAD_MS } from '../core/scheduling/windows.js'
 import type { Publisher } from './context.js'
-import { directToken, instagramMode, instagramReady, storageConfig } from './instagram-direct.js'
+import { directToken, instagramMode, instagramReady } from './instagram-direct.js'
+import { videoStorage } from './video-storage.js'
 
 const DAY = 86_400_000
 /** A Facebook video still "processing" this long after upload needs a look (P16). */
@@ -445,13 +446,13 @@ function attention(
         title: `The Instagram login ends ${pub.when(new Date(expires))}`,
         detail: 'It could not be renewed automatically. Log in to Instagram again before then.',
       })
-    if (!storageConfig(pub))
+    if (!videoStorage(pub))
       out.push({
         kind: 'instagram-storage',
         severity: 'warn',
         title: 'Instagram needs video storage',
         detail:
-          'With the direct Instagram login, Instagram fetches each video from your storage (S3 / R2). Set it up on the Instagram screen.',
+          'With the direct Instagram login, Instagram fetches each video from your storage (S3 / R2 or Azure). Set it up on the Instagram screen.',
       })
   } else if (igMode === 'page' && !pub.page() && getAppState(db, 'page_id') === undefined)
     out.push({

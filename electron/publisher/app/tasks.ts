@@ -16,6 +16,7 @@ import { validateVideos } from '../core/validation/validate-service.js'
 import type { Actor, Publisher } from './context.js'
 import { syncInsights } from './insights.js'
 import type { JobContext, StartedBy } from './jobs.js'
+import { sweepStorageIfDue } from './video-storage.js'
 
 const KEEP_BACKUPS = 7
 
@@ -291,6 +292,8 @@ export function startInstagramCycle(pub: Publisher, o: { ids?: number[]; started
         )
         noteInstagramOutcome(pub, it, o.startedBy)
       })
+      // Leftover copies in the video storage (a cancelled post, a delete that failed): at most hourly.
+      await sweepStorageIfDue(pub)
       if (report.paused && total) ctx.log('warn', `Instagram is paused: ${report.paused}`)
       if (report.stopped) throw new Error(report.stopped.message || report.stopped.reason)
       const by = (r: string) => report.items.filter((i) => i.outcome?.result === r).length

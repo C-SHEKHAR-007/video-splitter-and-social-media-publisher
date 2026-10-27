@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkInstagramReelSpec,
+  INSTAGRAM_REEL_SPEC,
   instagramBlockers,
   needsInstagramTranscode,
 } from '../../../electron/publisher/core/media/instagram-spec.js'
@@ -35,12 +36,21 @@ describe('Instagram Reel spec', () => {
     expect(instagramBlockers(av1, 400 * MB)).toEqual([])
   })
 
-  it('length outside 3 s – 90 s cannot be fixed', () => {
-    expect(instagramBlockers(mediaInfo({ durationS: 16 * 60 }), MB)).toEqual([
-      'duration 960 s > 90 s (Instagram API limit)',
+  it('length outside 3 s – 90 s cannot be fixed (without video storage)', () => {
+    expect(instagramBlockers(mediaInfo({ durationS: 180 }), MB)).toEqual([
+      'duration 180 s > 90 s (longer Reels need video storage: Instagram screen)',
     ])
     expect(instagramBlockers(mediaInfo({ durationS: 2 }), MB)).toEqual(['duration 2.0s < 3s'])
     expect(instagramBlockers(mediaInfo({ durationS: 90 }), MB)).toEqual([])
+  })
+
+  it('by link (video storage) Reels may run 15 minutes', () => {
+    const link = INSTAGRAM_REEL_SPEC.maxLinkDurationS
+    expect(instagramBlockers(mediaInfo({ durationS: 180 }), MB, link)).toEqual([])
+    expect(instagramBlockers(mediaInfo({ durationS: 15 * 60 }), MB, link)).toEqual([])
+    expect(instagramBlockers(mediaInfo({ durationS: 16 * 60 }), MB, link)).toEqual([
+      'duration 960 s > 15 min (Instagram API limit)',
+    ])
   })
 })
 

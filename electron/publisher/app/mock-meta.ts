@@ -3,6 +3,8 @@
  * dialog, so the whole app can be tried and tested end to end without a Facebook Page. Nothing
  * leaves the machine. Never enabled unless that variable is set.
  */
+import { createMockAzure, MOCK_AZURE } from './mock-azure.js'
+
 export const MOCK_PAGE = { id: '101', name: 'Mock Page', token: 'MOCK-PAGE-TOKEN' }
 export const MOCK_IG = { id: '17841400000000001', username: 'mock.reels' }
 
@@ -29,11 +31,14 @@ interface Container {
   bytes: number
   fileSize: number
   polls: number
-  status: 'IN_PROGRESS' | 'FINISHED' | 'PUBLISHED'
+  status: 'IN_PROGRESS' | 'FINISHED' | 'PUBLISHED' | 'ERROR'
   mediaId?: string
 }
 
 type Reply = { status?: number; body: unknown }
+
+/** Set on a request's params when Instagram (mock) was given a link: whether downloading it worked. */
+const FETCHED = '__mockFetched'
 
 const err = (message: string, code = 100): Reply => ({
   status: 400,
@@ -184,14 +189,15 @@ export function createMockMeta(
     if (path === `${MOCK_IG.id}/media`) {
       if (method === 'GET') return { body: { data: [...media].reverse() } }
       const id = `C${++seq}`
-      // By URL (direct login): Instagram fetches the file itself, so there are no bytes to wait for.
+      // By URL: Instagram fetches the file itself (checked in fetchFn), so there are no bytes to wait for;
+      // a link it could not download ends in ERROR, as on Instagram.
       const byUrl = Boolean(p.video_url)
       containers.set(id, {
         caption: p.caption ?? '',
         bytes: byUrl ? 1 : 0,
         fileSize: byUrl ? 1 : 0,
         polls: 1,
-        status: 'IN_PROGRESS',
+        status: byUrl && p[FETCHED] !== 'ok' ? 'ERROR' : 'IN_PROGRESS',
       })
       return { body: { id } }
     }
@@ -241,6 +247,9 @@ export function createMockMeta(
     return err(`Unsupported get request. Object with ID '${path}' does not exist`)
   }
 
+  /** Mock Azure Blob Storage (https://mockreel.blob.core.windows.net/…), the MOCK_AZURE account. */
+  const azure = createMockAzure({ accountName: MOCK_AZURE.accountName, key: MOCK_AZURE.key })
+
   /** Mock S3-compatible storage (https://mock-storage.test/{bucket}/{key}) for the direct Instagram login. */
   const objects = new Map<string, Uint8Array>()
   /** URLs Instagram (mock) was asked to fetch videos from. */
@@ -268,7 +277,7 @@ export function createMockMeta(
   }
 
   /** Instagram API with Instagram Login: its own OAuth and graph.instagram.com. */
-  function instagramDirect(url: URL, p: Record<string, string>): Reply | null {
+  function instagramDirect(url: URL): Reply | null {
     if (url.host === 'api.instagram.com' && url.pathname === '/oauth/access_token')
       return {
         body: {
@@ -292,7 +301,6 @@ export function createMockMeta(
       }
     if (/^\/v\d+\.\d+\/me$/.test(url.pathname))
       return { body: { user_id: MOCK_IG.id, username: MOCK_IG.username, account_type: 'BUSINESS' } }
-    if (p.video_url) fetchedVideoUrls.push(p.video_url)
     return null // the publishing calls behave as on graph.facebook.com
   }
 
@@ -300,6 +308,7 @@ export function createMockMeta(
     if (latency) await new Promise((r) => setTimeout(r, latency))
     const url = new URL(input instanceof Request ? input.url : input.toString())
     if (url.host === 'mock-storage.test') return storage(url, init)
+    if (url.host.endsWith('.blob.core.windows.net')) return azure.handle(url, init)
     const path = url.pathname
       .replace(/^\/v\d+\.\d+\//, '')
       .replace(/^\/video-upload\/v\d+\.\d+\//, 'video-upload/')
@@ -312,9 +321,14 @@ export function createMockMeta(
     else if (body instanceof FormData) {
       for (const [k, v] of body.entries()) params[k] = typeof v === 'string' ? v : `<blob:${v.size}>`
     } else if (body instanceof Uint8Array) bytes = body.byteLength
+    // Instagram downloads a video it is given by link (either login), as anyone on the internet would.
+    if (params.video_url) {
+      fetchedVideoUrls.push(params.video_url)
+      const got = await fetchFn(params.video_url).catch(() => null)
+      params[FETCHED] = got?.ok ? 'ok' : 'failed'
+    }
     const reply =
-      instagramDirect(url, params) ??
-      route(init.method ?? 'GET', path, params, new Headers(init.headers), bytes)
+      instagramDirect(url) ?? route(init.method ?? 'GET', path, params, new Headers(init.headers), bytes)
     return new Response(JSON.stringify(reply.body), {
       status: reply.status ?? 200,
       headers: { 'content-type': 'application/json' },
@@ -336,7 +350,7 @@ export function createMockMeta(
     return true
   }
 
-  return { fetch: fetchFn, openUrl, media, fb, containers, objects, fetchedVideoUrls }
+  return { fetch: fetchFn, openUrl, media, fb, containers, objects, azure, fetchedVideoUrls }
 }
 
 function fbStatus(id: string, v: FbVideo) {
