@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { INSTAGRAM_MAX_SECONDS } from '@shared/publishing'
+import { INSTAGRAM_MAX_SECONDS, type InstagramQueueItem, type PostState } from '@shared/publishing'
 import { CalendarClock, Play, RotateCcw } from 'lucide-react'
 import { askConfirm } from '@/store/confirmStore'
 import {
@@ -16,6 +16,7 @@ import { Button } from '../ui/Button'
 import { CatchUpDialog } from './CatchUpDialog'
 import { InstagramConnection } from './InstagramConnection'
 import { Modal } from './Modal'
+import { PostActions, TimeCell } from './PostControls'
 import { Badge, Card, ErrorNote, FileName, Meter, PageHeader, Spinner, StateBadge } from './ui'
 import { inputClass, relative, when } from './format'
 import { STATE_LABEL } from './labels'
@@ -185,7 +186,12 @@ export function InstagramScreen() {
       )}
       <Card title="Queue">
         {data.queue.length ? (
-          <List items={data.queue} open={open} />
+          <>
+            <p className="mb-1 text-[12px] text-muted">
+              Click a time to move a post. Post now and Skip are at the end of each row (point at it).
+            </p>
+            <List items={data.queue} open={open} editable />
+          </>
         ) : (
           <p className="text-muted">No Instagram posts planned.</p>
         )}
@@ -197,40 +203,61 @@ export function InstagramScreen() {
   )
 }
 
+/** Instagram posts that can still be moved, posted now or skipped (as in the publisher). */
+const IG_CHANGEABLE: PostState[] = ['NEW', 'READY', 'HELD', 'FAILED', 'UPLOADED', 'SKIPPED']
+
 function List({
   items,
   open,
+  editable = false,
 }: {
-  items: Array<{
-    videoId: number
-    filename: string
-    state: Parameters<typeof StateBadge>[0]['state']
-    dueAt: string | null
-    next: string
-    reason: string | null
-    until?: string | null
-  }>
+  items: InstagramQueueItem[]
   open: (id: number) => void
+  /** Time, Post now and Skip right in the row. */
+  editable?: boolean
 }) {
   return (
     <ul className="divide-y divide-line">
-      {items.map((i) => (
-        <li key={i.videoId} className="flex items-center gap-3 py-2" data-testid="ig-queue-item">
-          <StateBadge state={i.state} />
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 text-left hover:underline"
-            onClick={() => open(i.videoId)}
-          >
-            <FileName name={i.filename} />
-          </button>
-          <span className="w-44 text-[12px] text-muted">{i.dueAt ? when(i.dueAt) : 'now'}</span>
-          <span className="w-72 truncate text-[12px]" title={reasonText(i) || undefined}>
-            <span className="text-fg">{NEXT_LABEL[i.next] ?? i.next}</span>
-            {reasonText(i) ? <span className="text-faint"> · {reasonText(i)}</span> : null}
-          </span>
-        </li>
-      ))}
+      {items.map((i) => {
+        const changeable = editable && IG_CHANGEABLE.includes(i.state)
+        return (
+          <li key={i.videoId} className="group flex items-center gap-3 py-2" data-testid="ig-queue-item">
+            <StateBadge state={i.state} />
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 text-left hover:underline"
+              onClick={() => open(i.videoId)}
+            >
+              <FileName name={i.filename} />
+            </button>
+            <TimeCell
+              id={i.videoId}
+              platform="instagram"
+              at={i.dueAt}
+              editable={changeable}
+              className="w-44 shrink-0 text-[12px] text-muted"
+              label={i.state === 'SKIPPED' ? 'skipped · set a time' : undefined}
+            />
+            <span className="w-60 shrink-0 truncate text-[12px]" title={reasonText(i) || undefined}>
+              <span className="text-fg">{NEXT_LABEL[i.next] ?? i.next}</span>
+              {reasonText(i) ? <span className="text-faint"> · {reasonText(i)}</span> : null}
+            </span>
+            {editable && (
+              <span className="flex w-[168px] shrink-0 justify-end opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                {changeable && (
+                  <PostActions
+                    id={i.videoId}
+                    platform="instagram"
+                    filename={i.filename}
+                    postingNow={i.action === 'POST_NOW'}
+                    skipped={i.state === 'SKIPPED'}
+                  />
+                )}
+              </span>
+            )}
+          </li>
+        )
+      })}
     </ul>
   )
 }
