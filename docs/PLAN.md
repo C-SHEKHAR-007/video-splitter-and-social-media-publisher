@@ -447,6 +447,20 @@ Learned from Agentry One's design language and applied across Studio and Publish
   validation) against mock Meta and mock Azure (`app/mock-azure.ts`, which checks signatures by Azure's
   rules), and `tests/e2e/publishingStorage.test.ts` (the screens).
 
+### Revision 12: run the queue from the lists
+- **Where:** the Instagram screen's Queue, and the Facebook screen's "Planned, not sent to Facebook yet".
+  Each row's time is a button: a small picker (date and time, +1 hour / +1 day / −1 hour) moves the
+  post; times must be in the future. At the end of the row (on hover or keyboard focus): **Post now**
+  and **Skip** (`Publish/PostControls.tsx`). The video panel still has everything else.
+- **Rules unchanged:** the rows go through `bulkUpdate`, so the publisher's checks apply (posts already
+  sent, publishing, or too long for Instagram are refused, with the reason in a toast). Instagram's
+  Post now asks first and goes out with the next run. Facebook's Post now opens the Send plan, so
+  nothing reaches Facebook without a confirmed plan.
+- **Skip keeps the post's time** (it stays in its place in the queue, marked Skipped); picking a time
+  plans it again.
+- **Tests:** `tests/e2e/postControls.test.ts` (move, past time refused, skip and plan again, post now
+  goes live, Facebook move / skip / post now through the Send plan).
+
 ## 1. Goal
 
 Import one landscape video, then:
