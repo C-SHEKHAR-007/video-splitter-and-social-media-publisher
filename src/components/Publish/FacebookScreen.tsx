@@ -5,6 +5,7 @@ import { act, pub, usePublishQuery, usePublishStore } from '@/store/publishStore
 import { Button } from '../ui/Button'
 import { AutoScheduleDialog, PublishPlanDialog } from './dialogs'
 import { FacebookConnection } from './FacebookConnection'
+import { PostActions, TimeCell } from './PostControls'
 import { Badge, Card, Empty, Meter, PageHeader, PlatformMark, StateBadge } from './ui'
 import { relative, when } from './format'
 import { STATE_LABEL } from './labels'
@@ -108,9 +109,11 @@ export function FacebookScreen() {
           <div className="space-y-4">
             <PostList
               title="Planned, not sent to Facebook yet"
-              hint="Send them and Facebook schedules each one itself: it goes live at its time even with Reel Studio closed."
+              hint="Send them and Facebook schedules each one itself: it goes live at its time even with Reel Studio closed. Click a time to move a post; Post now and Skip are at the end of each row."
               states={['READY', 'HELD']}
               testId="fb-list-planned"
+              editable
+              onPostNow={(id) => setSendIds([id])}
               action={(v) =>
                 v.state === 'READY' && v.action ? (
                   <Button icon={<Send size={13} />} onClick={() => setSendIds([v.id])}>
@@ -180,6 +183,10 @@ function PostList(props: {
   limit?: number
   action?: (v: VideoSummary) => ReactNode
   footer?: (items: VideoSummary[]) => ReactNode
+  /** Planned, not sent yet: change the time, post now or skip right in the row. */
+  editable?: boolean
+  /** Post now was chosen in a row: open the Send plan for it. */
+  onPostNow?: (id: number) => void
 }) {
   const open = usePublishStore((s) => s.openVideo)
   const { data } = usePublishQuery('listVideos', {
@@ -202,7 +209,7 @@ function PostList(props: {
         {items.map((v) => {
           const at = v.state === 'PUBLISHED' ? v.publishedAt : v.scheduledAt
           return (
-            <li key={v.id} className="flex items-center gap-3 py-2" data-testid="fb-post">
+            <li key={v.id} className="group flex items-center gap-3 py-2" data-testid="fb-post">
               <StateBadge state={v.state} />
               <button
                 type="button"
@@ -221,13 +228,41 @@ function PostList(props: {
                 </span>
               )}
               {v.target === 'VIDEO' && <Badge>Page video</Badge>}
-              <span className="w-56 shrink-0 text-right text-[12px] text-muted" title={at ?? undefined}>
-                {v.action === 'POST_NOW' && v.state === 'READY'
-                  ? 'post now'
-                  : at
-                    ? `${when(at)} · ${relative(at)}`
-                    : (v.lastError ?? 'no time')}
-              </span>
+              {props.editable ? (
+                <TimeCell
+                  id={v.id}
+                  platform="facebook"
+                  at={v.action === 'POST_NOW' ? null : at}
+                  editable
+                  className="w-56 shrink-0 justify-end text-[12px] text-muted"
+                  label={
+                    v.action === 'POST_NOW'
+                      ? 'post now'
+                      : at
+                        ? `${when(at)} · ${relative(at)}`
+                        : 'no time · set one'
+                  }
+                />
+              ) : (
+                <span className="w-56 shrink-0 text-right text-[12px] text-muted" title={at ?? undefined}>
+                  {v.action === 'POST_NOW' && v.state === 'READY'
+                    ? 'post now'
+                    : at
+                      ? `${when(at)} · ${relative(at)}`
+                      : (v.lastError ?? 'no time')}
+                </span>
+              )}
+              {props.editable && (
+                <span className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                  <PostActions
+                    id={v.id}
+                    platform="facebook"
+                    filename={v.filename}
+                    postingNow={v.action === 'POST_NOW'}
+                    onFacebookPostNow={props.onPostNow}
+                  />
+                </span>
+              )}
               {props.action?.(v)}
             </li>
           )
