@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import {
   DEFAULT_AFTER_EXPORT,
+  INSTAGRAM_MAX_SECONDS,
   type AfterExport,
   type JobView,
   type InstagramLoginState,
@@ -59,6 +60,8 @@ interface PublishState {
   /** Publishing jobs, newest first (live). */
   jobs: JobView[]
   app: PublishingAppSettings | null
+  /** The longest Reel Instagram takes now: 90 s, or 15 min with video storage set up. */
+  instagramMaxSeconds: number
   /** Bumps when videos change, so open screens refetch. */
   videosVersion: number
   settingsVersion: number
@@ -105,6 +108,7 @@ export const usePublishStore = create<PublishState>()((set) => ({
   instagramLogin: { state: 'idle' },
   jobs: [],
   app: null,
+  instagramMaxSeconds: INSTAGRAM_MAX_SECONDS,
   videosVersion: 0,
   settingsVersion: 0,
   lastEventId: 0,
@@ -184,6 +188,10 @@ function apply(e: PublishingEvent): void {
     case 'settings':
       patch.settingsVersion = s.settingsVersion + 1
       refreshOverview()
+      // Video storage decides how long an Instagram Reel can be.
+      void pub('accounts', {})
+        .then((a) => usePublishStore.setState({ instagramMaxSeconds: a.instagram.maxSeconds }))
+        .catch(() => undefined)
       break
     case 'notify':
       // OS notifications only show when the window is in the background; in the app it's a toast.
@@ -235,6 +243,7 @@ async function loadPublishingState(): Promise<void> {
       app,
       login: accounts.login,
       instagramLogin: accounts.instagramLogin,
+      instagramMaxSeconds: accounts.instagram.maxSeconds,
       connected: true,
       error: null,
     })
@@ -249,7 +258,6 @@ export function connectPublishing(): () => void {
   void loadPublishingState()
   return off
 }
-
 
 /**
  * Loads one publisher query and reloads it when videos or settings change (live), or when `deps` change.
@@ -303,4 +311,17 @@ export function usePublishQuery<M extends PublishingMethod>(
 /** A key that makes one click one publish job, however often it's clicked. */
 export function newIdempotencyKey(): string {
   return `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+/**
+ * The longest Reel Instagram takes now: 90 s, or 15 min once video storage is set up (longer Reels go
+ * by link through it). Follows the settings live.
+ */
+export function useInstagramMaxSeconds(): number {
+  return usePublishStore((s) => s.instagramMaxSeconds)
+}
+
+/** "90 s", "15 min". */
+export function durationLimitLabel(seconds: number): string {
+  return seconds > 90 && seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`
 }

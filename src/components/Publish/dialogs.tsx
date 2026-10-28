@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import { INSTAGRAM_MAX_SECONDS } from '@shared/publishing'
 import type {
   CsvImportView,
   PublishPlan,
@@ -9,7 +8,15 @@ import type {
   VideoPatch,
 } from '@shared/publishing'
 import { platform } from '@/platform'
-import { errorText, newIdempotencyKey, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
+import {
+  durationLimitLabel,
+  errorText,
+  newIdempotencyKey,
+  pub,
+  useInstagramMaxSeconds,
+  usePublishQuery,
+  usePublishStore,
+} from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { Modal } from './Modal'
@@ -186,6 +193,7 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
   const [order, setOrder] = useState<ScheduleOrder>('filename')
   const [reset, setReset] = useState(false)
   const [instagram, setInstagram] = useState(true)
+  const igLimit = durationLimitLabel(useInstagramMaxSeconds())
   const [plan, setPlan] = useState<SchedulePlanView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const notify = useUiStore((s) => s.notify)
@@ -246,7 +254,7 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
               checked={instagram}
               onChange={(e) => setInstagram(e.target.checked)}
             />
-            Same times on Instagram (up to {INSTAGRAM_MAX_SECONDS} s)
+            Same times on Instagram (up to {igLimit})
           </label>
           <Button className="ml-auto" onClick={onClose}>
             Cancel
@@ -318,10 +326,7 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
                   </span>
                 )}
                 {instagram && !r.instagramOk && (
-                  <span
-                    className="shrink-0 text-faint"
-                    title={`Longer than ${INSTAGRAM_MAX_SECONDS} s: Facebook only`}
-                  >
+                  <span className="shrink-0 text-faint" title={`Longer than ${igLimit}: Facebook only`}>
                     Facebook only
                   </span>
                 )}
@@ -360,6 +365,7 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
   const [tags, setTags] = useState('')
   const [facebook, setFacebook] = useState<'keep' | 'REEL' | 'VIDEO' | 'none'>('keep')
   const [instagram, setInstagram] = useState<'keep' | 'same' | 'none'>('keep')
+  const igLimit = durationLimitLabel(useInstagramMaxSeconds())
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const notify = useUiStore((s) => s.notify)
@@ -487,7 +493,7 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
           </select>
         </label>
         <label className="grid gap-1">
-          <span className="text-muted">Instagram (up to {INSTAGRAM_MAX_SECONDS} s)</span>
+          <span className="text-muted">Instagram (up to {igLimit})</span>
           <select
             className={inputClass}
             value={instagram}

@@ -7,7 +7,15 @@ import {
   type VideoPatch,
 } from '@shared/publishing'
 import { platform } from '@/platform'
-import { act, errorText, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
+import {
+  act,
+  durationLimitLabel,
+  errorText,
+  pub,
+  useInstagramMaxSeconds,
+  usePublishQuery,
+  usePublishStore,
+} from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { openProject } from '@/services/project/projectActions'
@@ -84,7 +92,10 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
 
   const fbLocked = SUBMITTED.includes(v.state)
   const igLocked = v.instagram ? IG_LOCKED.includes(v.instagram.state) : false
-  const igPossible = (v.durationS ?? 0) <= INSTAGRAM_MAX_SECONDS + 0.5
+  const igMax = useInstagramMaxSeconds()
+  const igPossible = (v.durationS ?? 0) <= igMax + 0.5
+  // Without video storage Instagram stops at 90 s; with it, at 15 min.
+  const igNeedsStorage = igMax === INSTAGRAM_MAX_SECONDS
   const longReel = (v.durationS ?? 0) > v.reelMaxDurationS + 0.05
   const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(v))
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }))
@@ -243,7 +254,11 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
               on={draft.igAction !== null && draft.igAction !== 'SKIP'}
               locked={igLocked}
               disabledReason={
-                !igPossible ? `Longer than ${INSTAGRAM_MAX_SECONDS} s: Instagram doesn’t take it` : undefined
+                !igPossible
+                  ? igNeedsStorage
+                    ? `Longer than ${durationLimitLabel(igMax)}: set up video storage (Instagram screen) to post it`
+                    : `Longer than ${durationLimitLabel(igMax)}: Instagram doesn’t take it`
+                  : undefined
               }
               onToggle={(on) =>
                 set(
@@ -414,7 +429,9 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
               </>
             ) : (
               <p className="text-muted">
-                Instagram takes Reels up to {INSTAGRAM_MAX_SECONDS} seconds; this one goes to Facebook only.
+                {igNeedsStorage
+                  ? `Instagram takes Reels up to ${durationLimitLabel(igMax)} as a direct upload. Set up video storage (Instagram screen) to post longer ones by link; until then this one goes to Facebook only.`
+                  : `Instagram takes Reels up to ${durationLimitLabel(igMax)}; this one goes to Facebook only.`}
               </p>
             )}
           </Card>

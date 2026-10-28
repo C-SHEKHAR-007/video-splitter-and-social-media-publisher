@@ -1,5 +1,12 @@
 import { INSTAGRAM_MAX_SECONDS } from '@shared/publishing'
-import { act, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
+import {
+  act,
+  durationLimitLabel,
+  pub,
+  useInstagramMaxSeconds,
+  usePublishQuery,
+  usePublishStore,
+} from '@/store/publishStore'
 import type { PlannedJob } from '@/services/exportService'
 import { Segmented } from '../ui/controls'
 import { PlatformMark } from '../Publish/ui'
@@ -13,7 +20,8 @@ export function AfterExportSection({ jobs }: { jobs: PlannedJob[] }) {
   const autopilot = scheduler?.autopilot ?? false
   const templates = usePublishQuery('captionTemplates', {}, { live: 'none', enabled: after.enabled })
   const sets = usePublishQuery('hashtagSets', {}, { live: 'none', enabled: after.enabled })
-  const tooLong = jobs.filter((j) => j.part.duration > INSTAGRAM_MAX_SECONDS + 0.5).length
+  const igMax = useInstagramMaxSeconds()
+  const tooLong = jobs.filter((j) => j.part.duration > igMax + 0.5).length
   const sample = after.captionTemplate
     .replaceAll('{part}', '1')
     .replaceAll('{total}', String(Math.max(1, jobs.length)))
@@ -134,7 +142,9 @@ export function AfterExportSection({ jobs }: { jobs: PlannedJob[] }) {
           </div>
           {after.instagram && tooLong > 0 && (
             <p className="text-[12px] text-warn" data-testid="after-export-too-long">
-              {tooLong} part(s) are longer than {INSTAGRAM_MAX_SECONDS} s: they go to Facebook only.
+              {tooLong} part(s) are longer than {durationLimitLabel(igMax)}: they go to Facebook only.
+              {igMax === INSTAGRAM_MAX_SECONDS &&
+                ' Set up video storage (Publish → Instagram) to post them on Instagram too.'}
             </p>
           )}
           <Segmented

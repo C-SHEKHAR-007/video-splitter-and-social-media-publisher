@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   CheckCircle2,
   ExternalLink,
+  HardDrive,
   KeyRound,
   Link2,
   Loader2,
@@ -10,11 +11,12 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react'
-import type { InstagramDirectView } from '@shared/publishing'
+import type { InstagramDirectView, StorageProvider } from '@shared/publishing'
 import { platform } from '@/platform'
 import { askConfirm } from '@/store/confirmStore'
 import { act, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
 import { Button } from '../ui/Button'
+import { Segmented } from '../ui/controls'
 import { Badge, Card, PlatformMark } from './ui'
 import { inputClass, relative, when } from './format'
 
@@ -89,12 +91,8 @@ export function InstagramConnection() {
             </p>
           )}
         </Card>
-        {ig.via === 'direct' && (
-          <>
-            {!ig.ready && direct.data.storage.ready && <DirectLogin view={direct.data} />}
-            <StorageSetup view={direct.data} />
-          </>
-        )}
+        {ig.via === 'direct' && !ig.ready && direct.data.storage.ready && <DirectLogin view={direct.data} />}
+        <StorageSetup view={direct.data} via={ig.via ?? 'page'} />
       </div>
     )
 
@@ -167,7 +165,7 @@ export function InstagramConnection() {
       {way === 'direct' && (
         <>
           <DirectLogin view={direct.data} />
-          <StorageSetup view={direct.data} />
+          <StorageSetup view={direct.data} via="direct" />
         </>
       )}
     </div>
@@ -303,9 +301,13 @@ function DirectLogin({ view }: { view: InstagramDirectView }) {
   )
 }
 
-/** The S3-compatible storage Instagram fetches videos from (direct login only). */
-function StorageSetup({ view }: { view: InstagramDirectView }) {
+/**
+ * The person's own storage Instagram fetches videos from by a temporary link: needed for every Reel with
+ * the direct login; with the Page login it carries Reels over 90 s (up to 15 min). S3-compatible or Azure.
+ */
+function StorageSetup({ view, via }: { view: InstagramDirectView; via: 'page' | 'direct' }) {
   const s = view.storage
+  const [provider, setProvider] = useState<StorageProvider>(s.provider)
   const [form, setForm] = useState({
     endpoint: s.endpoint,
     region: s.region || 'auto',
@@ -315,14 +317,22 @@ function StorageSetup({ view }: { view: InstagramDirectView }) {
     accessKeyId: s.accessKeyId,
     virtualHosted: s.virtualHosted,
     secretAccessKey: '',
+    azureContainer: s.azureContainer,
+    azureConnectionString: '',
   })
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [testing, setTesting] = useState(false)
-  const [editing, setEditing] = useState(!s.ready)
+  // Bumped after each test, so the usage line is read again (the test file came and went meanwhile).
+  const [tests, setTests] = useState(0)
+  // Direct login can't post without it, so its form is open; for the Page login it's an option.
+  const [editing, setEditing] = useState(!s.ready && via === 'direct')
+  const title =
+    via === 'direct' ? 'Video storage (for the direct login)' : 'Video storage (for Reels over 90 s)'
   const test = async () => {
     setTesting(true)
     const r = await act(pub('testStorage', {}))
     setTesting(false)
+    setTests((n) => n + 1)
     if (r)
       setResult(
         r.ok
@@ -340,125 +350,220 @@ function StorageSetup({ view }: { view: InstagramDirectView }) {
         type={type}
         value={String(form[key])}
         placeholder={placeholder}
+        autoComplete="off"
+        spellCheck={false}
         onChange={(e) => set({ [key]: e.target.value })}
       />
     </label>
   )
+  const save = async () => {
+    const { secretAccessKey, azureConnectionString, azureContainer, ...s3 } = form
+    const storage =
+      provider === 'azure'
+        ? {
+            provider,
+            azureContainer,
+            prefix: form.prefix,
+            ...(azureConnectionString ? { azureConnectionString } : {}),
+          }
+        : { provider, ...s3, ...(secretAccessKey ? { secretAccessKey } : {}) }
+    const r = await act(pub('saveInstagramDirect', { storage }))
+    if (r && !r.ok) setResult({ ok: false, text: r.problems.join(' ') })
+    else if (r) {
+      set({ secretAccessKey: '', azureConnectionString: '' })
+      setResult({ ok: true, text: r.view.storage.ready ? 'Saved. Test it to be sure.' : 'Saved.' })
+      if (r.view.storage.ready) setEditing(false)
+    }
+  }
+  const testButton = (disabled: boolean) => (
+    <Button
+      icon={testing ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
+      data-testid="storage-test"
+      disabled={disabled || testing}
+      title="Uploads a small file, downloads it through the link Instagram would get, then deletes it"
+      onClick={() => void test()}
+    >
+      Test
+    </Button>
+  )
+  const resultLine = result && (
+    <p data-testid="storage-result" className={`mt-2 text-[12px] ${result.ok ? 'text-ok' : 'text-danger'}`}>
+      {result.text}
+    </p>
+  )
+
+  if (!editing && !s.ready)
+    return (
+      <Card title={title} testId="ig-storage" action={<Badge>optional</Badge>}>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="min-w-0 flex-1 text-[12px] text-muted">
+            Instagram takes Reels up to 90 s uploaded from this computer. With your own storage (Azure Blob or
+            S3 / R2), longer Reels, up to 15 min, go by a temporary link instead; shorter ones keep the direct
+            upload.
+          </p>
+          <Button icon={<HardDrive size={13} />} data-testid="storage-setup" onClick={() => setEditing(true)}>
+            Set up storage
+          </Button>
+        </div>
+      </Card>
+    )
 
   if (!editing)
     return (
-      <Card
-        title="Video storage (for the direct login)"
-        testId="ig-storage"
-        action={<Badge tone="ok">ready</Badge>}
-      >
+      <Card title={title} testId="ig-storage" action={<Badge tone="ok">ready</Badge>}>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-[12px] text-muted">
-            {s.bucket}/{s.prefix || ''} · {s.endpoint.replace(/^https:\/\//, '')}
+          <span className="min-w-0 truncate font-mono text-[12px] text-muted" data-testid="storage-where">
+            {s.provider === 'azure'
+              ? `${s.azureContainer}/${s.prefix || ''} · ${s.azureAccount ?? '?'}.blob.core.windows.net`
+              : `${s.bucket}/${s.prefix || ''} · ${s.endpoint.replace(/^https:\/\//, '')}`}
           </span>
           <Button className="ml-auto" onClick={() => setEditing(true)} data-testid="storage-edit">
             Edit
           </Button>
-          <Button
-            icon={testing ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
-            data-testid="storage-test"
-            disabled={testing}
-            onClick={() => void test()}
-          >
-            Test
-          </Button>
+          {testButton(false)}
         </div>
-        {result && (
-          <p
-            data-testid="storage-result"
-            className={`mt-2 text-[12px] ${result.ok ? 'text-ok' : 'text-danger'}`}
-          >
-            {result.text}
-          </p>
-        )}
+        {s.provider === 'azure' && <StorageUsage key={tests} />}
+        {resultLine}
       </Card>
     )
 
   return (
     <Card
-      title="Video storage (for the direct login)"
+      title={title}
       testId="ig-storage"
       action={s.ready ? <Badge tone="ok">ready</Badge> : <Badge tone="warn">not set up</Badge>}
     >
-      <p className="mb-3 text-[12px] text-muted">
-        Any S3-compatible bucket: AWS S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO. Each video is uploaded
-        just before it is prepared, Instagram is given a link valid for 24 hours, and the copy is deleted as
-        soon as Instagram has it. The bucket can stay private. Tip: add a lifecycle rule that deletes objects
-        under the prefix after 2 days, as a safety net.
-      </p>
-      <div className="grid gap-3 md:grid-cols-2">
-        {field(
-          'endpoint',
-          'Endpoint',
-          'https://<account>.r2.cloudflarestorage.com or https://s3.eu-central-1.amazonaws.com',
-          'text',
-          true,
-        )}
-        {field('region', 'Region', 'auto (R2) or e.g. eu-central-1')}
-        {field('bucket', 'Bucket', 'my-reels')}
-        {field('accessKeyId', 'Access key ID', 'AKIA…')}
-        {field(
-          'secretAccessKey',
-          'Secret access key',
-          s.secretSet ? '•••••••• (saved in the keyring)' : 'secret',
-          'password',
-        )}
-        {field('prefix', 'Folder in the bucket', 'reel-studio')}
-        {field('publicBaseUrl', 'Public URL (optional)', 'https://cdn.example.com: only for a public bucket')}
-      </div>
-      <label className="mt-2 flex items-center gap-2 text-[12px] text-muted">
-        <input
-          type="checkbox"
-          className="accent-accent"
-          checked={form.virtualHosted}
-          onChange={(e) => set({ virtualHosted: e.target.checked })}
+      <div className="mb-3 max-w-[360px]">
+        <Segmented
+          value={provider}
+          onChange={setProvider}
+          options={[
+            { value: 'azure', label: 'Azure Blob Storage' },
+            { value: 's3', label: 'S3 / R2 (S3-compatible)' },
+          ]}
         />
-        Bucket in the host name (bucket.s3…): AWS’s preferred style; leave off for R2 and most others
-      </label>
+      </div>
+      {provider === 'azure' ? (
+        <>
+          <p className="mb-3 text-[12px] text-muted">
+            Each video is uploaded just before it is prepared, Instagram gets a read-only link valid for 24
+            hours, and the copy is deleted as soon as Instagram has it. The container can stay private and may
+            hold other files: Reel Studio only ever touches its own folder, and clears anything it left there
+            for over a day.
+          </p>
+          <div className="grid gap-3 md:grid-cols-2">
+            {field(
+              'azureConnectionString',
+              'Connection string (Storage account → Access keys)',
+              s.azureConnectionSet
+                ? `•••••••• saved in the keyring (account ${s.azureAccount ?? '?'})`
+                : 'DefaultEndpointsProtocol=https;AccountName=…;AccountKey=…;EndpointSuffix=core.windows.net',
+              'password',
+              true,
+            )}
+            {field('azureContainer', 'Container', 'reel-studio-media')}
+            {field('prefix', 'Folder in the container', 'reel-studio')}
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="mb-3 text-[12px] text-muted">
+            Any S3-compatible bucket: AWS S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO. Each video is
+            uploaded just before it is prepared, Instagram is given a link valid for 24 hours, and the copy is
+            deleted as soon as Instagram has it. The bucket can stay private. Tip: add a lifecycle rule that
+            deletes objects under the prefix after 2 days, as a safety net.
+          </p>
+          <div className="grid gap-3 md:grid-cols-2">
+            {field(
+              'endpoint',
+              'Endpoint',
+              'https://<account>.r2.cloudflarestorage.com or https://s3.eu-central-1.amazonaws.com',
+              'text',
+              true,
+            )}
+            {field('region', 'Region', 'auto (R2) or e.g. eu-central-1')}
+            {field('bucket', 'Bucket', 'my-reels')}
+            {field('accessKeyId', 'Access key ID', 'AKIA…')}
+            {field(
+              'secretAccessKey',
+              'Secret access key',
+              s.secretSet ? '•••••••• (saved in the keyring)' : 'secret',
+              'password',
+            )}
+            {field('prefix', 'Folder in the bucket', 'reel-studio')}
+            {field(
+              'publicBaseUrl',
+              'Public URL (optional)',
+              'https://cdn.example.com: only for a public bucket',
+            )}
+          </div>
+          <label className="mt-2 flex items-center gap-2 text-[12px] text-muted">
+            <input
+              type="checkbox"
+              className="accent-accent"
+              checked={form.virtualHosted}
+              onChange={(e) => set({ virtualHosted: e.target.checked })}
+            />
+            Bucket in the host name (bucket.s3…): AWS’s preferred style; leave off for R2 and most others
+          </label>
+        </>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button
-          variant="primary"
-          data-testid="storage-save"
-          onClick={async () => {
-            const { secretAccessKey, ...rest } = form
-            const r = await act(
-              pub('saveInstagramDirect', {
-                storage: { ...rest, ...(secretAccessKey ? { secretAccessKey } : {}) },
-              }),
-            )
-            if (r && !r.ok) setResult({ ok: false, text: r.problems.join(' ') })
-            else if (r) {
-              set({ secretAccessKey: '' })
-              setResult({ ok: true, text: r.view.storage.ready ? 'Saved. Test it to be sure.' : 'Saved.' })
-              if (r.view.storage.ready) setEditing(false)
-            }
-          }}
-        >
+        <Button variant="primary" data-testid="storage-save" onClick={() => void save()}>
           Save
         </Button>
-        <Button
-          icon={testing ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
-          data-testid="storage-test"
-          disabled={!s.ready || testing}
-          title="Uploads a small file, downloads it through the link Instagram would get, then deletes it"
-          onClick={() => void test()}
-        >
-          Test
-        </Button>
-        {result && (
-          <span
-            data-testid="storage-result"
-            className={`text-[12px] ${result.ok ? 'text-ok' : 'text-danger'}`}
-          >
-            {result.text}
-          </span>
+        {testButton(!s.ready || s.provider !== provider)}
+        {(s.ready || via === 'page') && (
+          <Button data-testid="storage-cancel" onClick={() => setEditing(false)}>
+            Cancel
+          </Button>
         )}
       </div>
+      {resultLine}
     </Card>
   )
+}
+
+/** What Reel Studio holds in the storage now (Azure), and a way to clear its leftovers. */
+function StorageUsage() {
+  const { data, reload } = usePublishQuery('storageUsage', { clean: false }, { live: 'settings' })
+  const [cleaning, setCleaning] = useState(false)
+  if (!data) return null
+  return (
+    <div
+      className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted"
+      data-testid="storage-usage"
+    >
+      {data.error ? (
+        <span className="text-danger">{data.error}</span>
+      ) : (
+        <span>
+          {data.count === 0
+            ? 'Nothing of Reel Studio’s is in the container now.'
+            : `Reel Studio holds ${data.count} file(s), ${formatBytes(data.bytes)}, still on their way to Instagram or left over.`}
+        </span>
+      )}
+      {data.count > 0 && (
+        <Button
+          data-testid="storage-clean"
+          disabled={cleaning}
+          title="Deletes Reel Studio’s files there that are over an hour old (never anything else)"
+          onClick={async () => {
+            setCleaning(true)
+            const r = await act(pub('storageUsage', { clean: true }))
+            setCleaning(false)
+            if (r) reload()
+          }}
+        >
+          Clean up
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024 ** 2) return `${Math.max(1, Math.round(n / 1024))} KB`
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`
+  return `${(n / 1024 ** 3).toFixed(2)} GB`
 }

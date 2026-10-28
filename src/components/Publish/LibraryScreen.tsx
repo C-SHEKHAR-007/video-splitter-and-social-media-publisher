@@ -14,15 +14,18 @@ import {
   Tags,
   X,
 } from 'lucide-react'
-import {
-  INSTAGRAM_MAX_SECONDS,
-  type VideoFilter,
-  type VideoState,
-  type VideoSummary,
-} from '@shared/publishing'
+import { type VideoFilter, type VideoState, type VideoSummary } from '@shared/publishing'
 import { platform } from '@/platform'
 import { askChoice } from '@/store/confirmStore'
-import { act, errorText, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
+import {
+  act,
+  durationLimitLabel,
+  errorText,
+  pub,
+  useInstagramMaxSeconds,
+  usePublishQuery,
+  usePublishStore,
+} from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
 import { useThumbnail } from '@/hooks/useThumbnail'
 import { Button } from '../ui/Button'
@@ -439,6 +442,7 @@ function Row({
   onSend: () => void
 }) {
   const open = usePublishStore((s) => s.openVideo)
+  const igMax = useInstagramMaxSeconds()
   const sendable = v.state === 'READY' && (v.action === 'SCHEDULE' || v.action === 'POST_NOW')
   const skippable = ['NEW', 'READY', 'HELD'].includes(v.state)
   return (
@@ -490,9 +494,7 @@ function Row({
           />
         ) : (
           <span className="text-[12px] text-faint">
-            {(v.durationS ?? 0) > INSTAGRAM_MAX_SECONDS + 0.5
-              ? `over ${INSTAGRAM_MAX_SECONDS} s: Facebook only`
-              : '—'}
+            {(v.durationS ?? 0) > igMax + 0.5 ? `over ${durationLimitLabel(igMax)}: Facebook only` : '—'}
           </span>
         )}
       </td>

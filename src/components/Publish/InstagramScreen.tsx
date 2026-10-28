@@ -1,7 +1,16 @@
 import { useState } from 'react'
+import { INSTAGRAM_MAX_SECONDS } from '@shared/publishing'
 import { CalendarClock, Play, RotateCcw } from 'lucide-react'
 import { askConfirm } from '@/store/confirmStore'
-import { act, errorText, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
+import {
+  act,
+  durationLimitLabel,
+  errorText,
+  pub,
+  useInstagramMaxSeconds,
+  usePublishQuery,
+  usePublishStore,
+} from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { CatchUpDialog } from './CatchUpDialog'
@@ -242,6 +251,7 @@ function reasonText(i: { reason: string | null; until?: string | null }): string
 function InstagramScheduleDialog({ onClose }: { onClose: () => void }) {
   const { data, error } = usePublishQuery('instagramSchedule', { apply: false }, { live: 'none' })
   const notify = useUiStore((s) => s.notify)
+  const igMax = useInstagramMaxSeconds()
   return (
     <Modal
       title="Auto-schedule Instagram"
@@ -271,7 +281,8 @@ function InstagramScheduleDialog({ onClose }: { onClose: () => void }) {
     >
       <p className="mb-3 text-muted">
         Uses your Reel posting times (Settings → Publishing) and the Instagram daily limit, independent of
-        Facebook. Videos over 90 s can’t go to Instagram.
+        Facebook. Videos over {durationLimitLabel(igMax)} can’t go to Instagram
+        {igMax === INSTAGRAM_MAX_SECONDS ? ' (set up video storage for longer Reels)' : ''}.
       </p>
       {error && <ErrorNote>{error}</ErrorNote>}
       {!data && !error && <Spinner />}
