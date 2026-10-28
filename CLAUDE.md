@@ -2,7 +2,7 @@
 
 Local-only Electron app whose core job is **splitting a video into parts**, and (since 0.5.0) **publishing them to Facebook and Instagram**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
-The full spec is `docs/PLAN.md` (v2 plus revisions 3–10 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
+The full spec is `docs/PLAN.md` (v2 plus revisions 3–11 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
 
 ## Commands
 - `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
@@ -31,6 +31,7 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–10 at the top). Read the 
 - Exports never overwrite: each batch makes a new run folder. Retry/resume re-runs from the run manifest (exact frames, names, design PNGs), never by re-planning from the current project. Failed parts auto-retry (`MAX_ATTEMPTS`).
 - File access: the renderer reads/writes only dialog-picked files, `~/.reel-studio/{templates,autosave}` and `project.reelproj` files in the workspace (`electron/fileAccess.ts`); folders it opens or exports to must be in the workspace. Reading a project authorises only a video path.
 - Publishing data: `<workspace>/publishing/` (database, re-encoded media, logs, backups). Secrets only in the keyring (`reel-studio-publishing`). `REEL_MOCK_META=1` swaps Meta for a local stand-in (e2e).
+- Video storage (`app/video-storage.ts`, `core/hosting/{s3,azure}.ts`): Instagram fetches Reels from it by link. The container may be shared: only touch files under Reel Studio's folder named `reel-studio-…`.
 - Themes: colours come from the tokens in `src/index.css` (dark on `@theme`, light under `[data-theme='light']`). Never use dark-only literals (`text-red-300`, `bg-white/5`, hex tiles); use `fg`, `danger`, `accent-fg`, `scrim`, `shade`. Media that stays dark gets `data-media`.
 - Fonts: only bundled families (`src/render/fontCatalog.ts`); emoji is `Reel Emoji` (see `src/assets/fonts/README.md`). Never rely on system fonts.
 
@@ -68,3 +69,4 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–10 at the top). Read the 
 - [x] Revision 8 (0.5.4): the look (Agentry-style theme, ambient backdrop, header as title bar, About with developer links)
 - [x] Revision 9 (0.5.5): Home tab (opens there; Ctrl+1/2/3 = Home/Studio/Publish), animated Studio and Publish homes
 - [x] Revision 10 (0.5.6): light mode (Dark / Light / Match system), theme tokens only, light pass in the UI tour
+- [x] Revision 11: Instagram Reels over 90 s by link through video storage (Azure Blob or S3 / R2), up to 15 min

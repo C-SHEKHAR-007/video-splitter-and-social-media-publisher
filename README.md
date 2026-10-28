@@ -112,13 +112,16 @@ Light or dark: the sun/moon button in the header switches between **Dark** (the 
      Page.
    - **Instagram screen**, two ways:
      - **Through your Facebook Page**: links the professional account connected to the Page; videos
-       upload straight from this computer.
+       upload straight from this computer. Instagram only takes uploads up to 90 s this way: set up
+       **video storage** (below) and longer Reels, up to 15 min, go by link instead.
      - **Log in to Instagram directly** (no Facebook Page needed): add the Instagram app ID and secret
        (Meta app → Instagram → API setup with Instagram login), register `http://localhost:8585/callback`
        as a redirect URL there, then log in, or paste a token from the dashboard's *Generate token*. The
        60-day login is renewed automatically.
-     - Meta only takes Reels from the direct login **by link**, so you also need **video storage**: any
-       S3-compatible bucket (AWS S3, Cloudflare R2, B2, Wasabi, MinIO). Each video is uploaded just
+     - Meta only takes Reels from the direct login **by link**, so you also need **video storage**:
+       **Azure Blob Storage** (paste the storage account's connection string and name a container; it
+       can be shared, as Reel Studio only touches its own `reel-studio/` folder) or any S3-compatible
+       bucket (AWS S3, Cloudflare R2, B2, Wasabi, MinIO). Each video is uploaded just
        before Instagram prepares it, Instagram gets a link valid for 24 hours (the bucket can stay
        private), and the copy is deleted once Instagram has it. **Test** checks the whole path. Coming from reel-cli? Settings →
    **Import from reel-cli** brings over the videos, posts, schedules, settings and the Page connection

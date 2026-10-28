@@ -419,6 +419,34 @@ Learned from Agentry One's design language and applied across Studio and Publish
 - A dev launch that finds Reel Studio already running (often the installed app in the tray) says so in
   the terminal instead of quietly handing over.
 
+### Revision 11: long Instagram Reels through video storage (Azure Blob)
+- **Why:** Instagram refuses Reels over 90 s whose bytes are uploaded straight to it (resumable upload:
+  `ProcessingFailedError`, measured with 95 s on 2026-10-13 and 180 s on 2026-10-27), but takes them from
+  a link (`video_url`; a 180 s Reel published that way on 2026-10-27). Meta documents 15 min.
+- **Route per video (Page-linked login):** 90 s or less: bytes uploaded straight to Instagram, as before.
+  Longer, with video storage set up: the file goes to the person's storage, Instagram gets a read-only
+  link, and the copy is deleted once Instagram has it (`InstagramDeps.hosting.onlyAboveS`). Direct login
+  sends every Reel by link, as before. Without storage, Instagram stops at 90 s and the screens say how
+  to go further.
+- **Limit:** `instagramMaxSeconds()` is 15 min with storage, else 90 s; every check uses it (prepare,
+  Instagram plan and schedule, video edits, CSV import, After export) and the screens read it from
+  `AccountsView.instagram.maxSeconds` (`useInstagramMaxSeconds`).
+- **Azure Blob Storage** next to S3 / R2 (`core/hosting/azure.ts`, no SDK): a connection string with an
+  account key (keychain: `storage-azure-connection`) and a container. Every request carries a service SAS
+  scoped to one blob and valid for minutes; Instagram's link is read-only for 24 h. The container may be
+  shared: Reel Studio only lists, writes and deletes files in its folder (`reel-studio/`) named
+  `reel-studio-…` (`isOurs`).
+- **Clean-up:** the copy is deleted when Instagram finishes, fails, or the draft expires. As a backstop
+  the Instagram cycle sweeps, at most hourly, Reel Studio's files older than a day. The storage card
+  shows what Reel Studio holds there, with "Clean up" (files over an hour old).
+- **UI:** Instagram screen → Video storage: optional with the Page login ("for Reels over 90 s"),
+  Azure Blob or S3 / R2, Test (upload, fetch through a link, delete). Linking Instagram now refreshes
+  the Instagram screen at once.
+- **Tests:** `tests/publisher/unit/azure.test.ts` (SAS, shared-container safety, sweep), and
+  `tests/publisher/app/instagram-storage.test.ts` (180 s by link, 30 s by bytes, refused storage, sweep,
+  validation) against mock Meta and mock Azure (`app/mock-azure.ts`, which checks signatures by Azure's
+  rules), and `tests/e2e/publishingStorage.test.ts` (the screens).
+
 ## 1. Goal
 
 Import one landscape video, then:
