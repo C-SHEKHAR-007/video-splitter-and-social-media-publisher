@@ -5,6 +5,7 @@ import {
   FileDown,
   FileUp,
   FolderSearch,
+  MoveHorizontal,
   Plus,
   RefreshCw,
   ScanSearch,
@@ -31,12 +32,13 @@ import { useThumbnail } from '@/hooks/useThumbnail'
 import { Button } from '../ui/Button'
 import { NotSetUp } from './HomeScreen'
 import { AutoScheduleDialog, BulkEditDialog, CsvImportDialog, PublishPlanDialog } from './dialogs'
+import { ShiftTimesDialog } from './SeriesDialogs'
 import { Badge, Empty, ErrorNote, PageHeader, PlatformMark, Spinner, StateBadge } from './ui'
 import { inputClass, relative, when } from './format'
 
 const QUEUE_STATES: VideoState[] = ['NEW', 'READY', 'HELD', 'FAILED', 'UPLOADING', 'FINISHING', 'PROCESSING']
 
-type Dialog = 'plan' | 'schedule' | 'bulk' | 'csv' | null
+type Dialog = 'plan' | 'schedule' | 'bulk' | 'csv' | 'shift' | null
 
 export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
   const setUp = usePublishStore((s) => s.overview?.setUp ?? false)
@@ -281,6 +283,14 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
             Instagram = Facebook times
           </Button>
           <Button
+            icon={<MoveHorizontal size={14} />}
+            data-testid="bulk-shift"
+            title="Move the times of the chosen posts not yet sent, keeping their order"
+            onClick={() => setDialog('shift')}
+          >
+            Shift times
+          </Button>
+          <Button
             icon={<X size={14} />}
             title="Remove the Facebook times of the chosen videos that aren’t sent yet"
             onClick={() =>
@@ -425,6 +435,7 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
         <AutoScheduleDialog ids={ids.length ? ids : undefined} onClose={() => setDialog(null)} />
       )}
       {dialog === 'bulk' && <BulkEditDialog ids={ids} onClose={() => setDialog(null)} />}
+      {dialog === 'shift' && <ShiftTimesDialog ids={ids} onClose={() => setDialog(null)} />}
       {dialog === 'csv' && <CsvImportDialog onClose={() => setDialog(null)} />}
     </div>
   )
