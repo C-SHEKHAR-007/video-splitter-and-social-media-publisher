@@ -16,6 +16,7 @@ import {
   type SchedulerState,
 } from '@shared/publishing'
 import { platform } from '@/platform'
+import { askConfirm, useConfirmStore } from '@/store/confirmStore'
 import { useUiStore } from '@/store/uiStore'
 
 export type Mode = 'home' | 'studio' | 'publish'
@@ -73,6 +74,9 @@ interface PublishState {
   setMode: (mode: Mode) => void
   go: (screen: PublishScreen) => void
   openVideo: (id: number | null) => void
+  /** The open video has edits not saved yet: closing it or opening another one asks first. */
+  videoDirty: boolean
+  setVideoDirty: (dirty: boolean) => void
   openJob: (id: string | null) => void
   setAfterExport: (patch: Partial<AfterExport>) => void
 }
@@ -98,7 +102,7 @@ function rememberMode(mode: Mode): Mode {
   return mode
 }
 
-export const usePublishStore = create<PublishState>()((set) => ({
+export const usePublishStore = create<PublishState>()((set, get) => ({
   mode: sessionMode(),
   screen: 'home',
   videoId: null,
@@ -118,7 +122,22 @@ export const usePublishStore = create<PublishState>()((set) => ({
   afterExport: loadAfterExport(),
   setMode: (mode) => set({ mode: rememberMode(mode) }),
   go: (screen) => set({ mode: rememberMode('publish'), screen }),
-  openVideo: (videoId) => set({ videoId }),
+  openVideo: (videoId) => {
+    const s = get()
+    if (!s.videoDirty || videoId === s.videoId) return set({ videoId })
+    // Already asking (Escape pressed twice, say): one question at a time.
+    if (useConfirmStore.getState().request) return
+    void askConfirm({
+      title: 'Discard your changes?',
+      message: 'This video has edits that aren’t saved yet.',
+      confirmLabel: 'Discard',
+      tone: 'danger',
+    }).then((ok) => {
+      if (ok) set({ videoId, videoDirty: false })
+    })
+  },
+  videoDirty: false,
+  setVideoDirty: (videoDirty) => set({ videoDirty }),
   openJob: (jobId) => set({ jobId }),
   setAfterExport: (patch) =>
     set((s) => {

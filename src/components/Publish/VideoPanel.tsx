@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Clapperboard, ExternalLink, FolderOpen, RotateCcw, Save, ScanSearch, X } from 'lucide-react'
 import {
   INSTAGRAM_MAX_SECONDS,
@@ -79,14 +79,35 @@ function VideoDetailView({ id, onClose }: { id: number; onClose: () => void }) {
         <Spinner />
       </div>
     )
-  // A newer version from the publisher (a save, the scheduler) starts the editor afresh.
-  return <VideoEditor key={v.version} v={v} onClose={onClose} />
+  // One editor per video: newer versions from the publisher (a save, the background loop) are merged
+  // into it, so what is being typed is never thrown away.
+  return <VideoEditor key={v.id} v={v} onClose={onClose} />
 }
 
 function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(v))
+  const [base, setBase] = useState(v)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  // What the last Save sent: counts as saved until the publisher's new version arrives.
+  const [justSaved, setJustSaved] = useState<string | null>(null)
+  // Changed meanwhile (by the background loop, another screen, or our own save): take the new values,
+  // keep every field being edited.
+  if (v.version !== base.version) {
+    const before = toDraft(base)
+    const now = toDraft(v)
+    const merged = { ...now }
+    for (const k of Object.keys(now) as Array<keyof Draft>)
+      if (draft[k] !== before[k]) (merged as Record<keyof Draft, unknown>)[k] = draft[k]
+    setBase(v)
+    setDraft(merged)
+    if (JSON.stringify(merged) !== JSON.stringify(now))
+      setNotice(
+        'This video was updated meanwhile (in the background or another screen); your edits are kept.',
+      )
+  }
+  const setVideoDirty = usePublishStore((s) => s.setVideoDirty)
   const notify = useUiStore((s) => s.notify)
   const root = useWorkspaceStore((s) => s.root)
 
@@ -97,7 +118,9 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
   // Without video storage Instagram stops at 90 s; with it, at 15 min.
   const igNeedsStorage = igMax === INSTAGRAM_MAX_SECONDS
   const longReel = (v.durationS ?? 0) > v.reelMaxDurationS + 0.05
-  const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(v))
+  const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(v)) && JSON.stringify(draft) !== justSaved
+  useEffect(() => setVideoDirty(dirty), [dirty, setVideoDirty])
+  useEffect(() => () => setVideoDirty(false), [setVideoDirty])
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }))
   const description = [draft.caption.trim(), draft.hashtags.trim()].filter(Boolean).join('\n\n')
   const planned = (a: PublishAction | null) => a === 'POST_NOW' || a === 'SCHEDULE'
@@ -125,9 +148,17 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
     setSaveError(null)
     try {
       await pub('updateVideo', { id: v.id, version: v.version, patch })
+      setJustSaved(JSON.stringify(draft))
+      setNotice(null)
       notify('Saved')
     } catch (err) {
-      setSaveError(errorText(err))
+      const text = errorText(err)
+      // Someone else saved first: the newer version arrives and is merged; the edits stay.
+      setSaveError(
+        /changed meanwhile/i.test(text)
+          ? 'It changed meanwhile. Your edits are kept: check them and press Save again.'
+          : text,
+      )
     } finally {
       setSaving(false)
     }
@@ -494,7 +525,19 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
         </div>
       </div>
       <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">
-        {saveError && <span className="min-w-0 flex-1 truncate text-danger">{saveError}</span>}
+        {saveError ? (
+          <span className="min-w-0 flex-1 truncate text-danger" title={saveError}>
+            {saveError}
+          </span>
+        ) : notice && dirty ? (
+          <span
+            className="min-w-0 flex-1 truncate text-[12px] text-info"
+            data-testid="video-merged"
+            title={notice}
+          >
+            {notice}
+          </span>
+        ) : null}
         <Button className="ml-auto" onClick={() => setDraft(toDraft(v))} disabled={!dirty}>
           Undo changes
         </Button>
