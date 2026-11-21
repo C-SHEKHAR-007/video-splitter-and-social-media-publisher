@@ -17,7 +17,7 @@ import type { Publisher } from './context.js'
 import { instagramMaxSeconds } from './instagram-direct.js'
 
 /** Instagram post states that can still be changed: UPLOADED keeps its container and only moves in time (P16). */
-const IG_EDITABLE: PostState[] = ['NEW', 'READY', 'HELD', 'FAILED', 'SKIPPED', 'UPLOADED']
+export const IG_EDITABLE: PostState[] = ['NEW', 'READY', 'HELD', 'FAILED', 'SKIPPED', 'UPLOADED']
 
 export function todayIn(timezone: string, now: Date): string {
   return DateTime.fromJSDate(now).setZone(timezone).toFormat('yyyy-MM-dd')

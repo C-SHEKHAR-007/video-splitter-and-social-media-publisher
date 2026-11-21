@@ -17,6 +17,8 @@ export type AppStateKey =
   | 'instagram_login'
   | 'instagram_token_expires'
   | 'instagram_token_refreshed'
+  // A series' settings (JSON: name, caption, hashtags), keyed by its id (shared/series.ts).
+  | `series:${string}`
 
 export function getAppState(db: Db, key: AppStateKey): string | undefined {
   return db.select().from(appState).where(eq(appState.key, key)).get()?.value

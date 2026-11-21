@@ -50,6 +50,7 @@ import {
   instagramReady,
   saveDirectSettings,
 } from './instagram-direct.js'
+import { listSeries, saveSeries, seriesDetail, seriesSchedule, shiftTimes } from './series.js'
 import { checkStorage, storageUsage } from './video-storage.js'
 import { LoginController } from './login.js'
 import {
@@ -492,6 +493,15 @@ export class PublishingService {
         }
         return { rows, skipped, applied: p.apply }
       },
+      listSeries: () => listSeries(pub),
+      seriesDetail: (p) => seriesDetail(pub, p.key),
+      saveSeries: (p) => {
+        const r = saveSeries(pub, p)
+        pub.emit({ type: 'settings' })
+        return r
+      },
+      seriesSchedule: (p) => seriesSchedule(pub, p),
+      shiftTimes: (p) => shiftTimes(pub, p),
       instagramRunCycle: (p) => {
         const overdue = new Set(views.overdueInstagram(pub).map((x) => x.videoId))
         const ids = (p.ids ?? listPosts(pub.db, 'instagram').map((x) => x.videoId)).filter(

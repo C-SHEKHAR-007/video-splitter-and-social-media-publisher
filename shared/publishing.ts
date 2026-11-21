@@ -606,6 +606,82 @@ const ScheduleOptions = z.object({
   from: iso.optional(),
 })
 
+// ------------------------------------------------------------------------------------------- series
+
+/** Where a series' episodes stand on one platform. */
+export interface SeriesPlatformCounts {
+  published: number
+  /** Sent to the platform and waiting there, or planned in Reel Studio with a time (or post now). */
+  scheduled: number
+  /** No time yet. */
+  unplanned: number
+  failed: number
+  skipped: number
+}
+
+export type SeriesIssueKind = 'gap' | 'order' | 'failed' | 'no-caption' | 'same-caption' | 'no-number'
+
+export interface SeriesIssue {
+  kind: SeriesIssueKind
+  text: string
+  videoIds: number[]
+}
+
+/** The parts of one story (shared/series.ts groups them). */
+export interface SeriesSummary {
+  key: string
+  name: string
+  episodes: number
+  /** Episodes with a number (from the export or the file name). */
+  numbered: number
+  facebook: SeriesPlatformCounts
+  instagram: SeriesPlatformCounts | null
+  next: { videoId: number; episode: number | null; at: string; platform: 'facebook' | 'instagram' } | null
+  /** The latest time any episode has, on either platform. */
+  lastAt: string | null
+  issues: SeriesIssue[]
+  /** The series caption ({n} {part} {total}) and hashtags, when saved. */
+  caption: string | null
+  hashtags: string[]
+}
+
+export interface SeriesEpisode {
+  episode: number | null
+  video: VideoSummary
+}
+
+export interface SeriesDetail {
+  series: SeriesSummary
+  episodes: SeriesEpisode[]
+}
+
+export interface SeriesSchedulePlan {
+  rows: Array<{
+    videoId: number
+    episode: number | null
+    filename: string
+    facebookAt: string | null
+    instagramAt: string | null
+  }>
+  skipped: Array<{ videoId: number; filename: string; reason: string }>
+  /** Facebook times further ahead than it schedules natively: sent when they come within range. */
+  beyondWindow: number
+  applied: boolean
+}
+
+export interface ShiftPlan {
+  rows: Array<{
+    videoId: number
+    filename: string
+    facebook: { from: string; to: string } | null
+    instagram: { from: string; to: string } | null
+  }>
+  skipped: Array<{ videoId: number; filename: string; reason: string }>
+  applied: boolean
+}
+
+const seriesKey = z.string().min(3).max(600)
+
 /** Every call the window may make, with its parameters. */
 export const PUBLISHING_CALLS = {
   overview: z.object({}),
@@ -654,6 +730,39 @@ export const PUBLISHING_CALLS = {
     from: iso.optional(),
     /** Plan again posts that already have a time (not yet on Instagram). */
     reset: z.boolean().optional(),
+    apply: z.boolean(),
+  }),
+  listSeries: z.object({}),
+  seriesDetail: z.object({ key: seriesKey }),
+  saveSeries: z.object({
+    key: seriesKey,
+    name: z.string().max(200).nullable().optional(),
+    caption: z.string().max(2200).nullable().optional(),
+    hashtags: z.array(z.string().max(100)).max(30).optional(),
+  }),
+  /** Times for a series: from a date, at these times of day, every N days, in episode order. */
+  seriesSchedule: z.object({
+    key: seriesKey,
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    times: z
+      .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
+      .min(1)
+      .max(8),
+    everyDays: z.number().int().min(1).max(14),
+    /** 'after-last': episodes without a time, after the series' latest time. 'replan': every episode not yet sent. */
+    mode: z.enum(['after-last', 'replan']),
+    fromEpisode: z.number().int().min(0).max(100_000).optional(),
+    facebook: z.boolean(),
+    instagram: z.boolean(),
+    instagramOffsetMinutes: z.number().int().min(-720).max(720),
+    apply: z.boolean(),
+  }),
+  /** Moves the times of posts not yet sent by the same amount (order kept). */
+  shiftTimes: z.object({
+    ids,
+    minutes: z.number().int().min(-43_200).max(43_200),
+    facebook: z.boolean(),
+    instagram: z.boolean(),
     apply: z.boolean(),
   }),
   instagramRunCycle: z.object({ ids: ids.optional() }),
@@ -784,6 +893,11 @@ export interface PublishingResults {
   calendar: CalendarEntry[]
   instagramStatus: InstagramStatus
   instagramPlan: { planned: number; skipped: Array<{ videoId: number; reason: string }>; applied: boolean }
+  listSeries: SeriesSummary[]
+  seriesDetail: SeriesDetail
+  saveSeries: SeriesSummary
+  seriesSchedule: SeriesSchedulePlan
+  shiftTimes: ShiftPlan
   instagramSchedule: {
     rows: Array<{ videoId: number; filename: string; at: string }>
     skipped: Array<{ videoId: number; filename: string; reason: string }>
