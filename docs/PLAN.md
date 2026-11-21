@@ -482,6 +482,33 @@ Learned from Agentry One's design language and applied across Studio and Publish
     used to import into that project, replacing its video and clearing its splits. The file is picked
     first, so cancelling changes nothing. Test: `tests/e2e/home.test.ts`.
 
+### Revision 14: Series (0.6.0)
+- **Why:** everything posted is part of a story (49 parts of one, 27 of another), but nothing in Publish
+  knew it: 47 episodes went out with one identical caption, captions were numbered by hand, and new
+  parts could be scheduled into gaps before earlier ones.
+- **Grouping** (`shared/series.ts`, derived, nothing stored): parts exported from one Studio project, or
+  files whose names match once the episode number is taken off (`Kismat_ki_aankhe_part_7.mp4` →
+  "Kismat ki aankhe"; the marker part/episode/ep/e/p only as its own word; a trailing " (2)" ignored).
+  The episode number comes from the export, else the file name. Two or more parts make a series.
+- **Series screen** (Publish → Series): a card per series with Facebook / Instagram progress (live,
+  planned, failed, skipped, no time), the next episode, and what needs attention: an episode without a
+  time while later ones have one (gap), episodes going out before earlier ones (order), failures, missing
+  captions, three or more pending episodes sharing one caption, names without a number. Opening a series
+  shows its episodes in order, each time editable in place (the 0.5.8 time picker).
+- **Schedule** (`seriesSchedule`): from a date, at one or more times of day, every 1/2/3/7 days, in
+  episode order, in the configured timezone. By default only episodes without a time, after the latest
+  time the series already has (on either platform), so the order holds; "Plan again" re-plans every
+  episode not yet sent; "from episode N". Facebook and/or Instagram (Instagram N minutes after). Times
+  further than Facebook's window (29 days for Reels) wait and are sent later, as before. Preview first.
+- **Shift** (`shiftTimes`): moves the times of posts not yet sent by hours or days, later or earlier;
+  refuses times in the past. From a series (all, or from episode N) and from any Queue selection.
+- **Caption all:** the bulk caption dialog over the whole series (numbering counts across all episodes,
+  changes only the ones not yet sent), remembered as the series caption (`saveSeries`, app_state
+  `series:<key>` with name, caption, hashtags). A series can be renamed.
+- **Tests:** `tests/unit/series.test.ts`, `tests/publisher/app/series.test.ts` (grouping, cadence and
+  timezone, after-last, re-plan with Instagram offset, shift, issues, settings),
+  `tests/e2e/series.test.ts`; the UI tour visits Series in both themes.
+
 ## 1. Goal
 
 Import one landscape video, then:

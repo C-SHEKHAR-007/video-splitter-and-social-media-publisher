@@ -142,6 +142,9 @@ Light or dark: the sun/moon button in the header switches between **Dark** (the 
    a post's time to move it, or use **Post now** / **Skip** at the end of its row. To caption many
    parts at once, select them and use **Caption & platforms**: `Episode {n}` numbers them 1, 2, 3… in
    file-name order (or posting order, from any start), `{part}` / `{total}` use each part's own number.
+   **Series** (Publish → Series) gathers the parts of each story: see how far each platform is, what
+   needs attention, caption them all, **Schedule** them (for example one a day at 20:00, in episode
+   order, after the last planned one) and **Shift times** (everything from episode N a day later).
 4. **Follow** it in Home (attention list, next posts, limits), Jobs, Activity and Analytics. Closing the
    window while posts are scheduled keeps Reel Studio in the tray (Settings → Background).
 
