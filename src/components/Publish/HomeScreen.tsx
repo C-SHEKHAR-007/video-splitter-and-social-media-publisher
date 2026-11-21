@@ -250,6 +250,19 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
             Auto-schedule
           </Button>
         )
+      case 'timezone': {
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+        return (
+          <Button
+            data-testid="use-system-timezone"
+            onClick={() =>
+              run(pub('updateSettings', { values: { TIMEZONE: zone } }), `Posts are now timed in ${zone}`)
+            }
+          >
+            Use {zone}
+          </Button>
+        )
+      }
       case 'scheduler':
         return <Button onClick={() => go('jobs')}>Open jobs</Button>
       case 'failed':

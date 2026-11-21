@@ -205,6 +205,8 @@ export type AttentionKind =
   | 'stuck'
   | 'no-caption'
   | 'unplanned'
+  // The computer's timezone isn't the one posts are timed in.
+  | 'timezone'
 
 export interface AttentionItem {
   kind: AttentionKind

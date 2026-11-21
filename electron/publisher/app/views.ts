@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon'
 import { existsSync } from 'node:fs'
 import { and, desc, eq, inArray, lt } from 'drizzle-orm'
 import type {
@@ -403,6 +404,17 @@ function attention(
   const out: AttentionItem[] = []
   const now = pub.now().getTime()
   const ids = (rows: Array<{ id: number }>) => rows.map((r) => r.id).slice(0, 200)
+
+  // Two clocks: the screens show the computer's time, posts are timed in TIMEZONE. They must agree.
+  const system = systemTimezone()
+  if (system && !sameClock(system, config.publishing.timezone, pub.now()))
+    out.push({
+      kind: 'timezone',
+      severity: 'warn',
+      title: `Posts are timed in ${config.publishing.timezone}, but this computer is set to ${system}`,
+      detail:
+        'Reel Studio shows your computer’s time, so posts would go out at other hours than you see. Use one timezone for both.',
+    })
 
   // Instagram on its own direct login doesn't need Facebook: then Facebook set-up is only a suggestion.
   const fbOptional = instagramMode(pub) === 'direct'
@@ -964,4 +976,25 @@ function reasonOf(error: string | null): string {
       .trim()
       .slice(0, 80) || 'unknown'
   )
+}
+
+/** The computer's timezone (the window shows times in it). */
+export function systemTimezone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null
+  } catch {
+    return null
+  }
+}
+
+/** Two timezone names that keep the same clock (now and half a year on, for daylight saving). */
+export function sameClock(a: string, b: string, now: Date): boolean {
+  if (a === b) return true
+  const at = (zone: string, d: DateTime) => d.setZone(zone)
+  const t0 = DateTime.fromJSDate(now)
+  const t1 = t0.plus({ months: 6 })
+  const za = at(a, t0)
+  const zb = at(b, t0)
+  if (!za.isValid || !zb.isValid) return true
+  return za.offset === zb.offset && at(a, t1).offset === at(b, t1).offset
 }

@@ -96,7 +96,7 @@ export function CalendarScreen() {
     <div data-testid="publish-calendar">
       <PageHeader
         title="Calendar"
-        sub={slots ? `Posting slots: ${slots}` : undefined}
+        sub={`${slots ? `Posting slots: ${slots} · ` : ''}times in ${Intl.DateTimeFormat().resolvedOptions().timeZone}`}
         actions={
           <>
             <div className="w-40">
