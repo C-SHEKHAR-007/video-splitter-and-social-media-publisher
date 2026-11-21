@@ -73,6 +73,10 @@ interface PublishState {
   afterExport: AfterExport
   setMode: (mode: Mode) => void
   go: (screen: PublishScreen) => void
+  /** Just these videos in the Queue (from Home's "Show"), selected, until cleared. */
+  focus: { ids: number[]; label: string } | null
+  showVideos: (ids: number[], label: string) => void
+  clearFocus: () => void
   openVideo: (id: number | null) => void
   /** The open video has edits not saved yet: closing it or opening another one asks first. */
   videoDirty: boolean
@@ -121,7 +125,10 @@ export const usePublishStore = create<PublishState>()((set, get) => ({
   error: null,
   afterExport: loadAfterExport(),
   setMode: (mode) => set({ mode: rememberMode(mode) }),
-  go: (screen) => set({ mode: rememberMode('publish'), screen }),
+  go: (screen) => set({ mode: rememberMode('publish'), screen, focus: null }),
+  focus: null,
+  showVideos: (ids, label) => set({ mode: rememberMode('publish'), screen: 'queue', focus: { ids, label } }),
+  clearFocus: () => set({ focus: null }),
   openVideo: (videoId) => {
     const s = get()
     if (!s.videoDirty || videoId === s.videoId) return set({ videoId })

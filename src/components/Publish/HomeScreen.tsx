@@ -9,8 +9,10 @@ import {
   Library,
   Radio,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldAlert,
+  SkipForward,
   XCircle,
 } from 'lucide-react'
 import type { AttentionItem } from '@shared/publishing'
@@ -24,6 +26,7 @@ import { Badge, Card, Empty, ErrorNote, FileName, Meter, PageHeader, PlatformMar
 import { countdown, useNow } from '../Home/effects'
 import { PipelineFlow } from './PipelineFlow'
 import { relative, when } from './format'
+import { notifyUndo, snapshotPlans } from './undo'
 
 export function HomeScreen() {
   const overview = usePublishStore((s) => s.overview)
@@ -141,7 +144,13 @@ export function HomeScreen() {
                       className="flex min-w-0 flex-1 text-left hover:underline"
                       onClick={() => usePublishStore.getState().openVideo(n.videoId)}
                     >
-                      <FileName name={n.filename} />
+                      {n.label ? (
+                        <span className="truncate" title={n.filename} data-testid="next-label">
+                          {n.label}
+                        </span>
+                      ) : (
+                        <FileName name={n.filename} />
+                      )}
                     </button>
                     {i === 0 ? (
                       <Countdown at={n.at} />
@@ -174,6 +183,14 @@ export function HomeScreen() {
 
 function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number }) {
   const go = usePublishStore((s) => s.go)
+  const showVideos = usePublishStore((s) => s.showVideos)
+  // The Queue with just these videos (selected), or the whole Queue when the item names none.
+  const show = () => (item.videoIds?.length ? showVideos(item.videoIds, item.title) : go('queue'))
+  const showButton = (
+    <Button data-testid="attention-show" onClick={show}>
+      Show
+    </Button>
+  )
   const notify = useUiStore((s) => s.notify)
   const [catchUp, setCatchUp] = useState(false)
   const [plan, setPlan] = useState(false)
@@ -266,12 +283,68 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
       case 'scheduler':
         return <Button onClick={() => go('jobs')}>Open jobs</Button>
       case 'failed':
+      case 'instagram-failed': {
+        const ids = item.videoIds
+        const facebook = item.kind === 'failed'
+        return (
+          <span className="flex shrink-0 gap-2">
+            <Button
+              data-testid="attention-retry"
+              icon={<RotateCcw size={13} />}
+              onClick={() =>
+                void act(
+                  facebook ? pub('retry', { ids }) : pub('instagramRetry', { ids }),
+                  (r) => `${r.reset} failed post(s) reset: they go out again with the next run`,
+                )
+              }
+            >
+              Retry all
+            </Button>
+            {showButton}
+          </span>
+        )
+      }
+      case 'newer-export':
+        return (
+          <span className="flex shrink-0 gap-2">
+            <Button
+              data-testid="attention-skip-older"
+              icon={<SkipForward size={13} />}
+              onClick={async () => {
+                const ids = item.videoIds ?? []
+                if (
+                  !ids.length ||
+                  !(await askConfirm({
+                    title: `Skip ${ids.length} older part(s)?`,
+                    message:
+                      'They were exported again since: the newer parts are in the queue. The older ones won’t go to Facebook or Instagram (you can undo it right after).',
+                    confirmLabel: 'Skip them',
+                  }))
+                )
+                  return
+                try {
+                  const before = await snapshotPlans(ids)
+                  const r = await pub('bulkUpdate', {
+                    ids,
+                    patch: { action: 'SKIP', scheduledAt: null, instagram: { action: 'SKIP' } },
+                  })
+                  notifyUndo(`Skipped ${r.updated} older part(s)`, before, {
+                    facebook: true,
+                    instagram: true,
+                  })
+                } catch (err) {
+                  notify(errorText(err), 'warn')
+                }
+              }}
+            >
+              Skip older parts
+            </Button>
+            {showButton}
+          </span>
+        )
       case 'held':
       case 'missing-files':
-      case 'newer-export':
-        return <Button onClick={() => go('queue')}>Show</Button>
-      case 'instagram-failed':
-        return <Button onClick={() => go('instagram')}>Show</Button>
+        return showButton
       case 'stuck':
         return (
           <Button

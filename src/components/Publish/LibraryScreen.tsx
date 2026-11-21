@@ -33,6 +33,7 @@ import { Button } from '../ui/Button'
 import { NotSetUp } from './HomeScreen'
 import { AutoScheduleDialog, BulkEditDialog, CsvImportDialog, PublishPlanDialog } from './dialogs'
 import { ShiftTimesDialog } from './SeriesDialogs'
+import { notifyUndo, snapshotPlans } from './undo'
 import { Badge, Empty, ErrorNote, PageHeader, PlatformMark, Spinner, StateBadge } from './ui'
 import { inputClass, relative, when } from './format'
 
@@ -53,14 +54,25 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [sendIds, setSendIds] = useState<number[] | null>(null)
   const [limit, setLimit] = useState(200)
-
-  const filter: VideoFilter = {
-    ...(q ? { q } : {}),
-    ...(state ? { states: [state] } : mode === 'queue' ? { states: QUEUE_STATES } : {}),
-    ...(ig !== 'any' ? { instagram: ig } : {}),
-    ...(target ? { target } : {}),
-    ...(project ? { project } : {}),
+  // From Home's "Show": just those videos, already selected so the bulk actions apply to them.
+  const focus = usePublishStore((s) => (mode === 'queue' ? s.focus : null))
+  const clearFocus = usePublishStore((s) => s.clearFocus)
+  const [focusKey, setFocusKey] = useState<string | null>(null)
+  const key = focus ? focus.ids.join(',') : null
+  if (key !== focusKey) {
+    setFocusKey(key)
+    setSelected(new Set(focus?.ids ?? []))
   }
+
+  const filter: VideoFilter = focus
+    ? { ids: focus.ids }
+    : {
+        ...(q ? { q } : {}),
+        ...(state ? { states: [state] } : mode === 'queue' ? { states: QUEUE_STATES } : {}),
+        ...(ig !== 'any' ? { instagram: ig } : {}),
+        ...(target ? { target } : {}),
+        ...(project ? { project } : {}),
+      }
   const { data, error, loading } = usePublishQuery('listVideos', { filter, limit })
   const items = useMemo(() => data?.items ?? [], [data])
   const groups = useMemo(
@@ -181,7 +193,22 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
 
       {!setUp && mode === 'queue' && items.length === 0 && <NotSetUp />}
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      {focus && (
+        <div
+          className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-accent/30 bg-accent-soft px-3 py-2 text-[12px]"
+          data-testid="queue-focus"
+        >
+          <span>
+            Showing <span className="font-semibold">{focus.label}</span> ({focus.ids.length}), selected: the
+            actions below apply to them.
+          </span>
+          <Button className="ml-auto" data-testid="queue-focus-clear" onClick={clearFocus}>
+            Show everything
+          </Button>
+        </div>
+      )}
+
+      <div className={`mb-3 flex flex-wrap items-center gap-2 ${focus ? 'hidden' : ''}`}>
         <input
           className={`${inputClass} w-64`}
           placeholder="Search file, caption, project…"
@@ -299,16 +326,20 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
                 await askConfirm({
                   title: `Clear the Facebook times of ${ids.length} video(s)?`,
                   message:
-                    'Their planned times are removed (posts already sent to Facebook keep theirs). Plan them again with Schedule.',
+                    'Their planned times are removed (posts already sent to Facebook keep theirs). You can undo it right after.',
                   confirmLabel: 'Clear times',
                   tone: 'danger',
                 })
               )
-                void tell(pub('scheduleClear', { ids }), (r) =>
-                  r.cleared
-                    ? `Cleared the time of ${r.cleared} video(s)`
-                    : 'None of them had a time to clear',
-                )
+                try {
+                  const before = await snapshotPlans(ids)
+                  const r = await pub('scheduleClear', { ids })
+                  if (r.cleared)
+                    notifyUndo(`Cleared the time of ${r.cleared} video(s)`, before, { facebook: true })
+                  else notify('None of them had a time to clear')
+                } catch (err) {
+                  notify(errorText(err), 'warn')
+                }
             }}
           >
             Clear times
@@ -322,16 +353,22 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
                 await askConfirm({
                   title: `Don’t post ${ids.length} video(s) on Facebook?`,
                   message:
-                    'They are skipped on Facebook and lose their Facebook times; Instagram is unchanged. Plan them again to undo.',
+                    'They are skipped on Facebook and lose their Facebook times; Instagram is unchanged. You can undo it right after.',
                   confirmLabel: 'Skip Facebook',
                   tone: 'danger',
                 })
               )
-                void tell(
-                  pub('bulkUpdate', { ids, patch: { action: 'SKIP', scheduledAt: null } }),
-                  (r) =>
+                try {
+                  const before = await snapshotPlans(ids)
+                  const r = await pub('bulkUpdate', { ids, patch: { action: 'SKIP', scheduledAt: null } })
+                  notifyUndo(
                     `${r.updated} video(s) won’t go to Facebook${r.skipped.length ? `; ${r.skipped.length} unchanged (${r.skipped[0]?.reason})` : ''}`,
-                )
+                    before,
+                    { facebook: true },
+                  )
+                } catch (err) {
+                  notify(errorText(err), 'warn')
+                }
             }}
           >
             Skip Facebook
