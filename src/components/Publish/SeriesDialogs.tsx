@@ -2,10 +2,12 @@ import { useState, type ReactNode } from 'react'
 import { CalendarClock, MoveHorizontal, Plus, X } from 'lucide-react'
 import type { SeriesSummary } from '@shared/publishing'
 import { act, pub, usePublishQuery } from '@/store/publishStore'
+import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { Modal } from './Modal'
 import { ErrorNote, FileName, PlatformMark } from './ui'
 import { inputClass, when } from './format'
+import { notifyUndo, snapshotPlans } from './undo'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -55,12 +57,14 @@ export function SeriesScheduleDialog({ series, onClose }: { series: SeriesSummar
 
   const apply = async () => {
     setSaving(true)
-    const r = await act(
-      pub('seriesSchedule', { ...params, apply: true }),
-      (v) => `${series.name}: ${v.rows.length} episode(s) scheduled`,
-    )
+    const before = await snapshotPlans(plan?.rows.map((r) => r.videoId) ?? []).catch(() => null)
+    const r = await act(pub('seriesSchedule', { ...params, apply: true }))
     setSaving(false)
-    if (r) onClose()
+    if (!r) return
+    const text = `${series.name}: ${r.rows.length} episode(s) scheduled`
+    if (before) notifyUndo(text, before, { facebook, instagram })
+    else useUiStore.getState().notify(text)
+    onClose()
   }
 
   return (
@@ -308,12 +312,14 @@ export function ShiftTimesDialog({
 
   const apply = async () => {
     setSaving(true)
-    const r = await act(
-      pub('shiftTimes', { ...params, apply: true }),
-      (v) => `Moved ${v.rows.length} post(s)`,
-    )
+    const before = await snapshotPlans(plan?.rows.map((r) => r.videoId) ?? []).catch(() => null)
+    const r = await act(pub('shiftTimes', { ...params, apply: true }))
     setSaving(false)
-    if (r) onClose()
+    if (!r) return
+    const text = `Moved ${r.rows.length} post(s)`
+    if (before) notifyUndo(text, before, { facebook, instagram })
+    else useUiStore.getState().notify(text)
+    onClose()
   }
 
   return (

@@ -6,6 +6,7 @@ import { act, pub } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { Portal } from '../ui/Portal'
+import { notifyUndo, snapshotPlans } from './undo'
 import { fromLocalInput, inputClass, relative, toLocalInput, when } from './format'
 
 /*
@@ -32,6 +33,8 @@ async function change(
   scheduledAt: string | null | undefined,
   done: string,
 ): Promise<boolean> {
+  // Noted first, so the message can offer Undo.
+  const before = await snapshotPlans([id]).catch(() => null)
   const r = await act(pub('bulkUpdate', { ids: [id], patch: patchFor(platform, action, scheduledAt) }))
   if (!r) return false
   const refused = r.skipped[0]
@@ -39,7 +42,8 @@ async function change(
     useUiStore.getState().notify(refused.reason, 'warn')
     return false
   }
-  useUiStore.getState().notify(done)
+  if (before) notifyUndo(done, before, { [platform]: true })
+  else useUiStore.getState().notify(done)
   return true
 }
 
