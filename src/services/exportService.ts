@@ -52,6 +52,7 @@ export async function buildBatch(
       endFrame: part.endFrame,
       fileName,
       pngIndex,
+      ...(part.exportNumber ? { partNumber: part.exportNumber, partTotal: total } : {}),
     })
     opts.onProgress?.(i + 1, jobs.length)
   }

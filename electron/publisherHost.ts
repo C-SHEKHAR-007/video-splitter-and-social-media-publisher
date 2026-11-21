@@ -118,10 +118,12 @@ export class PublisherHost {
       runId: relative(join(projectDir, 'exports'), runDir),
       projectName: manifest.projectName,
       part: {
-        // Its number among the parts exported (excluded parts aren't in the run): "Part 3/8".
+        // The number the design shows ("Part 11/49"), even when only some parts were exported. Older
+        // runs didn't record it: their number among the parts exported.
         index:
+          job.partNumber ??
           [...manifest.jobs].sort((a, b) => a.partIndex - b.partIndex).findIndex((j) => j.id === job.id) + 1,
-        total: manifest.jobs.length,
+        total: job.partTotal ?? manifest.jobs.length,
         label: job.label,
         fileName: job.fileName,
         durationSec: job.durationSec,

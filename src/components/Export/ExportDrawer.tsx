@@ -332,7 +332,7 @@ export function ExportDrawer() {
             </p>
           </Section>
 
-          {source && <AfterExportSection jobs={jobs} />}
+          {source && <AfterExportSection jobs={jobs} totalParts={includedCount(parts)} />}
 
           <Section title="Checks">
             {checks === null ? (

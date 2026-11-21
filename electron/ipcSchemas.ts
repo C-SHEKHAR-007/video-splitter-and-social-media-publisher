@@ -63,6 +63,8 @@ export const exportBatchSchema = z
           endFrame: z.number().int().positive(),
           fileName,
           pngIndex: z.number().int().nonnegative(),
+          partNumber: z.number().int().positive().max(100_000).optional(),
+          partTotal: z.number().int().positive().max(100_000).optional(),
         }),
       )
       .min(1)

@@ -46,6 +46,12 @@ export interface RunJob {
   attempts: number
   durationSec: number
   error?: string
+  /**
+   * Its number among the project's included parts, and how many there are: what the design's
+   * "Part {part}/{total}" shows, even when only some parts are exported. Absent in older runs.
+   */
+  partNumber?: number
+  partTotal?: number
 }
 
 /** Everything needed to run (or re-run) an export exactly as it was asked for. */

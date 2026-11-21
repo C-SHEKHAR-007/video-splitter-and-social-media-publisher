@@ -119,6 +119,7 @@ export class ExportQueue {
               status: 'waiting',
               attempts: 0,
               durationSec: ((endFrame - j.startFrame) * info.fps.den) / info.fps.num,
+              ...(j.partNumber && j.partTotal ? { partNumber: j.partNumber, partTotal: j.partTotal } : {}),
             }
           }),
         }

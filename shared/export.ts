@@ -28,6 +28,12 @@ export interface ExportJobSpec {
   fileName: string
   /** Index into ExportBatch.pngs for this part's composited frame PNG. */
   pngIndex: number
+  /**
+   * Its number among the project's included parts, and how many there are: what the design's
+   * "Part {part}/{total}" shows, even when only some parts are exported. Absent in older runs.
+   */
+  partNumber?: number
+  partTotal?: number
 }
 
 export interface ExportBatch {

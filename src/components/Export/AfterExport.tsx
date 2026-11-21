@@ -12,7 +12,7 @@ import { Segmented } from '../ui/controls'
 import { PlatformMark } from '../Publish/ui'
 
 /** "After export": send each part to publishing as it finishes, with a caption template and a schedule. */
-export function AfterExportSection({ jobs }: { jobs: PlannedJob[] }) {
+export function AfterExportSection({ jobs, totalParts }: { jobs: PlannedJob[]; totalParts?: number }) {
   const after = usePublishStore((s) => s.afterExport)
   const set = usePublishStore((s) => s.setAfterExport)
   const setUp = usePublishStore((s) => s.overview?.setUp ?? false)
@@ -22,9 +22,11 @@ export function AfterExportSection({ jobs }: { jobs: PlannedJob[] }) {
   const sets = usePublishQuery('hashtagSets', {}, { live: 'none', enabled: after.enabled })
   const igMax = useInstagramMaxSeconds()
   const tooLong = jobs.filter((j) => j.part.duration > igMax + 0.5).length
+  // The first part being exported, numbered as its design will show it.
+  const first = jobs[0]?.part
   const sample = after.captionTemplate
-    .replaceAll('{part}', '1')
-    .replaceAll('{total}', String(Math.max(1, jobs.length)))
+    .replaceAll('{part}', String(first?.exportNumber ?? 1))
+    .replaceAll('{total}', String(totalParts ?? Math.max(1, jobs.length)))
     .replaceAll('{name}', 'Project')
     .replaceAll('{label}', jobs[0]?.part.name ?? 'Part 1')
 
