@@ -69,11 +69,20 @@ function PublishingSettings() {
   const { data, error } = usePublishQuery('settings', {}, { live: 'settings' })
   if (error) return <ErrorNote>{error}</ErrorNote>
   if (!data) return <Spinner />
-  return <SettingsForm key={JSON.stringify(data)} data={data} />
+  return <SettingsForm data={data} />
 }
 
 function SettingsForm({ data }: { data: SettingsView }) {
   const [values, setValues] = useState<Record<string, string>>(data.values)
+  // Settings change elsewhere too (a login, a token renewal, another screen): take the new values and
+  // keep the fields being edited, instead of starting the form afresh.
+  const [base, setBase] = useState(data.values)
+  if (JSON.stringify(base) !== JSON.stringify(data.values)) {
+    const merged: Record<string, string> = { ...data.values }
+    for (const [k, v] of Object.entries(values)) if (v !== base[k]) merged[k] = v
+    setBase(data.values)
+    setValues(merged)
+  }
   const [secret, setSecret] = useState('')
   const [problems, setProblems] = useState<string[]>([])
   const notify = useUiStore((s) => s.notify)
