@@ -2,7 +2,7 @@
 
 Local-only Electron app whose core job is **splitting a video into parts**, and (since 0.5.0) **publishing them to Facebook and Instagram**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
-The full spec is `docs/PLAN.md` (v2 plus revisions 3–12 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
+The full spec is `docs/PLAN.md` (v2 plus revisions 3–13 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
 
 ## Commands
 - `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
@@ -71,3 +71,4 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–12 at the top). Read the 
 - [x] Revision 10 (0.5.6): light mode (Dark / Light / Match system), theme tokens only, light pass in the UI tour
 - [x] Revision 11: Instagram Reels over 90 s by link through video storage (Azure Blob or S3 / R2), up to 15 min
 - [x] Revision 12: run the queue from the lists (move a post's time, Post now, Skip, right in the row)
+- [x] Revision 13: numbered captions in bulk (`{n}`, `{part}`, `{total}` in Caption & platforms)

@@ -139,7 +139,9 @@ Light or dark: the sun/moon button in the header switches between **Dark** (the 
    anything is waiting), or turn on **Autopilot for Facebook** (Home → Automatic publishing, or in the
    export drawer) and planned posts are sent by themselves. Instagram posts are prepared and posted by
    the background loop at their time. In the Instagram queue and Facebook's planned list you can click
-   a post's time to move it, or use **Post now** / **Skip** at the end of its row.
+   a post's time to move it, or use **Post now** / **Skip** at the end of its row. To caption many
+   parts at once, select them and use **Caption & platforms**: `Episode {n}` numbers them 1, 2, 3… in
+   file-name order (or posting order, from any start), `{part}` / `{total}` use each part's own number.
 4. **Follow** it in Home (attention list, next posts, limits), Jobs, Activity and Analytics. Closing the
    window while posts are scheduled keeps Reel Studio in the tray (Settings → Background).
 

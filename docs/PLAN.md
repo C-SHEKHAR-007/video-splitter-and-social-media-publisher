@@ -461,6 +461,27 @@ Learned from Agentry One's design language and applied across Studio and Publish
 - **Tests:** `tests/e2e/postControls.test.ts` (move, past time refused, skip and plan again, post now
   goes live, Facebook move / skip / post now through the Send plan).
 
+### Revision 13: numbered captions in bulk
+- **Why:** many parts of one story need the same caption with their own episode number.
+- **Caption & platforms** (Queue / Library, any selection) fills numbers per video: `{n}` counts
+  1, 2, 3… in file-name order (natural: part 2 before part 10) or posting-time order, from a chosen
+  start; `{part}` is the export's part number, else the number after part/ep/episode in the file name
+  (a trailing " (2)" copy marker is ignored), else `{n}`; `{total}` is the export's count, else the
+  highest part number, and can be typed. Token buttons insert them; a preview shows the first captions
+  and the last before Apply. Up to 500 videos at a time.
+- **Code:** `shared/captionNumbers.ts` (pure, `tests/unit/captionNumbers.test.ts`); `listVideos` takes
+  a `filter.ids`; each video is saved through `bulkUpdate` with its own caption, so the publisher's
+  rules still apply per video. **Test:** `tests/e2e/numberedCaptions.test.ts`.
+- **Fixes in 0.5.9:**
+  - After export captions now carry the number the part's design shows: exporting parts 11–49 of 49
+    captions them "Part 11/49", not "Part 1/39". Each export job records `partNumber` / `partTotal`
+    (its number among the project's included parts), the run manifest keeps them, and
+    `publisherHost.partDone` uses them (older runs fall back to the position in the run). The drawer's
+    caption example uses the same numbers. Test: `tests/e2e/partialExportNumbers.test.ts`.
+  - Home's "Start from a video" always starts a new project (`startFromVideo`): with a project open it
+    used to import into that project, replacing its video and clearing its splits. The file is picked
+    first, so cancelling changes nothing. Test: `tests/e2e/home.test.ts`.
+
 ## 1. Goal
 
 Import one landscape video, then:
