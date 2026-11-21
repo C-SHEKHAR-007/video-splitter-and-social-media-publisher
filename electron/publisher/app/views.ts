@@ -122,6 +122,7 @@ export function summaries(pub: Publisher, ids: number[]): VideoSummary[] {
 export function listVideos(pub: Publisher, filter: VideoFilter = {}, cursor = 0, limit = 100): VideoPage {
   const ig = postsByVideo(pub)
   const q = filter.q?.trim().toLowerCase()
+  const only = filter.ids ? new Set(filter.ids) : null
   const rows = pub.db
     .select()
     .from(videos)
@@ -129,6 +130,7 @@ export function listVideos(pub: Publisher, filter: VideoFilter = {}, cursor = 0,
     .all()
     .filter((v) => {
       const p = ig.get(v.id)
+      if (only && !only.has(v.id)) return false
       if (
         q &&
         !`${v.filename} ${v.caption ?? ''} ${v.title ?? ''} ${v.sourceProject ?? ''}`

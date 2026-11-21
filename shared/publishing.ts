@@ -181,6 +181,8 @@ export const VideoFilterSchema = z.object({
   hasCaption: z.boolean().optional(),
   from: z.string().max(40).optional(),
   to: z.string().max(40).optional(),
+  /** Just these videos (e.g. a selection). */
+  ids: z.array(z.number().int().positive()).max(5000).optional(),
 })
 export type VideoFilter = z.infer<typeof VideoFilterSchema>
 

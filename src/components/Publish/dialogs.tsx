@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   CsvImportView,
   PublishPlan,
@@ -6,7 +6,15 @@ import type {
   ScheduleOrder,
   SchedulePlanView,
   VideoPatch,
+  VideoSummary,
 } from '@shared/publishing'
+import {
+  hasNumberTokens,
+  impliedTotal,
+  numberCaptions,
+  orderForNumbering,
+  type NumberingOrder,
+} from '@shared/captionNumbers'
 import { platform } from '@/platform'
 import {
   durationLimitLabel,
@@ -358,10 +366,47 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
 }
 
 /** Caption template, hashtags and platforms for several videos at once. */
+/** Most videos the numbering loads at once (listVideos' page size). */
+const NUMBERING_MAX = 500
+
 export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () => void }) {
   const templates = usePublishQuery('captionTemplates', {}, { live: 'none' })
   const sets = usePublishQuery('hashtagSets', {}, { live: 'none' })
   const [caption, setCaption] = useState('')
+  const captionRef = useRef<HTMLTextAreaElement>(null)
+  // Numbered captions ("Episode {n}"): which order counts 1, 2, 3…, where it starts, and {total}.
+  const [order, setOrder] = useState<NumberingOrder>('name')
+  const [start, setStart] = useState('1')
+  const [total, setTotal] = useState('')
+  const numbered = hasNumberTokens(caption)
+  const selected = usePublishQuery(
+    'listVideos',
+    { filter: { ids }, limit: NUMBERING_MAX },
+    { live: 'none', enabled: numbered && ids.length <= NUMBERING_MAX },
+  )
+  const videos = selected.data?.items
+  const implied = videos ? impliedTotal(videos) : null
+  const numberedCaptions = useMemo(
+    () =>
+      numbered && videos
+        ? numberCaptions(caption, videos, {
+            order,
+            start: Math.max(0, Number.parseInt(start, 10) || 1),
+            total: Number.parseInt(total, 10) || undefined,
+          })
+        : null,
+    [numbered, videos, caption, order, start, total],
+  )
+  const insertToken = (token: string) => {
+    const el = captionRef.current
+    const at = el ? el.selectionStart : caption.length
+    const end = el ? el.selectionEnd : caption.length
+    setCaption(caption.slice(0, at) + token + caption.slice(end))
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(at + token.length, at + token.length)
+    })
+  }
   const [tags, setTags] = useState('')
   const [facebook, setFacebook] = useState<'keep' | 'REEL' | 'VIDEO' | 'none'>('keep')
   const [instagram, setInstagram] = useState<'keep' | 'same' | 'none'>('keep')
@@ -379,11 +424,28 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
       patch.action = 'SKIP'
       patch.scheduledAt = null
     }
+    if (numbered && (!numberedCaptions || numberedCaptions.size !== ids.length)) {
+      setError(
+        ids.length > NUMBERING_MAX
+          ? `Numbered captions work on up to ${NUMBERING_MAX} videos at a time.`
+          : 'Still loading the selected videos; try again in a moment.',
+      )
+      return
+    }
     setSaving(true)
     try {
       // Videos already sent to a platform can't change: count them and say why.
       const skipped = new Map<number, string>()
-      if (Object.keys(patch).length)
+      if (numberedCaptions)
+        // Each video gets its own caption (its number filled in); the rest of the patch is shared.
+        for (const id of ids) {
+          const r = await pub('bulkUpdate', {
+            ids: [id],
+            patch: { ...patch, caption: numberedCaptions.get(id) },
+          })
+          for (const s of r.skipped) skipped.set(s.id, s.reason)
+        }
+      else if (Object.keys(patch).length)
         for (const s of (await pub('bulkUpdate', { ids, patch })).skipped) skipped.set(s.id, s.reason)
       if (instagram === 'same') await pub('instagramPlan', { offsetMinutes: 0, ids, apply: true })
       if (instagram === 'none')
@@ -446,12 +508,88 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
             </select>
           </span>
           <textarea
+            ref={captionRef}
             rows={4}
+            data-testid="bulk-caption"
             className="w-full rounded-md border border-line bg-app px-2 py-1.5 focus:border-faint focus:outline-none"
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
           />
         </label>
+        <div className="-mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
+          <span>Number each video:</span>
+          {(
+            [
+              ['{n}', '1, 2, 3… in the order below'],
+              ['{part}', 'the part number (from the export or the file name)'],
+              ['{total}', 'how many parts there are'],
+            ] as const
+          ).map(([token, help]) => (
+            <button
+              key={token}
+              type="button"
+              data-testid={`bulk-token-${token.slice(1, -1)}`}
+              title={`Insert ${token}: ${help}`}
+              className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] hover:border-faint hover:text-fg"
+              onClick={() => insertToken(token)}
+            >
+              {token}
+            </button>
+          ))}
+          <span className="text-faint">
+            e.g. “Episode {'{n}'} 🔥” or “Part {'{part}'}/{'{total}'}”
+          </span>
+        </div>
+        {numbered && (
+          <div
+            className="grid gap-2 rounded-lg border border-accent/30 bg-accent-soft p-2.5"
+            data-testid="bulk-numbering"
+          >
+            <div className="flex flex-wrap items-end gap-3 text-[12px]">
+              <label className="grid gap-1">
+                <span className="text-muted">Count in the order of</span>
+                <select
+                  className={`${inputClass} h-7`}
+                  data-testid="bulk-number-order"
+                  value={order}
+                  onChange={(e) => setOrder(e.target.value as NumberingOrder)}
+                >
+                  <option value="name">File name (part 2 before part 10)</option>
+                  <option value="time">Posting time</option>
+                </select>
+              </label>
+              <label className="grid gap-1">
+                <span className="text-muted">{'{n}'} starts at</span>
+                <input
+                  className={`${inputClass} h-7 w-20`}
+                  data-testid="bulk-number-start"
+                  inputMode="numeric"
+                  value={start}
+                  onChange={(e) => setStart(e.target.value.replace(/\D/g, ''))}
+                />
+              </label>
+              {caption.includes('{total}') && (
+                <label className="grid gap-1">
+                  <span className="text-muted">{'{total}'}</span>
+                  <input
+                    className={`${inputClass} h-7 w-20`}
+                    data-testid="bulk-number-total"
+                    inputMode="numeric"
+                    placeholder={implied ? String(implied) : ''}
+                    value={total}
+                    onChange={(e) => setTotal(e.target.value.replace(/\D/g, ''))}
+                  />
+                </label>
+              )}
+            </div>
+            <NumberingPreview
+              videos={videos}
+              captions={numberedCaptions}
+              order={order}
+              tooMany={ids.length > NUMBERING_MAX}
+            />
+          </div>
+        )}
         <label className="grid gap-1">
           <span className="flex items-center justify-between text-muted">
             Hashtags (empty = keep)
@@ -507,6 +645,44 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
         {error && <ErrorNote>{error}</ErrorNote>}
       </div>
     </Modal>
+  )
+}
+
+/** The first captions and the last one, as they will be saved. */
+function NumberingPreview(props: {
+  videos: VideoSummary[] | undefined
+  captions: Map<number, string> | null
+  order: NumberingOrder
+  tooMany: boolean
+}) {
+  if (props.tooMany)
+    return (
+      <p className="text-[12px] text-warn">
+        Numbered captions work on up to {NUMBERING_MAX} videos at a time.
+      </p>
+    )
+  if (!props.videos || !props.captions) return <p className="text-[12px] text-muted">Loading the videos…</p>
+  const ordered = orderForNumbering(props.videos, props.order)
+  const shown = ordered.length > 4 ? [...ordered.slice(0, 3), null, ordered[ordered.length - 1]!] : ordered
+  return (
+    <ul className="grid gap-1 text-[12px]" data-testid="bulk-number-preview">
+      {shown.map((v, i) =>
+        v ? (
+          <li key={v.id} className="flex min-w-0 items-baseline gap-2">
+            <span className="w-48 shrink-0 truncate text-faint" title={v.filename}>
+              {v.filename}
+            </span>
+            <span className="min-w-0 truncate text-fg" title={props.captions?.get(v.id)}>
+              {props.captions?.get(v.id)?.split('\n')[0]}
+            </span>
+          </li>
+        ) : (
+          <li key={`gap-${i}`} className="text-faint">
+            … {ordered.length - 4} more
+          </li>
+        ),
+      )}
+    </ul>
   )
 }
 
