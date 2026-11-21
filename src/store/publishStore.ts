@@ -22,6 +22,7 @@ export type Mode = 'home' | 'studio' | 'publish'
 export type PublishScreen =
   | 'home'
   | 'facebook'
+  | 'series'
   | 'queue'
   | 'library'
   | 'calendar'

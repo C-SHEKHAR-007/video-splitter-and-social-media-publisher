@@ -306,6 +306,7 @@ describe('UI tour at 1280×800', () => {
     for (const screen of [
       'home',
       'facebook',
+      'series',
       'queue',
       'library',
       'calendar',
@@ -455,6 +456,7 @@ describe('UI tour at 1280×800', () => {
       'home',
       'facebook',
       'instagram',
+      'series',
       'queue',
       'library',
       'calendar',

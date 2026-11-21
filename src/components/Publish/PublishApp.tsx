@@ -1,5 +1,15 @@
 import type { ReactNode } from 'react'
-import { Activity, BarChart3, CalendarDays, Cog, Gauge, Library, ListChecks, ListTodo } from 'lucide-react'
+import {
+  Activity,
+  BarChart3,
+  CalendarDays,
+  Cog,
+  Gauge,
+  Layers,
+  Library,
+  ListChecks,
+  ListTodo,
+} from 'lucide-react'
 import { usePublishStore, type PublishScreen } from '@/store/publishStore'
 import { ActivityScreen } from './ActivityScreen'
 import { AnalyticsScreen } from './AnalyticsScreen'
@@ -9,6 +19,7 @@ import { HomeScreen } from './HomeScreen'
 import { InstagramScreen } from './InstagramScreen'
 import { JobsScreen } from './JobsScreen'
 import { LibraryScreen } from './LibraryScreen'
+import { SeriesScreen } from './SeriesScreen'
 import { SettingsScreen } from './SettingsScreen'
 import { PlatformMark } from './ui'
 
@@ -30,6 +41,7 @@ const NAV: Array<{ label?: string; items: NavItem[] }> = [
   {
     label: 'Content',
     items: [
+      { screen: 'series', label: 'Series', icon: <Layers size={16} /> },
       { screen: 'queue', label: 'Queue', icon: <ListTodo size={16} /> },
       { screen: 'library', label: 'Library', icon: <Library size={16} /> },
       { screen: 'calendar', label: 'Calendar', icon: <CalendarDays size={16} /> },
@@ -97,6 +109,7 @@ export function PublishApp() {
       <div className="relative min-h-0 overflow-y-auto">
         <div className="mx-auto max-w-[1560px] px-7 py-6">
           {screen === 'home' && <HomeScreen />}
+          {screen === 'series' && <SeriesScreen />}
           {screen === 'queue' && <LibraryScreen mode="queue" />}
           {screen === 'library' && <LibraryScreen mode="library" />}
           {screen === 'calendar' && <CalendarScreen />}

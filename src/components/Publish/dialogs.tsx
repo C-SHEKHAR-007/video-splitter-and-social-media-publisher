@@ -369,10 +369,30 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
 /** Most videos the numbering loads at once (listVideos' page size). */
 const NUMBERING_MAX = 500
 
-export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () => void }) {
+export function BulkEditDialog({
+  ids,
+  onClose,
+  initialCaption = '',
+  initialTags = [],
+  applyTo,
+  onApplied,
+  title,
+}: {
+  ids: number[]
+  onClose: () => void
+  /** A series opens it with its saved caption and hashtags. */
+  initialCaption?: string
+  initialTags?: string[]
+  /** Only these get the changes; numbering still counts across all `ids` (a series' unsent episodes). */
+  applyTo?: number[]
+  /** After Apply: what was entered (a series keeps it as its caption). */
+  onApplied?: (caption: string, tags: string[]) => void
+  title?: string
+}) {
+  const targets = applyTo ?? ids
   const templates = usePublishQuery('captionTemplates', {}, { live: 'none' })
   const sets = usePublishQuery('hashtagSets', {}, { live: 'none' })
-  const [caption, setCaption] = useState('')
+  const [caption, setCaption] = useState(initialCaption)
   const captionRef = useRef<HTMLTextAreaElement>(null)
   // Numbered captions ("Episode {n}"): which order counts 1, 2, 3…, where it starts, and {total}.
   const [order, setOrder] = useState<NumberingOrder>('name')
@@ -407,7 +427,7 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
       el?.setSelectionRange(at + token.length, at + token.length)
     })
   }
-  const [tags, setTags] = useState('')
+  const [tags, setTags] = useState(initialTags.join(' '))
   const [facebook, setFacebook] = useState<'keep' | 'REEL' | 'VIDEO' | 'none'>('keep')
   const [instagram, setInstagram] = useState<'keep' | 'same' | 'none'>('keep')
   const igLimit = durationLimitLabel(useInstagramMaxSeconds())
@@ -438,7 +458,7 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
       const skipped = new Map<number, string>()
       if (numberedCaptions)
         // Each video gets its own caption (its number filled in); the rest of the patch is shared.
-        for (const id of ids) {
+        for (const id of targets) {
           const r = await pub('bulkUpdate', {
             ids: [id],
             patch: { ...patch, caption: numberedCaptions.get(id) },
@@ -446,19 +466,22 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
           for (const s of r.skipped) skipped.set(s.id, s.reason)
         }
       else if (Object.keys(patch).length)
-        for (const s of (await pub('bulkUpdate', { ids, patch })).skipped) skipped.set(s.id, s.reason)
-      if (instagram === 'same') await pub('instagramPlan', { offsetMinutes: 0, ids, apply: true })
-      if (instagram === 'none')
-        for (const s of (await pub('bulkUpdate', { ids, patch: { instagram: { action: null } } })).skipped)
+        for (const s of (await pub('bulkUpdate', { ids: targets, patch })).skipped)
           skipped.set(s.id, s.reason)
+      if (instagram === 'same') await pub('instagramPlan', { offsetMinutes: 0, ids: targets, apply: true })
+      if (instagram === 'none')
+        for (const s of (await pub('bulkUpdate', { ids: targets, patch: { instagram: { action: null } } }))
+          .skipped)
+          skipped.set(s.id, s.reason)
+      onApplied?.(caption, tags.split(/[\s,]+/).filter(Boolean))
       if (skipped.size === 0) {
-        notify(`Updated ${ids.length} video(s)`)
+        notify(`Updated ${targets.length} video(s)`)
         onClose()
         return
       }
       const [first] = skipped.entries()
       setError(
-        `${skipped.size} of ${ids.length} video(s) weren’t changed${
+        `${skipped.size} of ${targets.length} video(s) weren’t changed${
           first ? ` (#${first[0]}: ${first[1]})` : ''
         }. The others were updated.`,
       )
@@ -471,7 +494,7 @@ export function BulkEditDialog({ ids, onClose }: { ids: number[]; onClose: () =>
 
   return (
     <Modal
-      title={`Edit ${ids.length} video(s)`}
+      title={title ?? `Edit ${targets.length} video(s)`}
       onClose={onClose}
       footer={
         <>
