@@ -509,6 +509,24 @@ Learned from Agentry One's design language and applied across Studio and Publish
   timezone, after-last, re-plan with Instagram offset, shift, issues, settings),
   `tests/e2e/series.test.ts`; the UI tour visits Series in both themes.
 
+### Revision 15: nothing gets lost (0.6.1)
+- **Video panel:** one editor per video. A newer version from the publisher (the background loop,
+  another screen, our own save) is merged in: fields being edited keep the typed value, the rest take
+  the new one, and a note says so. Closing it (Escape, outside, X) or opening another video with unsaved
+  edits asks first (`publishStore.videoDirty`); just after Save nothing is asked. A "changed meanwhile"
+  conflict keeps the edits ("press Save again").
+- **Settings:** the form is no longer rebuilt on every settings event; outside changes merge the same
+  way, so a field being typed isn't reset and Save never reverts values changed elsewhere.
+- **Queue:** Clear times and Skip Facebook ask first, naming how many videos.
+- **Studio:** the Facebook + Instagram Reel preset turns on the project's safe area (it flipped an unused
+  flag) as one undo step; windows over Studio (export drawer, templates, test frame, history, shortcuts,
+  questions) are `aria-modal` dialogs and editing keys stand down while one is open (Delete removed a
+  layer behind the export drawer, S added a split); Escape closes the drawer, templates and test frame
+  (`useEscape`); clicking the timeline keeps the layer being styled selected (only a split is let go).
+- **Two clocks:** when the computer's timezone keeps another clock than TIMEZONE (compared by offset,
+  now and in six months), Home warns and offers "Use <the computer's zone>"; the Calendar names its zone.
+- **Tests:** `tests/e2e/nothingLost.test.ts` (each trap), `tests/publisher/unit/timezone.test.ts`.
+
 ## 1. Goal
 
 Import one landscape video, then:
