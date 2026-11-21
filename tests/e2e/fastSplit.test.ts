@@ -65,8 +65,9 @@ describe('fast split (no re-encoding)', () => {
   })
 
   it('shows keyframes on the timeline and snaps new cuts to them', async () => {
+    // Escape closes the export drawer.
     await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'Close export' }).click()
+    await page.getByTestId('export-drawer').waitFor({ state: 'detached' })
     await expect.poll(() => page.getByTestId('keyframe-ticks').locator('div').count()).toBe(4)
     await goToFrame(700)
     await page.keyboard.press('s')

@@ -138,7 +138,8 @@ function Track() {
   const startSeek = (e: ReactPointerEvent) => {
     if (e.button !== 0) return
     player.pause()
-    select({ kind: 'none' })
+    // Seeking keeps the layer (or video) being styled selected; only a selected split is let go.
+    if (useUiStore.getState().selection.kind === 'split') select({ kind: 'none' })
     const seek = (clientX: number) => player.seekFrame(secondsToFrame(Math.max(0, timeAt(clientX)), fps))
     seek(e.clientX)
     const move = (ev: PointerEvent) => seek(ev.clientX)

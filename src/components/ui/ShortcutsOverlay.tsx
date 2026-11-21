@@ -63,6 +63,9 @@ export function ShortcutsOverlay() {
       className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-scrim/60 backdrop-blur-sm"
       onClick={() => setOpen(false)}
       data-testid="shortcuts"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Keyboard shortcuts"
     >
       <div
         className="w-[720px] animate-dialog-in rounded-xl border border-line/80 bg-panel p-5 shadow-2xl shadow-shade/60"

@@ -43,6 +43,9 @@ export function HistoryDialog() {
     <div
       className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-scrim/60 p-8 backdrop-blur-sm"
       data-testid="history-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label="History"
     >
       <div className="flex max-h-full w-full max-w-[720px] animate-dialog-in flex-col rounded-xl border border-line/80 bg-panel shadow-2xl shadow-shade/60">
         <header className="flex items-center gap-2 border-b border-line px-4 py-3">

@@ -22,6 +22,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import { useEditorStore } from '@/store/editorStore'
 import { useExportStore } from '@/store/exportStore'
 import { useUiStore } from '@/store/uiStore'
+import { useEscape } from '@/hooks/useEscape'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { formatClock, formatDuration, fpsValue } from '@/utils/time'
 import { Segmented, Select, Toggle } from '../ui/controls'
@@ -46,6 +47,7 @@ export function ExportDrawer() {
   const [checks, setChecks] = useState<Check[] | null>(null)
   const [deselected, setDeselected] = useState<Set<number>>(new Set())
   const settings = project.export
+  useEscape(() => setOpen(false), open)
   const out = outputSize(project)
   const fast = settings.mode === 'copy'
   const fastErrors = useFastSplitErrors()
@@ -99,7 +101,13 @@ export function ExportDrawer() {
     formatFilename(settings.filenamePattern, { name: project.name, n: 1, total: 1, part: 'Part 1' })
 
   return (
-    <div className="fixed inset-0 z-40" data-testid="export-drawer">
+    <div
+      className="fixed inset-0 z-40"
+      data-testid="export-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Export"
+    >
       <div
         data-testid="export-drawer-backdrop"
         className="absolute inset-0 animate-overlay-in bg-scrim/50 backdrop-blur-[2px]"

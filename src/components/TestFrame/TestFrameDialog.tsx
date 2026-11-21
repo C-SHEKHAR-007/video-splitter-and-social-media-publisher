@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
+import { useEscape } from '@/hooks/useEscape'
 import { computeLayout } from '@/layout/computeLayout'
 import { platform } from '@/platform'
 import { ensureFonts } from '@/render/fonts'
@@ -24,6 +25,7 @@ export function TestFrameDialog({ onClose }: { onClose: () => void }) {
   const exportRef = useRef<HTMLCanvasElement>(null)
   const diffRef = useRef<HTMLCanvasElement>(null)
   const [status, setStatus] = useState<'working' | 'done' | 'error'>('working')
+  useEscape(onClose)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<CompareResult | null>(null)
   const [view, setView] = useState<View>('side')
@@ -96,6 +98,9 @@ export function TestFrameDialog({ onClose }: { onClose: () => void }) {
     <div
       className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-scrim/70 p-6 backdrop-blur-sm"
       data-testid="test-frame-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Test frame"
       data-status={status}
     >
       <div className="flex h-full max-h-[900px] w-full max-w-[1100px] animate-dialog-in flex-col rounded-xl border border-line/80 bg-panel shadow-2xl shadow-shade/60">

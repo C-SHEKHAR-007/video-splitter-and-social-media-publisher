@@ -94,10 +94,9 @@ describe('Phase 6: export manager drawer', () => {
       )
     // Warnings don't block.
     expect(await page.getByTestId('export-start').isDisabled()).toBe(false)
+    // Escape closes the drawer (and only the drawer: the layer behind stays selected).
     await page.keyboard.press('Escape')
-    await page
-      .getByTestId('export-drawer-backdrop')
-      .click({ position: { x: 10, y: 10 } })
+    await page.getByTestId('export-drawer').waitFor({ state: 'detached' })
     await page.keyboard.press('Control+z')
     await page.keyboard.press('Control+z')
     await page.keyboard.press('Control+z')

@@ -50,6 +50,9 @@ export function useKeyboardShortcuts(): void {
         return
       }
       if (isTyping(e.target)) return
+      // A window is open over Studio (export drawer, templates, test frame, history, a question): editing
+      // keys belong to it, not to the project behind it (Delete would remove a layer, S add a split).
+      if (document.querySelector('[aria-modal="true"]')) return
       const editor = useEditorStore.getState()
       const layerId = selectedLayerId()
 

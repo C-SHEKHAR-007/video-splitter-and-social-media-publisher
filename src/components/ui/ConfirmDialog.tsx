@@ -20,6 +20,8 @@ export function ConfirmDialog() {
     <div
       className="fixed inset-0 z-[60] flex animate-overlay-in items-center justify-center bg-scrim/60 backdrop-blur-sm"
       data-testid="confirm-dialog"
+      role="alertdialog"
+      aria-modal="true"
     >
       <div
         role="alertdialog"

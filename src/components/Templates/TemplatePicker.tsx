@@ -17,6 +17,7 @@ import {
 import { askConfirm } from '@/store/confirmStore'
 import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
+import { useEscape } from '@/hooks/useEscape'
 
 /** Previews fit a 176 × 310 box whatever the template's canvas shape. */
 const BOX = { width: 176, height: 310 }
@@ -95,6 +96,7 @@ export function TemplatePicker({ onClose }: { onClose: () => void }) {
   const applyTemplate = useEditorStore((s) => s.applyTemplate)
   const notify = useUiStore((s) => s.notify)
   const select = useUiStore((s) => s.select)
+  useEscape(onClose)
   const [templates, setTemplates] = useState<Template[] | null>(null)
   const [name, setName] = useState('')
   const refresh = () => void listTemplates().then(setTemplates)
@@ -140,6 +142,9 @@ export function TemplatePicker({ onClose }: { onClose: () => void }) {
     <div
       className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-scrim/60 p-8 backdrop-blur-sm"
       data-testid="template-picker"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Templates"
     >
       <div className="flex max-h-full w-full max-w-[920px] animate-dialog-in flex-col rounded-xl border border-line/80 bg-panel shadow-2xl shadow-shade/60">
         <header className="flex items-center border-b border-line px-4 py-3">

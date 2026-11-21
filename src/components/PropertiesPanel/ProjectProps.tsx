@@ -5,6 +5,7 @@ import { CANVAS_PRESETS } from '@/models/canvasPresets'
 import type { Background } from '@/models/project'
 import { fileToAsset, pickImageFile } from '@/services/importImage'
 import { useEditorStore } from '@/store/editorStore'
+import { beginTransaction, commitTransaction } from '@/store/transactions'
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { PanelSection } from '../ui/Panel'
@@ -66,9 +67,13 @@ export function CanvasProps() {
         title="9:16 at 1080 × 1920, safe area shown, parts at most 90 s (Instagram’s Reel limit)"
         className="mb-2 h-7 w-full rounded-md border border-line bg-raised text-[12px] text-muted hover:text-fg"
         onClick={() => {
+          // Grouped: one undo step for the whole preset.
+          beginTransaction()
           setCanvasSize('9:16')
           useEditorStore.getState().setExportSettings({ maxPartSeconds: 90 })
-          if (!useUiStore.getState().showSafeArea) useUiStore.getState().toggleSafeArea()
+          // The project's own guide (shown on the stage, checked before export).
+          useEditorStore.getState().setSafeAreaEnabled(true)
+          commitTransaction()
         }}
       >
         Facebook + Instagram Reel
