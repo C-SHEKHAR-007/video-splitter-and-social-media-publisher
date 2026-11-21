@@ -45,6 +45,7 @@ import { quotaFreesAt, quotaUsed, uploadsFreeAt, uploadsUsed } from '../core/sch
 import { MIN_SCHEDULE_LEAD_MS } from '../core/scheduling/windows.js'
 import type { Publisher } from './context.js'
 import { directToken, instagramMode, instagramReady } from './instagram-direct.js'
+import { episodeLabels, episodePlace } from './series-labels.js'
 import { videoStorage } from './video-storage.js'
 
 const DAY = 86_400_000
@@ -188,6 +189,7 @@ export function videoDetail(pub: Publisher, id: number): VideoDetail | null {
   return {
     ...toSummary(v, ig),
     reelMaxDurationS: pub.config().publishing.reelMaxDurationS,
+    episode: episodePlace(pub, pub.db.select().from(videos).all(), v.id),
     specIssues: (v.specIssues ?? []).map((i) => ({
       code: i.code,
       message: i.message,
@@ -308,6 +310,7 @@ export function overview(pub: Publisher, scheduler: SchedulerState): Overview {
   const setUp = Boolean(config.facebook.appId && config.facebook.appSecret && page)
 
   const next: NextPost[] = []
+  const labels = episodeLabels(pub, all)
   const fbNext = all
     .filter(
       (v) =>
@@ -318,7 +321,13 @@ export function overview(pub: Publisher, scheduler: SchedulerState): Overview {
     .sort((a, b) => (a.scheduledAt ?? '').localeCompare(b.scheduledAt ?? ''))
     .slice(0, 5)
   for (const v of fbNext)
-    next.push({ videoId: v.id, filename: v.filename, at: v.scheduledAt ?? '', platform: 'facebook' })
+    next.push({
+      videoId: v.id,
+      filename: v.filename,
+      label: labels.get(v.id) ?? null,
+      at: v.scheduledAt ?? '',
+      platform: 'facebook',
+    })
   const byId = new Map(all.map((v) => [v.id, v]))
   const igNext = posts
     .filter(
@@ -334,6 +343,7 @@ export function overview(pub: Publisher, scheduler: SchedulerState): Overview {
     next.push({
       videoId: p.videoId,
       filename: byId.get(p.videoId)?.filename ?? `#${p.videoId}`,
+      label: labels.get(p.videoId) ?? null,
       at: p.scheduledAt ?? '',
       platform: 'instagram',
     })
@@ -672,12 +682,14 @@ export function calendar(pub: Publisher, from: string, to: string): CalendarEntr
   const inRange = (at: string | null): at is string => Boolean(at && at >= from && at <= to)
   const all = pub.db.select().from(videos).all()
   const byId = new Map(all.map((v) => [v.id, v]))
+  const labels = episodeLabels(pub, all)
   for (const v of all) {
     const at = v.state === 'PUBLISHED' ? (v.publishedAt ?? v.scheduledAt) : v.scheduledAt
     if (!inRange(at) || v.state === 'SKIPPED') continue
     out.push({
       videoId: v.id,
       filename: v.filename,
+      label: labels.get(v.id) ?? null,
       platform: 'facebook',
       at,
       state: v.state,
@@ -692,6 +704,7 @@ export function calendar(pub: Publisher, from: string, to: string): CalendarEntr
     out.push({
       videoId: p.videoId,
       filename: v?.filename ?? `#${p.videoId}`,
+      label: labels.get(p.videoId) ?? null,
       platform: 'instagram',
       at,
       state: p.state,

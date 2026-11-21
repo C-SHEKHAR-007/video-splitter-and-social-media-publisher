@@ -9,7 +9,7 @@ import type {
   VideoPatch,
 } from '@shared/publishing'
 import { compareEpisodes, episodeOf, groupSeries, type SeriesMember } from '@shared/series'
-import { getAppState, setAppState } from '../core/db/app-state.js'
+import { setAppState } from '../core/db/app-state.js'
 import { listPosts } from '../core/db/platform-post-repository.js'
 import { videos, type PlatformPost, type Video } from '../core/db/schema.js'
 import { isSubmitted } from '../core/domain/transitions.js'
@@ -19,6 +19,7 @@ import { UserError } from '../core/utils/errors.js'
 import type { Publisher } from './context.js'
 import { instagramMaxSeconds, instagramMode } from './instagram-direct.js'
 import { getVideoRow, IG_EDITABLE, normaliseTags, patchVideo } from './operations.js'
+import { seriesMember, seriesSettings } from './series-labels.js'
 import { toSummary } from './views.js'
 
 /*
@@ -33,12 +34,6 @@ interface Member extends SeriesMember {
   ig: PlatformPost | undefined
 }
 
-interface SeriesSettings {
-  name?: string
-  caption?: string
-  hashtags?: string[]
-}
-
 /** Slots closer than this aren't offered (Meta wants 10 min; a little more is kinder). */
 const LEAD_MS = MIN_SCHEDULE_LEAD_MS + 5 * 60_000
 
@@ -48,23 +43,10 @@ function members(pub: Publisher): Member[] {
     .select()
     .from(videos)
     .all()
-    .map((v) => ({
-      id: v.id,
-      filename: v.filename,
-      source:
-        v.sourceProject && v.sourcePart !== null ? { project: v.sourceProject, part: v.sourcePart } : null,
-      video: v,
-      ig: ig.get(v.id),
-    }))
+    .map((v) => ({ ...seriesMember(v), video: v, ig: ig.get(v.id) }))
 }
 
-function settingsOf(pub: Publisher, key: string): SeriesSettings {
-  try {
-    return JSON.parse(getAppState(pub.db, `series:${key}`) ?? '{}') as SeriesSettings
-  } catch {
-    return {}
-  }
-}
+const settingsOf = seriesSettings
 
 function findSeries(pub: Publisher, key: string) {
   const s = groupSeries(members(pub)).series.find((x) => x.key === key)

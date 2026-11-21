@@ -144,6 +144,15 @@ export interface ActivityItem {
 export interface VideoDetail extends VideoSummary {
   /** The Reel length Meta documents for the API (REEL_MAX_DURATION_S); longer Reels get a warning. */
   reelMaxDurationS: number
+  /** Its place in a series, with the episodes before and after it (for stepping through them). */
+  episode: {
+    label: string
+    number: number | null
+    index: number
+    count: number
+    prevId: number | null
+    nextId: number | null
+  } | null
   specIssues: Array<{ code: string; message: string; blocking: boolean }>
   media: {
     videoCodec: string | null
@@ -227,6 +236,8 @@ export interface Quota {
 export interface NextPost {
   videoId: number
   filename: string
+  /** "Kismat Ki Aankh · Ep 7" when it is a numbered episode of a series. */
+  label: string | null
   at: string
   platform: SocialPlatform
 }
@@ -314,6 +325,8 @@ export type JobKind = (typeof JOB_KINDS)[number]
 export interface CalendarEntry {
   videoId: number
   filename: string
+  /** "Kismat Ki Aankh · Ep 7" when it is a numbered episode of a series. */
+  label: string | null
   platform: SocialPlatform
   at: string
   state: VideoState | PostState

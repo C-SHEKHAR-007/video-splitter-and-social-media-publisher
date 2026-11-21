@@ -36,7 +36,7 @@ async function update(openWindow: () => void): Promise<void> {
   const failing = (o?.counts.FAILED ?? 0) + (o?.instagramCounts.FAILED ?? 0)
   const status = [
     next
-      ? `Next: ${next.filename} (${next.platform}) at ${new Date(next.at).toLocaleString()}`
+      ? `Next: ${next.label ?? next.filename} (${next.platform}) at ${new Date(next.at).toLocaleString()}`
       : 'No posts scheduled',
     o
       ? `Uploads today ${o.quotas.uploads.used}/${o.quotas.uploads.limit} · Instagram ${o.quotas.instagram.used}/${o.quotas.instagram.limit}`
