@@ -7,7 +7,7 @@ import { useEditorStore } from '@/store/editorStore'
 import { usePublishStore } from '@/store/publishStore'
 import { discardTransaction } from '@/store/transactions'
 import { useUiStore } from '@/store/uiStore'
-import { VIDEO_FILTERS } from '../importVideo'
+import { importVideo, VIDEO_FILTERS } from '../importVideo'
 import {
   copyVideoIn,
   ensureProjectDir,
@@ -51,6 +51,22 @@ export async function newProject(): Promise<void> {
   useDocumentStore.getState().markNew(project)
   useUiStore.getState().select({ kind: 'none' })
   useUiStore.getState().setBlankCanvas(false) // back to the home screen
+}
+
+/**
+ * Home's "Start from a video": always a new project. Importing into the open one would replace its
+ * video and clear its splits. The file is picked first, so cancelling changes nothing.
+ * Returns an error message, or null.
+ */
+export async function startFromVideo(): Promise<string | null> {
+  const path = await platform.openFile({ title: 'Import video', filters: VIDEO_FILTERS })
+  if (!path) return null
+  if (useDocumentStore.getState().projectDir || useEditorStore.getState().project.source) {
+    const before = useEditorStore.getState().project.id
+    await newProject()
+    if (useEditorStore.getState().project.id === before) return null // they kept their changes
+  }
+  return importVideo(path)
 }
 
 /**

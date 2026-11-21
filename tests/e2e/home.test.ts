@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { fixture } from '../engine/helpers'
-import { launchApp, stubOpenDialog, type AppHandle } from './app'
+import { blurInputs, launchApp, stubOpenDialog, type AppHandle } from './app'
 
 // The app's front door, from a fresh install: it opens on Home, which shows what's there and leads
 // into Studio and Publish.
@@ -52,6 +52,31 @@ describe('Home', () => {
     await shot('one-project')
     await page.getByTestId('home-project').click()
     await expect.poll(() => page.getByTestId('studio').isVisible(), { timeout: 30_000 }).toBe(true)
+  })
+
+  it('starting from another video with a project open makes a second project, leaving the first alone', async () => {
+    // The open project gets a split (two parts).
+    await page.getByTestId('source-frames').filter({ hasText: '899' }).waitFor({ timeout: 30_000 })
+    await blurInputs(page)
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight')
+    await page.keyboard.press('s')
+    await expect.poll(() => page.getByTestId('part-card').count()).toBe(2)
+
+    await page.keyboard.press('Control+1')
+    await stubOpenDialog(h.app, fixture('p720_25.mp4'))
+    await page.getByTestId('home-start').click()
+    await expect.poll(() => page.getByTestId('studio').isVisible(), { timeout: 30_000 }).toBe(true)
+    await expect
+      .poll(() => page.getByTestId('source-frames').textContent(), { timeout: 30_000 })
+      .not.toContain('899')
+    // A new project: one part, no splits (cards appear from two parts).
+    await page.getByTestId('part-list').filter({ hasText: 'Press S' }).waitFor({ timeout: 15_000 })
+
+    await page.keyboard.press('Control+1')
+    await expect.poll(() => page.getByTestId('home-project').count(), { timeout: 15_000 }).toBe(2)
+    await page.getByTestId('home-project').filter({ hasText: 'burned_1080p2997' }).click()
+    await page.getByTestId('source-frames').filter({ hasText: '899' }).waitFor({ timeout: 30_000 })
+    await expect.poll(() => page.getByTestId('part-card').count(), { timeout: 15_000 }).toBe(2)
   })
 
   it('leads into Publish, and a reload stays there', async () => {

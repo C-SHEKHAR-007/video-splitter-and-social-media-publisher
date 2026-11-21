@@ -21,8 +21,7 @@ import { DEVELOPER } from '@shared/developer'
 import type { Overview } from '@shared/publishing'
 import type { WorkspaceProject } from '@shared/workspace'
 import { platform } from '@/platform'
-import { importVideo } from '@/services/importVideo'
-import { openProject } from '@/services/project/projectActions'
+import { openProject, startFromVideo } from '@/services/project/projectActions'
 import { usePublishQuery, usePublishStore } from '@/store/publishStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { relative, when } from '../Publish/format'
@@ -65,7 +64,7 @@ export function HomePage() {
   const live = overview ? overview.counts.PUBLISHED + (overview.instagramCounts.PUBLISHED ?? 0) : 0
   const needs = overview?.attention.filter((a) => a.severity !== 'info') ?? []
 
-  const start = async () => setError(await importVideo())
+  const start = async () => setError(await startFromVideo())
   const portfolio = DEVELOPER.links.find((l) => l.kind === 'portfolio')
 
   return (
