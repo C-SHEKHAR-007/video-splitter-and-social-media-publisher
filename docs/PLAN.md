@@ -527,6 +527,25 @@ Learned from Agentry One's design language and applied across Studio and Publish
   now and in six months), Home warns and offers "Use <the computer's zone>"; the Calendar names its zone.
 - **Tests:** `tests/e2e/nothingLost.test.ts` (each trap), `tests/publisher/unit/timezone.test.ts`.
 
+### Revision 16: quick wins in Publish (0.6.2)
+- **Undo in messages:** the toast can carry an action (`notify(text, tone, action)`); messages with one
+  stay 8 s, warnings 12 s with Copy and Close, and pointing at a message holds it. Plan changes note the
+  plans first (`Publish/undo.ts`: snapshotPlans / restorePlans) and offer Undo: Clear times, Skip
+  Facebook, a row's move / Post now / Skip, Shift times, a series schedule, a Calendar move.
+- **Attention items act:** "Show" opens the Queue with just those videos, selected (`publishStore.focus`,
+  `listVideos` filter.ids), with "Show everything"; failures get "Retry all" (Facebook or Instagram); a
+  newer export gets "Skip older parts" (asks, with Undo).
+- **Episode names:** Next posts on Home, the Calendar and the tray say "Kismat Ki Aankh · Ep 7"
+  (`app/series-labels.ts`: episodeLabels, with a renamed series' name).
+- **Video panel:** previous / next episode in series order (`VideoDetail.episode`, arrows and Alt+←/→,
+  asking first when there are edits), Ctrl+S saves, and a platform switched on takes the other
+  platform's time (they go out together) or else the next free slot.
+- **Calendar:** one entry per episode and time with both platform icons (moves as one), a colour stripe
+  per series, platform and series filters, "+N more" opens the day, past days fade and take no drops, a
+  move warns when another post goes out within ten minutes, sent-to-Facebook posts are tinted, colours
+  from theme tokens.
+- **Tests:** `tests/e2e/quickWins.test.ts`.
+
 ## 1. Goal
 
 Import one landscape video, then:
