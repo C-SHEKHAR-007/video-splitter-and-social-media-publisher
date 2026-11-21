@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { type VideoFilter, type VideoState, type VideoSummary } from '@shared/publishing'
 import { platform } from '@/platform'
-import { askChoice } from '@/store/confirmStore'
+import { askChoice, askConfirm } from '@/store/confirmStore'
 import {
   act,
   durationLimitLabel,
@@ -293,24 +293,46 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
           <Button
             icon={<X size={14} />}
             title="Remove the Facebook times of the chosen videos that aren’t sent yet"
-            onClick={() =>
-              void tell(pub('scheduleClear', { ids }), (r) =>
-                r.cleared ? `Cleared the time of ${r.cleared} video(s)` : 'None of them had a time to clear',
+            data-testid="bulk-clear-times"
+            onClick={async () => {
+              if (
+                await askConfirm({
+                  title: `Clear the Facebook times of ${ids.length} video(s)?`,
+                  message:
+                    'Their planned times are removed (posts already sent to Facebook keep theirs). Plan them again with Schedule.',
+                  confirmLabel: 'Clear times',
+                  tone: 'danger',
+                })
               )
-            }
+                void tell(pub('scheduleClear', { ids }), (r) =>
+                  r.cleared
+                    ? `Cleared the time of ${r.cleared} video(s)`
+                    : 'None of them had a time to clear',
+                )
+            }}
           >
             Clear times
           </Button>
           <Button
             icon={<SkipForward size={14} />}
             title="Don’t post the chosen videos on Facebook (Instagram is unchanged)"
-            onClick={() =>
-              void tell(
-                pub('bulkUpdate', { ids, patch: { action: 'SKIP', scheduledAt: null } }),
-                (r) =>
-                  `${r.updated} video(s) won’t go to Facebook${r.skipped.length ? `; ${r.skipped.length} unchanged (${r.skipped[0]?.reason})` : ''}`,
+            data-testid="bulk-skip-facebook"
+            onClick={async () => {
+              if (
+                await askConfirm({
+                  title: `Don’t post ${ids.length} video(s) on Facebook?`,
+                  message:
+                    'They are skipped on Facebook and lose their Facebook times; Instagram is unchanged. Plan them again to undo.',
+                  confirmLabel: 'Skip Facebook',
+                  tone: 'danger',
+                })
               )
-            }
+                void tell(
+                  pub('bulkUpdate', { ids, patch: { action: 'SKIP', scheduledAt: null } }),
+                  (r) =>
+                    `${r.updated} video(s) won’t go to Facebook${r.skipped.length ? `; ${r.skipped.length} unchanged (${r.skipped[0]?.reason})` : ''}`,
+                )
+            }}
           >
             Skip Facebook
           </Button>
