@@ -1,5 +1,15 @@
-import { useEffect, useState } from 'react'
-import { Clapperboard, ExternalLink, FolderOpen, RotateCcw, Save, ScanSearch, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Clapperboard,
+  ExternalLink,
+  FolderOpen,
+  RotateCcw,
+  Save,
+  ScanSearch,
+  X,
+} from 'lucide-react'
 import {
   INSTAGRAM_MAX_SECONDS,
   type PublishAction,
@@ -108,6 +118,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
       )
   }
   const setVideoDirty = usePublishStore((s) => s.setVideoDirty)
+  const openVideo = usePublishStore((s) => s.openVideo)
   const notify = useUiStore((s) => s.notify)
   const root = useWorkspaceStore((s) => s.root)
 
@@ -121,6 +132,22 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
   const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(v)) && JSON.stringify(draft) !== justSaved
   useEffect(() => setVideoDirty(dirty), [dirty, setVideoDirty])
   useEffect(() => () => setVideoDirty(false), [setVideoDirty])
+  const saveRef = useRef<() => void>(() => undefined)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        saveRef.current()
+      } else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && v.episode) {
+        const target = e.key === 'ArrowLeft' ? v.episode.prevId : v.episode.nextId
+        if (target === null) return
+        e.preventDefault()
+        openVideo(target)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [v.episode, openVideo])
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }))
   const description = [draft.caption.trim(), draft.hashtags.trim()].filter(Boolean).join('\n\n')
   const planned = (a: PublishAction | null) => a === 'POST_NOW' || a === 'SCHEDULE'
@@ -128,6 +155,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
     !draft.caption.trim() && ((!fbLocked && planned(draft.action)) || (!igLocked && planned(draft.igAction)))
 
   const save = async () => {
+    if (!dirty || saving) return
     const patch: VideoPatch = {}
     const base = toDraft(v)
     if (draft.caption !== base.caption) patch.caption = draft.caption || null
@@ -164,12 +192,96 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
     }
   }
 
+  /**
+   * A platform switched on gets a time: the other platform's, if it has one (they go out together),
+   * else the next free posting slot (an hour from now until the publisher answers).
+   */
+  const turnOn = (platform: 'facebook' | 'instagram') => {
+    const known =
+      platform === 'facebook' ? (draft.scheduledAt ?? draft.igAt) : (draft.igAt ?? draft.scheduledAt)
+    const provisional = known ?? new Date(Date.now() + 3_600_000).toISOString()
+    if (platform === 'facebook') set({ action: 'SCHEDULE', scheduledAt: provisional })
+    else set({ igAction: 'SCHEDULE', igAt: provisional })
+    if (known) return
+    void (async () => {
+      try {
+        const at =
+          platform === 'facebook'
+            ? (await pub('schedulePreview', { ids: [v.id] })).rows.find((r) => r.videoId === v.id)?.at
+            : (await pub('instagramSchedule', { ids: [v.id], apply: false })).rows[0]?.at
+        if (!at) return
+        // Only if the time wasn't changed meanwhile.
+        setDraft((d) =>
+          platform === 'facebook'
+            ? d.action === 'SCHEDULE' && d.scheduledAt === provisional
+              ? { ...d, scheduledAt: at }
+              : d
+            : d.igAction === 'SCHEDULE' && d.igAt === provisional
+              ? { ...d, igAt: at }
+              : d,
+        )
+      } catch {
+        /* the hour from now stays */
+      }
+    })()
+  }
+
+  // Ctrl+S runs the latest save (it closes over this render's draft).
+  useEffect(() => {
+    saveRef.current = () => void save()
+  })
+
   return (
     <>
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
-        <h2 className="min-w-0 truncate text-[15px] font-semibold">
-          {v.source ? `Part ${v.source.part}/${v.source.total} · ` : ''}
-          {v.filename}
+        {v.episode && (
+          <span className="flex shrink-0 items-center">
+            <button
+              type="button"
+              aria-label="Previous episode"
+              title="Previous episode (Alt+←)"
+              data-testid="video-prev"
+              disabled={v.episode.prevId === null}
+              className="rounded p-1 text-muted hover:text-fg disabled:opacity-30"
+              onClick={() => v.episode?.prevId && openVideo(v.episode.prevId)}
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label="Next episode"
+              title="Next episode (Alt+→)"
+              data-testid="video-next"
+              disabled={v.episode.nextId === null}
+              className="rounded p-1 text-muted hover:text-fg disabled:opacity-30"
+              onClick={() => v.episode?.nextId && openVideo(v.episode.nextId)}
+            >
+              <ChevronRight size={16} />
+            </button>
+          </span>
+        )}
+        <h2
+          className="min-w-0 truncate text-[15px] font-semibold"
+          title={
+            v.episode
+              ? `${v.episode.label} · ${v.episode.index + 1} of ${v.episode.count} · ${v.filename}`
+              : `${v.source ? `Part ${v.source.part}/${v.source.total} · ` : ''}${v.filename}`
+          }
+          data-testid="video-title"
+        >
+          {v.episode ? (
+            <>
+              {v.episode.label}
+              <span className="ml-2 text-[12px] font-normal text-muted">
+                {v.episode.index + 1} of {v.episode.count} · {v.filename}
+              </span>
+            </>
+          ) : (
+            <>
+              {v.source ? `Part ${v.source.part}/${v.source.total} · ` : ''}
+              {v.filename}
+            </>
+          )}
         </h2>
         <Badge>{v.target === 'REEL' ? 'Reel' : 'Page video'}</Badge>
         <button
@@ -268,17 +380,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
               platform="facebook"
               on={draft.action !== null && draft.action !== 'SKIP'}
               locked={fbLocked}
-              onToggle={(on) =>
-                set(
-                  on
-                    ? {
-                        action: 'SCHEDULE',
-                        scheduledAt:
-                          draft.scheduledAt ?? draft.igAt ?? new Date(Date.now() + 3_600_000).toISOString(),
-                      }
-                    : { action: 'SKIP', scheduledAt: null },
-                )
-              }
+              onToggle={(on) => (on ? turnOn('facebook') : set({ action: 'SKIP', scheduledAt: null }))}
             />
             <PlatformChip
               platform="instagram"
@@ -291,17 +393,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
                     : `Longer than ${durationLimitLabel(igMax)}: Instagram doesn’t take it`
                   : undefined
               }
-              onToggle={(on) =>
-                set(
-                  on
-                    ? {
-                        igAction: 'SCHEDULE',
-                        igAt:
-                          draft.igAt ?? draft.scheduledAt ?? new Date(Date.now() + 3_600_000).toISOString(),
-                      }
-                    : { igAction: 'SKIP', igAt: null },
-                )
-              }
+              onToggle={(on) => (on ? turnOn('instagram') : set({ igAction: 'SKIP', igAt: null }))}
             />
             <span className="text-[11px] text-faint">
               Each platform has its own time below; Save to keep.
