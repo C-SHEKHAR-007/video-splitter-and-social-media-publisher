@@ -373,7 +373,21 @@ export function ExportDrawer() {
         </div>
 
         <footer className="flex items-center gap-3 border-t border-line px-4 py-3">
-          <span className="text-[12px] text-faint" data-testid="export-estimate">
+          {checks !== null && errors.length > 0 ? (
+            // Why Export is off, right by the button (the full list is under Checks).
+            <span
+              className="min-w-0 flex-1 truncate text-[12px] text-danger"
+              data-testid="export-blocker"
+              title={errors.map((e) => (typeof e === 'string' ? e : e.message)).join('\n')}
+            >
+              {typeof errors[0] === 'string' ? errors[0] : errors[0]!.message}
+              {errors.length > 1 ? ` (+${errors.length - 1} more under Checks)` : ''}
+            </span>
+          ) : null}
+          <span
+            className={`text-[12px] text-faint ${checks !== null && errors.length > 0 ? 'hidden' : ''}`}
+            data-testid="export-estimate"
+          >
             {jobs.length
               ? `${formatDuration(seconds)} of video · ≈ ${formatBytes(
                   fast && source

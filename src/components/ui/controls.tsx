@@ -100,23 +100,47 @@ export function ColorInput({
   value,
   onChange,
   testId,
+  label,
 }: {
   value: string
   onChange: (v: string) => void
   testId?: string
+  /** What it colours, for screen readers ("Text colour", "Shadow colour"). */
+  label?: string
 }) {
   useCommitOnUnmount()
   const [draft, setDraft] = useState<string | null>(null)
-  const hex6 = /^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'
+  // #RRGGBB or #RRGGBBAA: the picker sets the colour and keeps the transparency; the slider sets that.
+  const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(value)
+  const hex6 = m ? `#${m[1]}` : '#000000'
+  const alpha = m?.[2] ? parseInt(m[2], 16) / 255 : 1
+  const withAlpha = (rgb: string, a: number) =>
+    a >= 0.999
+      ? rgb.toUpperCase()
+      : `${rgb}${Math.round(a * 255)
+          .toString(16)
+          .padStart(2, '0')}`.toUpperCase()
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1.5">
       <input
         type="color"
-        aria-label="Colour"
+        aria-label={`${label ?? 'Colour'}`}
         className="h-7 w-8 shrink-0 cursor-pointer rounded border border-line bg-transparent p-0.5"
         value={hex6.toLowerCase()}
         {...txn}
-        onChange={(e) => onChange(e.target.value.toUpperCase())}
+        onChange={(e) => onChange(withAlpha(e.target.value, alpha))}
+      />
+      <input
+        type="range"
+        min={0}
+        max={100}
+        aria-label={`${label ?? 'Colour'} opacity`}
+        title={`Opacity ${Math.round(alpha * 100)}%`}
+        data-testid={testId ? `${testId}-alpha` : undefined}
+        className="w-12 shrink-0 accent-accent"
+        value={Math.round(alpha * 100)}
+        {...txn}
+        onChange={(e) => onChange(withAlpha(hex6, Number(e.target.value) / 100))}
       />
       <input
         className={`${inputClass} font-mono uppercase`}

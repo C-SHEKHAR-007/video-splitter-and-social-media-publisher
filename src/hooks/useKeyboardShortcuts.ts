@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { player } from '@/services/player'
 import { redo, undo, useEditorStore } from '@/store/editorStore'
+import { beginTransaction, commitTransaction, inTransaction, setCloseOnNextBegin } from '@/store/transactions'
 import { useUiStore } from '@/store/uiStore'
 import { jumpToSplit, splitAtPlayhead } from '@/components/Timeline/timelineActions'
 import { newProject, openProject, saveProject } from '@/services/project/projectActions'
@@ -56,6 +57,7 @@ export function useKeyboardShortcuts(): void {
       const editor = useEditorStore.getState()
       const layerId = selectedLayerId()
 
+      if (mod && (key === 'z' || key === 'y')) flushNudge()
       if (mod && key === 'z') {
         if (e.shiftKey) redo()
         else undo()
@@ -98,6 +100,7 @@ export function useKeyboardShortcuts(): void {
         const vf = editor.project.videoFrame
         const dx = e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0
         const dy = e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0
+        nudgeStep()
         editor.setVideoFrame({ x: vf.x + dx, y: vf.y + dy })
       } else if (e.key.startsWith('Arrow') && layerId) {
         // With a layer selected, arrows nudge it (Shift = 10 px) instead of stepping frames.
@@ -106,6 +109,7 @@ export function useKeyboardShortcuts(): void {
         const d = e.shiftKey ? 10 : 1
         const dx = e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0
         const dy = e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0
+        nudgeStep()
         editor.updateLayer(layerId, { x: layer.x + dx, y: layer.y + dy })
       } else if (e.key === ' ') {
         player.togglePlay()
@@ -129,4 +133,28 @@ export function useKeyboardShortcuts(): void {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
+}
+
+let nudging: ReturnType<typeof setTimeout> | null = null
+
+/** A run of arrow presses is one undo step: it closes 600 ms after the last press. */
+function nudgeStep(): void {
+  if (nudging) clearTimeout(nudging)
+  else if (inTransaction())
+    return // part of another edit already open (a drag)
+  else {
+    beginTransaction()
+    // Anything else that starts an edit (a drag, a field) ends the run first, so each stays its own step.
+    setCloseOnNextBegin(flushNudge)
+  }
+  nudging = setTimeout(flushNudge, 600)
+}
+
+/** Closes a nudge run now (before undo / redo, or another edit). Only ever its own group. */
+function flushNudge(): void {
+  if (!nudging) return
+  clearTimeout(nudging)
+  nudging = null
+  setCloseOnNextBegin(null)
+  commitTransaction()
 }

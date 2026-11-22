@@ -2,12 +2,24 @@ import type { Project } from '@/models/project'
 import { useEditorStore } from './editorStore'
 
 let before: Project | null = null
+let closeOnNextBegin: (() => void) | null = null
+
+/** Registers how to close the open group when another edit begins (null: nothing to close). */
+export function setCloseOnNextBegin(close: (() => void) | null): void {
+  closeOnNextBegin = close
+}
 
 /**
  * Groups a continuous edit (drag, slider scrub, typing in a field) into ONE undo step (PLAN §11, fix P4).
  * History is paused while live updates flow; commit pushes the pre-edit snapshot as a single entry.
  */
 export function beginTransaction(): void {
+  // A group that should end when anything else starts (a run of arrow nudges) closes first.
+  if (closeOnNextBegin) {
+    const close = closeOnNextBegin
+    closeOnNextBegin = null
+    close()
+  }
   if (before) return
   before = useEditorStore.getState().project
   useEditorStore.temporal.getState().pause()
