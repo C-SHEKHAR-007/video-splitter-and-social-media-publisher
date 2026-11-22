@@ -72,6 +72,8 @@ export class PublisherHost {
     child.on('exit', (code) => {
       this.child = null
       this.ready = null
+      // Calls waiting for "ready" go on (and find no publisher) instead of waiting forever.
+      markReady()
       this.uploading.clear()
       setBusy('publishing', false)
       for (const [id, p] of this.pending) {
@@ -109,10 +111,14 @@ export class PublisherHost {
   }
 
   /** A finished export part whose run asked for "After export". */
-  partDone(runDir: string, manifest: RunManifest, job: RunJob): void {
+  partDone(runDir: string, manifest: RunManifest, job: RunJob, attempt = 0): void {
     if (!manifest.afterExport?.enabled) return
     const projectDir = projectDirOf(runDir)
-    if (!projectDir) return
+    if (!projectDir) {
+      // The workspace changed while this export ran: it isn't part of the open publishing data.
+      console.error(`[reel] register part: ${runDir} is not in the current workspace; add it from History`)
+      return
+    }
     void this.request('registerExportPart', {
       projectDir,
       projectRel: relative(workspaceRoot(), projectDir),
@@ -132,7 +138,14 @@ export class PublisherHost {
       },
       afterExport: manifest.afterExport,
     }).then((r) => {
-      if (!r.ok) console.error('[reel] register part:', r.error)
+      if (r.ok) return
+      // Publishing closed for a moment (restoring a backup, restarting): try again; registering twice is
+      // harmless (the part is recognised).
+      if (attempt < 20 && /starting|not open|not running|did not answer|stopped/i.test(r.error)) {
+        setTimeout(() => this.partDone(runDir, manifest, job, attempt + 1), 3000)
+        return
+      }
+      console.error('[reel] register part:', r.error)
     })
   }
 

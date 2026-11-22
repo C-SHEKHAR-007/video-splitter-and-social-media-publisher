@@ -14,7 +14,7 @@ import { watchSystemTheme } from './theme'
 import { showWindow } from './openTarget'
 import { createMainWindow } from './window'
 import { publisherHost } from './publisherHost'
-import { publishingAppSettings } from './publishingIpc'
+import { publishingAppSettings, setStartAtLogin } from './publishingIpc'
 import { destroyTray, ensureTray } from './tray'
 import type { Overview } from '@shared/publishing'
 
@@ -65,13 +65,17 @@ async function hasPendingPublishing(): Promise<boolean> {
     o.counts.UPLOADING +
     o.counts.PROCESSING +
     o.counts.FINISHING
-  const ig =
-    (o.instagramCounts.READY ?? 0) + (o.instagramCounts.UPLOADED ?? 0) + (o.instagramCounts.HELD ?? 0)
+  // Posts being uploaded or published count too: closing the window mustn't stop them halfway.
+  const ig = (['READY', 'UPLOADING', 'UPLOADED', 'PUBLISHING', 'HELD'] as const).reduce(
+    (t, k) => t + (o.instagramCounts[k] ?? 0),
+    0,
+  )
   return fb + ig > 0
 }
 
 // One window: a second launch (e.g. double-clicking a project) hands its files to the running app.
 let quitConfirmed = false
+let askingToQuit = false
 let handingOver = false
 
 /**
@@ -95,12 +99,17 @@ function handOver(to: LaunchInfo): void {
         'An export or preview copy is running. Restarting stops it: finished parts are kept and the ' +
         'rest can be resumed from History. Or keep working, and open Reel Studio again when it’s done.',
     }
-    const choice = win ? dialog.showMessageBoxSync(win, options) : dialog.showMessageBoxSync(options)
-    if (choice === 0) {
-      handingOver = false
-      return
-    }
+    // Asked without blocking: exports, uploads and progress go on while the question is open.
+    void (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).then(({ response }) => {
+      if (response === 0) handingOver = false
+      else restartInto(to)
+    })
+    return
   }
+  restartInto(to)
+}
+
+function restartInto(to: LaunchInfo): void {
   quitConfirmed = true
   app.relaunch({ execPath: to.exe, args: to.argv })
   app.quit()
@@ -127,13 +136,17 @@ if (!app.requestSingleInstanceLock(launchInfo)) {
       return
     }
     if (handingOver) return
-    if (!BrowserWindow.getAllWindows().length) createMainWindow()
+    const files = projectFilesFromArgv(argv, cwd)
+    const fresh = !BrowserWindow.getAllWindows().length
+    if (fresh) createMainWindow()
     const win = BrowserWindow.getAllWindows()[0]
     if (!win) return
     win.show()
     if (win.isMinimized()) win.restore()
     win.focus()
-    sendOpenFiles(win, projectFilesFromArgv(argv, cwd))
+    // A window that is new or still loading can't receive them yet: they wait until the page asks.
+    if (fresh || win.webContents.isLoading()) queueOpenFiles(files)
+    else sendOpenFiles(win, files)
   })
 
   // Only the app's own page may be loaded; no popups, no navigation away.
@@ -156,6 +169,9 @@ if (!app.requestSingleInstanceLock(launchInfo)) {
     registerIpc()
     watchSystemTheme()
     publisherHost.start()
+    // The login entry points at this copy (an AppImage may have a new name after an update).
+    if (app.isPackaged && publishingAppSettings().startAtLogin)
+      void setStartAtLogin(true).catch((err: unknown) => console.error('[reel] start at login:', err))
     // Tests find the copy a hand-over started by this line.
     if (handoverTest && process.env['REEL_HOME'])
       appendFileSync(join(process.env['REEL_HOME'], 'instances.log'), `${process.pid} ${ourVersion}\n`)
@@ -181,12 +197,20 @@ if (!app.requestSingleInstanceLock(launchInfo)) {
         'An export or preview copy is running. Quitting stops it; finished parts are kept and the rest ' +
         'can be resumed from History next time.',
     }
-    const choice = win ? dialog.showMessageBoxSync(win, options) : dialog.showMessageBoxSync(options)
-    if (choice === 0) {
-      event.preventDefault()
-      return
-    }
-    quitConfirmed = true
+    // Asked without blocking main (ffmpeg's output keeps draining, uploads keep going).
+    event.preventDefault()
+    if (askingToQuit) return
+    askingToQuit = true
+    void (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).then(({ response }) => {
+      askingToQuit = false
+      if (response === 0) {
+        // Closing the window asked to quit: keep working means the window comes back.
+        if (!BrowserWindow.getAllWindows().length) openWindow()
+        return
+      }
+      quitConfirmed = true
+      app.quit()
+    })
   })
   // The publisher stops at a safe point (uploads in flight are left for reconcile) before the app exits.
   let publisherStopped = false

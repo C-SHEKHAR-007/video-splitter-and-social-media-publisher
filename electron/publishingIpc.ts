@@ -41,8 +41,13 @@ export function publishingAppSettings(): PublishingAppSettings {
 
 const autostartFile = () => join(homedir(), '.config', 'autostart', 'reel-studio.desktop')
 
+/** A path for a desktop entry's Exec line: quoted, with the characters the spec reserves escaped. */
+export function desktopExecArg(path: string): string {
+  return `"${path.replace(/[\\"`$]/g, (c) => `\\${c}`).replace(/%/g, '%%')}"`
+}
+
 /** Start at login: a desktop entry that opens the app in the tray (--background). */
-async function setStartAtLogin(on: boolean): Promise<void> {
+export async function setStartAtLogin(on: boolean): Promise<void> {
   if (process.platform !== 'linux') {
     app.setLoginItemSettings({ openAtLogin: on, args: ['--background'] })
     return
@@ -60,7 +65,7 @@ async function setStartAtLogin(on: boolean): Promise<void> {
       'Type=Application',
       'Name=Reel Studio',
       'Comment=Keeps scheduled Facebook and Instagram posts going',
-      `Exec="${exec}" --background`,
+      `Exec=${desktopExecArg(exec)} --background`,
       'X-GNOME-Autostart-enabled=true',
       '',
     ].join('\n'),

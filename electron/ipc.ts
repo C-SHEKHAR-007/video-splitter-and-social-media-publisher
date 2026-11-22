@@ -1,4 +1,4 @@
-import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
@@ -48,6 +48,7 @@ import {
 import { allowMediaPath, isMediaPathAllowed, isVideoPath } from './mediaAccess'
 import { publisherHost } from './publisherHost'
 import { registerPublishingIpc } from './publishingIpc'
+import { writeAtomic } from './engine/cacheFiles'
 import { chooseTheme } from './theme'
 
 /** Only our own page may call into main. */
@@ -77,6 +78,14 @@ function handle<T>(channel: string, fn: (event: IpcMainInvokeEvent, ...args: unk
 }
 
 export const exportQueue = new ExportQueue()
+
+/**
+ * Progress for the window that asked. It may have been closed meanwhile (the app keeps running in the
+ * tray): the message is dropped instead of throwing in the middle of the work.
+ */
+function sendTo(wc: Electron.WebContents, channel: string, payload: unknown): void {
+  if (!wc.isDestroyed()) wc.send(channel, payload)
+}
 
 export function registerIpc(): void {
   // Finished parts of a run that asked for "After export" go to publishing as they finish.
@@ -139,7 +148,8 @@ export function registerIpc(): void {
   handle(IPC.writeText, async (_event, raw) => {
     const { path, data } = writeTextSchema.parse(raw)
     if (!isFilePathAllowed(path)) throw new Error('This file was not chosen through a save dialog')
-    await writeFile(path, data, 'utf8')
+    // Written beside it and swapped in: a crash or full disk mid-save never leaves a cut-off project.
+    await writeAtomic(path, data)
   })
 
   handle(IPC.listDir, async (_event, raw) => {
@@ -205,7 +215,7 @@ export function registerIpc(): void {
     let job = audioJobs.get(path)
     if (!job) {
       job = probe(path).then((info) =>
-        analyseAudio(path, info, (f) => event.sender.send(IPC.audioProgress, { path, fraction: f })),
+        analyseAudio(path, info, (f) => sendTo(event.sender, IPC.audioProgress, { path, fraction: f })),
       )
       audioJobs.set(path, job)
       void job.finally(() => audioJobs.delete(path)).catch(() => {})
@@ -250,7 +260,7 @@ export function registerIpc(): void {
       return busy('preview', () =>
         createProxy(path, info, {
           signal: controller.signal,
-          onProgress: (p) => event.sender.send(IPC.previewProgress, { path, fraction: p.fraction }),
+          onProgress: (p) => sendTo(event.sender, IPC.previewProgress, { path, fraction: p.fraction }),
         }),
       )
     })()
@@ -330,7 +340,7 @@ export function registerIpc(): void {
       return await busy('copy', () =>
         copySource(dir, path, {
           signal: controller.signal,
-          onProgress: (fraction) => event.sender.send(IPC.workspaceCopyProgress, { path, fraction }),
+          onProgress: (fraction) => sendTo(event.sender, IPC.workspaceCopyProgress, { path, fraction }),
         }),
       )
     } finally {
@@ -380,7 +390,10 @@ export function registerIpc(): void {
   })
 
   handle(IPC.openFolder, async (_event, raw) => {
-    const error = await shell.openPath(assertInWorkspace(folderSchema.parse(raw)))
+    const dir = assertInWorkspace(folderSchema.parse(raw))
+    // Folders only: opening a file would launch it (a script, a .desktop file) with its default app.
+    if (!(await stat(dir)).isDirectory()) throw new Error('That is not a folder')
+    const error = await shell.openPath(dir)
     if (error) throw new Error(error)
   })
 }
