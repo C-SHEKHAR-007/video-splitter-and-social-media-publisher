@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { app, BrowserWindow, dialog, shell, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { isDeveloperLink } from '@shared/developer'
@@ -141,12 +141,19 @@ export function registerPublishingIpc(handle: Handle): void {
     return { registered }
   })
 
-  handle(IPC.publishingSaveCsv, async (event, raw) => {
+  handle(IPC.publishingSaveCsv, async (event, raw, rawName) => {
     const csv = z.string().max(50_000_000).parse(raw)
+    const name = z
+      .string()
+      .regex(/^[\w .-]+\.csv$/)
+      .max(100)
+      .optional()
+      .parse(rawName)
     const win = BrowserWindow.fromWebContents(event.sender)
+    const folder = lastCsvPath ? dirname(lastCsvPath) : app.getPath('documents')
     const options = {
-      title: 'Export the publishing library as CSV',
-      defaultPath: lastCsvPath ?? join(app.getPath('documents'), 'reels.csv'),
+      title: name ? 'Save as CSV' : 'Export the publishing library as CSV',
+      defaultPath: name ? join(folder, name) : (lastCsvPath ?? join(folder, 'reels.csv')),
       filters: [{ name: 'CSV', extensions: ['csv'] }],
     }
     const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)

@@ -585,16 +585,49 @@ export interface HealthCheckView {
 
 export interface AnalyticsView {
   days: number
+  /** Posts published in the range. */
   posted: { facebook: number; instagram: number }
+  /** Latest numbers of the posts in the range (null: none known); `withNumbers` posts have views. */
+  totals: { views: number | null; reach: number | null; interactions: number | null; withNumbers: number }
   byDay: Array<{ day: string; facebook: number; instagram: number }>
-  /** [weekday 0=Mon][hour 0-23] → posts (and engagement when insights exist). */
+  /** [weekday 0=Mon][hour 0-23]: average views (heatmapKind 'views') or posts ('posts'). */
   heatmap: number[][]
+  /** Posts behind each heatmap cell. */
+  heatmapPosts: number[][]
+  heatmapKind: 'views' | 'posts'
+  /** Average views per hour (hours with 2+ posts) and suggested posting times once there is enough. */
+  bestTimes: {
+    hours: Array<{ hour: number; posts: number; avgViews: number }>
+    suggestion: string[] | null
+    needed: number
+  }
   formats: Array<{ label: string; posts: number; avgViews: number | null }>
   failures: Array<{ reason: string; count: number }>
   uploadsPerDay: Array<{ day: string; uploads: number; limit: number }>
   avgMinutesToLive: number | null
-  topPosts: Array<{ videoId: number; filename: string; platform: SocialPlatform; views: number }>
-  projects: Array<{ project: string; parts: number; facebook: number; instagram: number }>
+  topPosts: Array<{
+    videoId: number
+    filename: string
+    label: string | null
+    platform: SocialPlatform
+    views: number
+    reach: number | null
+    interactions: number | null
+    permalink: string | null
+  }>
+  series: Array<{
+    key: string
+    name: string
+    episodes: number
+    facebook: number
+    instagram: number
+    views: number | null
+    avgViews: number | null
+  }>
+  /** not-granted: analytics access not given; never-synced; no-data: synced, no numbers for this range. */
+  insights: 'not-granted' | 'never-synced' | 'no-data' | 'ok'
+  /** False with a direct Instagram login (it has no insights permission). */
+  instagramInsights: boolean
   insightsAvailable: boolean
   lastInsightsSync: string | null
 }
@@ -900,6 +933,7 @@ export const PUBLISHING_CALLS = {
   scheduler: z.object({}),
   setScheduler: z.object({ paused: z.boolean().optional(), autopilot: z.boolean().optional() }),
   analytics: z.object({ days: z.number().int().min(1).max(365) }),
+  analyticsCsv: z.object({ days: z.number().int().min(1).max(365) }),
   syncInsights: z.object({}),
   captionTemplates: z.object({}),
   saveCaptionTemplate: z.object({
@@ -1025,6 +1059,7 @@ export interface PublishingResults {
   scheduler: SchedulerState
   setScheduler: SchedulerState
   analytics: AnalyticsView
+  analyticsCsv: { csv: string; rows: number }
   syncInsights: { jobId: string }
   captionTemplates: CaptionTemplate[]
   saveCaptionTemplate: CaptionTemplate
@@ -1107,8 +1142,8 @@ export interface PublishingPlatform {
   pickFolder(title: string): Promise<string | null>
   /** Sends a finished export run's done parts to publishing with these "After export" settings. */
   registerRun(runDir: string, afterExport: AfterExport): Promise<{ registered: number }>
-  /** Save dialog, then writes the CSV. Null if cancelled. */
-  saveCsv(csv: string): Promise<string | null>
+  /** Save dialog, then writes the CSV (`name`: the suggested file name). Null if cancelled. */
+  saveCsv(csv: string, name?: string): Promise<string | null>
   /** Open dialog, then reads the CSV. Null if cancelled. */
   openCsv(): Promise<string | null>
   /** Opens a Facebook or Instagram link in the browser. */

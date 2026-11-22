@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs'
 import { and, desc, eq, inArray, lt } from 'drizzle-orm'
 import type {
   ActivityItem,
-  AnalyticsView,
   AttentionItem,
   CalendarEntry,
   InstagramPostView,
@@ -49,7 +48,6 @@ import { isSubmitted } from '../core/domain/transitions.js'
 import { episodeLabels, episodePlace } from './series-labels.js'
 import { videoStorage } from './video-storage.js'
 
-const DAY = 86_400_000
 /** A Facebook video still "processing" this long after upload needs a look (P16). */
 const STUCK_PROCESSING_MS = 2 * 3_600_000
 
@@ -850,166 +848,6 @@ export function projectPublishing(pub: Publisher, project: string): ProjectPubli
         instagram: ig.get(v.id)?.state ?? null,
       })),
   }
-}
-
-// ---------------------------------------------------------------------------------------------- analytics
-
-export function analytics(pub: Publisher, days: number): AnalyticsView {
-  const { db } = pub
-  const now = pub.now()
-  const config = pub.config()
-  const since = new Date(now.getTime() - days * DAY).toISOString()
-  const all = db.select().from(videos).all()
-  const posts = listPosts(db, 'instagram')
-  const tz = config.publishing.timezone
-  const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: tz })
-
-  const fbLive = all.filter((v) => v.state === 'PUBLISHED' && v.publishedAt && v.publishedAt >= since)
-  const igLive = posts.filter((p) => p.state === 'PUBLISHED' && p.publishedAt && p.publishedAt >= since)
-
-  const dayKeys: string[] = []
-  for (let i = days - 1; i >= 0; i--) dayKeys.push(dayOf(new Date(now.getTime() - i * DAY).toISOString()))
-  const byDay = new Map(dayKeys.map((d) => [d, { day: d, facebook: 0, instagram: 0 }]))
-  for (const v of fbLive) {
-    const d = byDay.get(dayOf(v.publishedAt ?? ''))
-    if (d) d.facebook += 1
-  }
-  for (const p of igLive) {
-    const d = byDay.get(dayOf(p.publishedAt ?? ''))
-    if (d) d.instagram += 1
-  }
-
-  // Latest metrics per (video, platform).
-  const latest = new Map<string, Record<string, number>>()
-  for (const m of db.select().from(postMetrics).orderBy(postMetrics.capturedAt).all())
-    latest.set(`${m.videoId}:${m.platform}`, m.metrics)
-  const viewsOf = (videoId: number, platform: string) => {
-    const m = latest.get(`${videoId}:${platform}`)
-    return m ? (m.views ?? m.plays ?? m.blue_reels_play_count ?? 0) : null
-  }
-
-  const heatmap = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0))
-  const place = (iso: string, weight: number) => {
-    const parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: tz,
-      weekday: 'short',
-      hour: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(new Date(iso))
-    const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(
-      parts.find((p) => p.type === 'weekday')?.value ?? '',
-    )
-    const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0)
-    const row = heatmap[wd]
-    if (row && hour >= 0 && hour < 24) row[hour] = (row[hour] ?? 0) + weight
-  }
-  for (const v of fbLive) place(v.publishedAt ?? '', viewsOf(v.id, 'facebook') ?? 1)
-  for (const p of igLive) place(p.publishedAt ?? '', viewsOf(p.videoId, 'instagram') ?? 1)
-
-  const bucket = (s: number | null) =>
-    s === null
-      ? 'unknown'
-      : s <= 15
-        ? '≤15 s'
-        : s <= 30
-          ? '16–30 s'
-          : s <= 60
-            ? '31–60 s'
-            : s <= 90
-              ? '61–90 s'
-              : '> 90 s'
-  const formats = new Map<string, { label: string; posts: number; views: number; withViews: number }>()
-  for (const v of fbLive) {
-    const label = `${v.publishTarget === 'REEL' ? 'Reel' : 'Page video'} · ${bucket(v.durationS)}`
-    const f = formats.get(label) ?? { label, posts: 0, views: 0, withViews: 0 }
-    f.posts += 1
-    const views = viewsOf(v.id, 'facebook')
-    if (views !== null) {
-      f.views += views
-      f.withViews += 1
-    }
-    formats.set(label, f)
-  }
-
-  const failures = new Map<string, number>()
-  for (const v of all.filter((x) => x.state === 'FAILED'))
-    failures.set(reasonOf(v.lastError), (failures.get(reasonOf(v.lastError)) ?? 0) + 1)
-  for (const p of posts.filter((x) => x.state === 'FAILED'))
-    failures.set(reasonOf(p.lastError), (failures.get(reasonOf(p.lastError)) ?? 0) + 1)
-
-  const uploads = new Map(dayKeys.map((d) => [d, 0]))
-  for (const v of all)
-    if (v.finishSentAt && v.finishSentAt >= since) {
-      const d = dayOf(v.finishSentAt)
-      if (uploads.has(d)) uploads.set(d, (uploads.get(d) ?? 0) + 1)
-    }
-
-  const toLive = fbLive
-    .filter((v) => v.sourceRun && v.publishedAt)
-    .map((v) => (Date.parse(v.publishedAt ?? '') - Date.parse(v.createdAt)) / 60_000)
-    .filter((m) => m >= 0)
-
-  const top: AnalyticsView['topPosts'] = []
-  for (const [key, m] of latest) {
-    const [id, platform] = key.split(':')
-    const v = all.find((x) => x.id === Number(id))
-    if (!v) continue
-    top.push({
-      videoId: v.id,
-      filename: v.filename,
-      platform: platform as 'facebook' | 'instagram',
-      views: m.views ?? m.plays ?? m.blue_reels_play_count ?? 0,
-    })
-  }
-
-  const projects = new Map<string, { project: string; parts: number; facebook: number; instagram: number }>()
-  const igByVideo = new Map(posts.map((p) => [p.videoId, p]))
-  for (const v of all.filter((x) => x.sourceProject)) {
-    const key = v.sourceProject ?? ''
-    const p = projects.get(key) ?? { project: key, parts: 0, facebook: 0, instagram: 0 }
-    p.parts += 1
-    if (v.state === 'PUBLISHED') p.facebook += 1
-    if (igByVideo.get(v.id)?.state === 'PUBLISHED') p.instagram += 1
-    projects.set(key, p)
-  }
-
-  return {
-    days,
-    posted: { facebook: fbLive.length, instagram: igLive.length },
-    byDay: [...byDay.values()],
-    heatmap,
-    formats: [...formats.values()]
-      .map((f) => ({
-        label: f.label,
-        posts: f.posts,
-        avgViews: f.withViews ? Math.round(f.views / f.withViews) : null,
-      }))
-      .sort((a, b) => b.posts - a.posts),
-    failures: [...failures.entries()]
-      .map(([reason, count]) => ({ reason, count }))
-      .sort((a, b) => b.count - a.count),
-    uploadsPerDay: [...uploads.entries()].map(([day, n]) => ({
-      day,
-      uploads: n,
-      limit: config.publishing.dailyUploadLimit,
-    })),
-    avgMinutesToLive: toLive.length ? Math.round(toLive.reduce((a, b) => a + b, 0) / toLive.length) : null,
-    topPosts: top.sort((a, b) => b.views - a.views).slice(0, 10),
-    projects: [...projects.values()].sort((a, b) => b.parts - a.parts),
-    insightsAvailable: latest.size > 0,
-    lastInsightsSync: pub.settings.get('app.lastInsightsSync') ?? null,
-  }
-}
-
-function reasonOf(error: string | null): string {
-  if (!error) return 'unknown'
-  return (
-    error
-      .replace(/\(.*?\)/g, '')
-      .replace(/#\d+/g, '')
-      .trim()
-      .slice(0, 80) || 'unknown'
-  )
 }
 
 /** The computer's timezone (the window shows times in it). */

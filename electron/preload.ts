@@ -40,7 +40,7 @@ const publishing: PublishingPlatform = {
   pickFolder: (title) => ipcRenderer.invoke(IPC.publishingPickFolder, title) as Promise<string | null>,
   registerRun: (runDir, afterExport) =>
     ipcRenderer.invoke(IPC.publishingRegisterRun, { runDir, afterExport }) as Promise<{ registered: number }>,
-  saveCsv: (csv) => ipcRenderer.invoke(IPC.publishingSaveCsv, csv) as Promise<string | null>,
+  saveCsv: (csv, name) => ipcRenderer.invoke(IPC.publishingSaveCsv, csv, name) as Promise<string | null>,
   openCsv: () => ipcRenderer.invoke(IPC.publishingOpenCsv) as Promise<string | null>,
   pickBackupFile: () => ipcRenderer.invoke(IPC.publishingPickBackup) as Promise<string | null>,
   openBackupsFolder: () => ipcRenderer.invoke(IPC.publishingOpenBackups) as Promise<void>,

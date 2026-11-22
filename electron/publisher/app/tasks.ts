@@ -472,8 +472,9 @@ export function startValidate(pub: Publisher, ids?: number[]): string {
 }
 
 export function startInsights(pub: Publisher, startedBy: StartedBy): string {
+  // Pressed by you: every post is tried again, also those that failed before.
   return pub.jobs.start({ kind: 'insights-sync', title: 'Sync insights', startedBy }, (ctx) =>
-    syncInsights(pub, ctx),
+    syncInsights(pub, ctx, { retryFailed: startedBy === 'you' }),
   )
 }
 

@@ -83,7 +83,11 @@ export class LoginController {
             note = ` Instagram: ${(err as Error).message.split('\n')[0] ?? ''}`
           }
         }
-        if (opts.withAnalytics && !analyticsDeclined) this.pub.settings.set('app.analyticsGranted', 'true')
+        if (opts.withAnalytics && !analyticsDeclined) {
+          this.pub.settings.set('app.analyticsGranted', 'true')
+          // Reads that failed for want of access are tried again.
+          this.pub.settings.set('app.insightsFailures', null)
+        }
         if (opts.withAnalytics && analyticsDeclined) note += ' Analytics access was not granted.'
         this.pub.audit('you', 'facebook-connected', `Connected to Page "${result.page.name}".${note}`)
         this.set({ state: 'done', pageName: result.page.name, note: note.trim() || undefined })

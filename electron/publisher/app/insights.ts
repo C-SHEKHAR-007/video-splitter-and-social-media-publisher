@@ -51,6 +51,8 @@ const InsightsSchema = z
   .loose()
 
 const DAY = 86_400_000
+/** Failed reads of one post's insights before it is left alone. */
+const MAX_FAILURES = 3
 
 async function readMetrics(
   client: GraphClient,
@@ -100,6 +102,7 @@ export function viewsOf(m: Record<string, number>): number | undefined {
 export async function syncInsights(
   pub: Publisher,
   ctx: JobContext,
+  opts: { retryFailed?: boolean } = {},
 ): Promise<{ posts: number; failed: number }> {
   const page = pub.requirePage()
   const client = pub.client()
@@ -111,7 +114,17 @@ export async function syncInsights(
       `${m.videoId}:${m.platform}`,
       Math.max(lastSnapshot.get(`${m.videoId}:${m.platform}`) ?? 0, Date.parse(m.capturedAt)),
     )
+  // Posts whose insights keep failing (deleted on Meta, say) are left alone after a few tries.
+  let failures: Record<string, number> = {}
+  try {
+    failures = opts.retryFailed
+      ? {}
+      : (JSON.parse(pub.settings.get('app.insightsFailures') ?? '{}') as Record<string, number>)
+  } catch {
+    failures = {}
+  }
   const due = (videoId: number, platform: string, publishedAt: string) => {
+    if ((failures[`${videoId}:${platform}`] ?? 0) >= MAX_FAILURES) return false
     const last = lastSnapshot.get(`${videoId}:${platform}`) ?? 0
     const age = now - Date.parse(publishedAt)
     return now - last > (age < 7 * DAY ? 6 * 3_600_000 : DAY)
@@ -161,8 +174,10 @@ export async function syncInsights(
         v.publishTarget === 'REEL' ? FB_REEL_METRICS : FB_VIDEO_METRICS,
       )
       if (Object.keys(metrics).length) save(v.id, 'facebook', metrics)
+      delete failures[`${v.id}:facebook`]
     } catch (err) {
       failed += 1
+      failures[`${v.id}:facebook`] = (failures[`${v.id}:facebook`] ?? 0) + 1
       ctx.log('warn', `Facebook insights for #${v.id}: ${(err as Error).message}`, v.id)
     }
     done += 1
@@ -174,14 +189,17 @@ export async function syncInsights(
     try {
       const metrics = await readMetrics(client, `${p.mediaId}/insights`, page.token, IG_REEL_METRICS)
       if (Object.keys(metrics).length) save(p.videoId, 'instagram', metrics)
+      delete failures[`${p.videoId}:instagram`]
     } catch (err) {
       failed += 1
+      failures[`${p.videoId}:instagram`] = (failures[`${p.videoId}:instagram`] ?? 0) + 1
       ctx.log('warn', `Instagram insights for #${p.videoId}: ${(err as Error).message}`, p.videoId)
     }
     done += 1
     await pub.sleep(200)
   }
   ctx.progress({ done, total })
+  pub.settings.set('app.insightsFailures', Object.keys(failures).length ? JSON.stringify(failures) : null)
   pub.settings.set('app.lastInsightsSync', capturedAt)
   return { posts: done, failed }
 }

@@ -85,6 +85,7 @@ import {
   startValidate,
 } from './tasks.js'
 import * as views from './views.js'
+import { analytics, analyticsCsv } from './analytics.js'
 import { labelChanges, pushBack } from './catch-up.js'
 import { listBackups, performRestore, restorePreview } from './backups.js'
 import { exportSettings, importSettings } from './settings-file.js'
@@ -706,7 +707,8 @@ export class PublishingService {
         pub.emit({ type: 'scheduler', scheduler: s })
         return s
       },
-      analytics: (p) => views.analytics(pub, p.days),
+      analytics: (p) => analytics(pub, p.days),
+      analyticsCsv: (p) => analyticsCsv(pub, p.days),
       syncInsights: () => ({ jobId: startInsights(pub, 'you') }),
       captionTemplates: () =>
         pub.db
