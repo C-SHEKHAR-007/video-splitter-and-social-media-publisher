@@ -11,6 +11,7 @@ import { logAppLifecycle } from './lifecycleLog'
 import { handleMediaProtocol, registerMediaScheme } from './mediaProtocol'
 import { projectFilesFromArgv, queueOpenFiles, sendOpenFiles } from './openFiles'
 import { watchSystemTheme } from './theme'
+import { showWindow } from './openTarget'
 import { createMainWindow } from './window'
 import { publisherHost } from './publisherHost'
 import { publishingAppSettings } from './publishingIpc'
@@ -49,12 +50,7 @@ const isFile = (path: string) => {
 const startInBackground = process.argv.includes('--background')
 
 function openWindow(): void {
-  const win = BrowserWindow.getAllWindows()[0]
-  if (win) {
-    if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
-  } else createMainWindow()
+  showWindow()
 }
 
 /** Something is scheduled or on its way: closing the window should keep publishing going. */

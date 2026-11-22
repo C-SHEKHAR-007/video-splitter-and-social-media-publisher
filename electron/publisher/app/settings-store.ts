@@ -30,6 +30,9 @@ export type InternalKey =
   | 'storage.azure.container'
   | 'app.lastStorageSweep'
   | 'app.lastInstagramRefreshCheck'
+  // Notifications: preferences (JSON), what was already told (missed posts, expiry, daily summary).
+  | 'app.notifications'
+  | 'app.notified'
   // Insights that keep failing (a post deleted on Meta): skipped after 3 failures.
   | 'app.insightsFailures'
 

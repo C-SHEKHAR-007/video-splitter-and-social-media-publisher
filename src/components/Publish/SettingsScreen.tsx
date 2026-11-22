@@ -1,16 +1,8 @@
 import { useMemo, useState } from 'react'
-import {
-  CheckCircle2,
-  FolderInput,
-  Pencil,
-  Plus,
-  Save,
-  Trash2,
-  TriangleAlert,
-  XCircle,
-} from 'lucide-react'
+import { CheckCircle2, FolderInput, Pencil, Plus, Save, Trash2, TriangleAlert, XCircle } from 'lucide-react'
 import {
   PUBLISHING_SETTING_KEYS,
+  type NotificationPrefs,
   type PublishingSettingKey,
   type ReelCliImportPreview,
   type SettingsView,
@@ -74,6 +66,7 @@ export function SettingsScreen() {
       <PublishingSettings />
       <div className="grid gap-4 lg:grid-cols-2">
         <BackgroundSettings />
+        <NotificationSettings />
         <Health />
         <Templates />
         <HashtagSets />
@@ -441,6 +434,71 @@ function BackgroundSettings() {
           <p className="rounded-md border border-warn/40 bg-warn/10 px-2 py-1 text-warn">
             Mock Meta mode: nothing is sent to Facebook or Instagram.
           </p>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+/** Problems always notify; posts going live and a daily summary are up to you (PLAN rev 20). */
+function NotificationSettings() {
+  const { data, error } = usePublishQuery('notifications', {}, { live: 'settings' })
+  if (error) return <ErrorNote>{error}</ErrorNote>
+  if (!data) return null
+  return <NotificationForm saved={data} />
+}
+
+function NotificationForm({ saved }: { saved: NotificationPrefs }) {
+  const notify = useUiStore((s) => s.notify)
+  // Shown at once; saved in the background (and taken from outside changes, e.g. an import).
+  const [data, setData] = useState(saved)
+  const [base, setBase] = useState(saved)
+  if (JSON.stringify(base) !== JSON.stringify(saved)) {
+    setBase(saved)
+    setData(saved)
+  }
+  const save = (patch: Partial<NotificationPrefs>) => {
+    const next = { ...data, ...patch }
+    setData(next)
+    void pub('setNotifications', next).catch((err: unknown) => {
+      setData(saved)
+      notify(errorText(err), 'warn')
+    })
+  }
+  const option = (value: typeof data.posts, label: string, extra?: React.ReactNode) => (
+    <label className="flex flex-wrap items-center gap-2">
+      <input
+        type="radio"
+        name="notify-posts"
+        className="accent-accent"
+        data-testid={`notify-${value}`}
+        checked={data.posts === value}
+        onChange={() => save({ posts: value })}
+      />
+      {label}
+      {extra}
+    </label>
+  )
+  return (
+    <Card title="Notifications" testId="notification-settings">
+      <p className="mb-2 text-muted">
+        Problems always notify: failures, pauses, missed posts and a login about to end. A click opens the
+        video or the screen it is about.
+      </p>
+      <div className="space-y-2">
+        {option('problems', 'Only problems')}
+        {option('each', 'Also every post as it goes live (several at once come as one message)')}
+        {option(
+          'digest',
+          'Also a summary once a day at',
+          <input
+            type="time"
+            aria-label="Summary time"
+            data-testid="notify-digest-at"
+            className={`${inputClass} h-7 w-28`}
+            value={data.digestAt}
+            onChange={(e) => e.target.value && save({ posts: 'digest', digestAt: e.target.value })}
+          />,
         )}
       </div>
     </Card>

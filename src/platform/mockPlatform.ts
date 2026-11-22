@@ -22,6 +22,7 @@ export function createMockPublishing(overrides: Partial<PublishingPlatform> = {}
     openBackupsFolder: async () => {},
     saveSettingsFile: async () => null,
     openSettingsFile: async () => null,
+    onOpen: () => () => {},
     ...overrides,
   }
 }

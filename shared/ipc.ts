@@ -56,5 +56,7 @@ export const IPC = {
   publishingOpenBackups: 'publishing:open-backups',
   publishingSaveSettings: 'publishing:save-settings',
   publishingOpenSettings: 'publishing:open-settings',
+  publishingOpen: 'publishing:open',
+  publishingPendingOpen: 'publishing:pending-open',
   openExternal: 'shell:open-external',
 } as const

@@ -5,6 +5,7 @@ import type {
   CallResult,
   MainRequests,
   MainToPublisher,
+  NotifyTarget,
   PublisherToMain,
   PublishingEvent,
   PublishingMethod,
@@ -16,6 +17,7 @@ import type { HistoryEventType, RunJob, RunManifest } from '@shared/workspace'
 import { binaryPath } from './engine/binaries'
 import { appendHistory, projectDirOf, workspaceRoot } from './engine/workspace'
 import { allowMediaPath, isVideoPath } from './mediaAccess'
+import { openAt } from './openTarget'
 import { setBusy } from './powerSave'
 
 const HISTORY_TYPES: ReadonlySet<string> = new Set<HistoryEventType>([
@@ -179,7 +181,7 @@ export class PublisherHost {
         this.lastEvent = msg.event
         for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.publishingEvent, msg.event)
         for (const l of this.listeners) l(msg.event)
-        if (msg.event.type === 'notify') notify(msg.event.title, msg.event.body)
+        if (msg.event.type === 'notify') notify(msg.event.title, msg.event.body, msg.event.target)
         if (msg.event.type === 'job')
           this.trackUploads(msg.event.job.id, msg.event.job.kind, msg.event.job.status)
         return
@@ -236,10 +238,23 @@ export class PublisherHost {
   }
 }
 
-function notify(title: string, body: string): void {
+/** Shown notifications, kept until closed: one that is garbage-collected loses its click. */
+const shown = new Set<Notification>()
+
+/** A desktop notification when the window isn't in front (the app shows a message itself otherwise). */
+function notify(title: string, body: string, target?: NotifyTarget): void {
   const focused = BrowserWindow.getFocusedWindow()
   if (focused || !Notification.isSupported()) return
-  new Notification({ title, body, silent: false }).show()
+  const n = new Notification({ title, body, silent: false })
+  shown.add(n)
+  n.on('click', () => {
+    shown.delete(n)
+    openAt(target ?? { screen: 'home' })
+  })
+  n.on('close', () => shown.delete(n))
+  n.show()
+  // Some notification servers never say "closed": let go after a day.
+  setTimeout(() => shown.delete(n), 86_400_000).unref()
 }
 
 export const publisherHost = new PublisherHost()

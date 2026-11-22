@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import type { PublisherToMain, PublishingEventBody } from '@shared/publishing'
+import type { NotifyTarget, PublisherToMain, PublishingEventBody } from '@shared/publishing'
 import { publishingPaths, type PublishingPaths } from '../core/config/paths.js'
 import type { AppConfig } from '../core/config/env.js'
 import { openDatabase, type Db, type DbHandle } from '../core/db/client.js'
@@ -242,8 +242,13 @@ export class Publisher {
     })
   }
 
-  notify(title: string, body: string, level: 'info' | 'warn' | 'error' = 'info'): void {
-    this.emit({ type: 'notify', title, body, level })
+  notify(
+    title: string,
+    body: string,
+    level: 'info' | 'warn' | 'error' = 'info',
+    target?: NotifyTarget,
+  ): void {
+    this.emit({ type: 'notify', title, body, level, ...(target ? { target } : {}) })
   }
 
   openUrl(url: string): Promise<boolean> {

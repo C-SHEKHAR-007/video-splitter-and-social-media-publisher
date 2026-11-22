@@ -7,6 +7,7 @@ import {
   type JobView,
   type InstagramLoginState,
   type LoginState,
+  type NotifyTarget,
   type Overview,
   type PublishingAppSettings,
   type PublishingEvent,
@@ -222,7 +223,13 @@ function apply(e: PublishingEvent): void {
       break
     case 'notify':
       // OS notifications only show when the window is in the background; in the app it's a toast.
-      useUiStore.getState().notify(`${e.title}: ${e.body}`, e.level === 'info' ? 'info' : 'warn')
+      useUiStore
+        .getState()
+        .notify(
+          `${e.title}: ${e.body}`,
+          e.level === 'info' ? 'info' : 'warn',
+          e.target ? { label: 'Show', run: () => openTarget(e.target!) } : undefined,
+        )
       break
     default:
       break
@@ -243,6 +250,15 @@ export async function act<T>(call: Promise<T>, done?: string | ((value: T) => st
     useUiStore.getState().notify(errorText(err), 'warn')
     return null
   }
+}
+
+/** Goes to what a notification is about: the video (in its panel) or a screen. */
+export function openTarget(target: NotifyTarget): void {
+  const s = usePublishStore.getState()
+  if ('videoId' in target) {
+    s.setMode('publish')
+    s.openVideo(target.videoId)
+  } else s.go(target.screen)
 }
 
 /** After the workspace moved: the publisher opened another database, whose event ids start again. */
@@ -282,8 +298,13 @@ async function loadPublishingState(): Promise<void> {
 /** Mirrors the publisher (like connectExportQueue): live events, and the full state after a (re)load. */
 export function connectPublishing(): () => void {
   const off = platform.publishing.onEvent(apply)
+  // A notification or tray item clicked: go to the video or screen it is about.
+  const offOpen = platform.publishing.onOpen(openTarget)
   void loadPublishingState()
-  return off
+  return () => {
+    off()
+    offOpen()
+  }
 }
 
 /**

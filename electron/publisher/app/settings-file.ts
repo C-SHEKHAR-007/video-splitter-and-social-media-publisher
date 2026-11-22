@@ -1,10 +1,11 @@
 import { asc, eq, like } from 'drizzle-orm'
 import { z } from 'zod'
-import { PUBLISHING_SETTING_KEYS, type SettingsImportView } from '@shared/publishing'
+import { PUBLISHING_SETTING_KEYS, type NotificationPrefs, type SettingsImportView } from '@shared/publishing'
 import { setAppState } from '../core/db/app-state.js'
 import { appState, captionTemplates, hashtagSets } from '../core/db/schema.js'
 import { UserError } from '../core/utils/errors.js'
 import type { Publisher } from './context.js'
+import { NotificationPrefsSchema, notificationPrefs, saveNotificationPrefs } from './notifications.js'
 import { normaliseTags } from './operations.js'
 import { backupNow } from './tasks.js'
 
@@ -40,6 +41,9 @@ const FileSchema = z.object({
     .max(1000)
     .default([]),
   series: z.record(z.string().max(1000), z.record(z.string(), z.unknown())).default({}),
+  notifications: z
+    .object({ posts: z.enum(['problems', 'each', 'digest']), digestAt: z.string().max(5) })
+    .optional(),
 })
 type SettingsFile = z.infer<typeof FileSchema>
 
@@ -79,6 +83,7 @@ export function exportSettings(pub: Publisher): {
     captionTemplates: templates,
     hashtagSets: sets,
     series,
+    notifications: notificationPrefs(pub),
   }
   return {
     json: `${JSON.stringify(file, null, 2)}\n`,
@@ -139,6 +144,17 @@ export async function importSettings(
     }
     ok[k] = v
     settings.push({ key: k, from: current[k] ?? null, to: v || pub.settings.view().defaults[k] || '' })
+  }
+  // Notifications travel too (shown as one line).
+  const prefs = notificationPrefs(pub)
+  let newPrefs: NotificationPrefs | null = null
+  if (file.notifications && JSON.stringify(file.notifications) !== JSON.stringify(prefs)) {
+    try {
+      newPrefs = NotificationPrefsSchema.parse(file.notifications)
+      settings.push({ key: 'notifications', from: describe(prefs), to: describe(newPrefs) })
+    } catch {
+      problems.push('Notifications: not understood, left as they are')
+    }
   }
   const unknown = Object.keys(file.settings).filter((k) => !shown.has(k))
   if (unknown.length) problems.push(`Not used by this version: ${unknown.join(', ')}`)
@@ -210,6 +226,7 @@ export async function importSettings(
     const left = pub.settings.update(ok)
     if (left.length) throw new UserError(`Nothing was imported: ${left.join('; ')}`)
   }
+  if (newPrefs) saveNotificationPrefs(pub, newPrefs)
   for (const w of [...templateWrites, ...setWrites, ...seriesWrites]) w()
   pub.audit(
     'you',
@@ -220,3 +237,10 @@ export async function importSettings(
   pub.videosChanged([])
   return { ...view, applied: true, backup: backup.split(/[\\/]/).pop() }
 }
+
+const describe = (p: NotificationPrefs) =>
+  p.posts === 'problems'
+    ? 'Only problems'
+    : p.posts === 'each'
+      ? 'Every post'
+      : `Daily summary at ${p.digestAt}`

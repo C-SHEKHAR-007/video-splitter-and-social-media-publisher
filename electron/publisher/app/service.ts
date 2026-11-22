@@ -89,6 +89,7 @@ import { analytics, analyticsCsv } from './analytics.js'
 import { labelChanges, pushBack } from './catch-up.js'
 import { listBackups, performRestore, restorePreview } from './backups.js'
 import { exportSettings, importSettings } from './settings-file.js'
+import { liveAnnouncer, notificationPrefs, saveNotificationPrefs } from './notifications.js'
 
 type Handlers = {
   [M in PublishingMethod]: (p: PublishingParams<M>) => Promise<PublishingResults[M]> | PublishingResults[M]
@@ -224,6 +225,7 @@ export class PublishingService {
 
   async shutdown(): Promise<void> {
     this.scheduler.stop()
+    liveAnnouncer(this.pub).flush()
     this.login.cancel()
     this.pub.jobs.cancelAll()
     await Promise.race([this.pub.jobs.idle(), new Promise((r) => setTimeout(r, 10_000))])
@@ -801,6 +803,12 @@ export class PublishingService {
         return { ...preview, applied: true, safety: done?.safety }
       },
       exportSettings: () => exportSettings(pub),
+      notifications: () => notificationPrefs(pub),
+      setNotifications: (p) => {
+        const prefs = saveNotificationPrefs(pub, p)
+        pub.emit({ type: 'settings' })
+        return prefs
+      },
       importSettings: (p) => importSettings(pub, p.content, p.apply),
     }
   }

@@ -8,6 +8,7 @@ import type { CopyResult, ProjectHistory, WorkspaceInfo, WorkspaceProject } from
 import type { Theme } from '@shared/theme'
 import type {
   CallResult,
+  NotifyTarget,
   PublishingAppSettings,
   PublishingEvent,
   PublishingPlatform,
@@ -46,6 +47,15 @@ const publishing: PublishingPlatform = {
   openBackupsFolder: () => ipcRenderer.invoke(IPC.publishingOpenBackups) as Promise<void>,
   saveSettingsFile: (json) => ipcRenderer.invoke(IPC.publishingSaveSettings, json) as Promise<string | null>,
   openSettingsFile: () => ipcRenderer.invoke(IPC.publishingOpenSettings) as Promise<string | null>,
+  onOpen: (cb) => {
+    const listener = (_e: unknown, target: NotifyTarget) => cb(target)
+    ipcRenderer.on(IPC.publishingOpen, listener)
+    // One clicked before the page was listening waits in main.
+    void (ipcRenderer.invoke(IPC.publishingPendingOpen) as Promise<NotifyTarget | null>).then(
+      (t) => t && cb(t),
+    )
+    return () => ipcRenderer.removeListener(IPC.publishingOpen, listener)
+  },
   openExternal: (url) => ipcRenderer.invoke(IPC.openExternal, url) as Promise<void>,
 }
 

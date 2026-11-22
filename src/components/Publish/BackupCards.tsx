@@ -348,7 +348,9 @@ function ImportSettingsDialog({
             <ul className="grid gap-1" data-testid="import-settings-changes">
               {preview.settings.map((s) => (
                 <li key={s.key} className="flex justify-between gap-3">
-                  <span className="text-muted">{labelOf(s.key)}</span>
+                  <span className="text-muted">
+                    {s.key === 'notifications' ? 'Notifications' : labelOf(s.key)}
+                  </span>
                   <span className="min-w-0 truncate text-right">
                     <span className="text-faint">{s.from || '—'} → </span>
                     {s.to || '—'}

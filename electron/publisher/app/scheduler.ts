@@ -9,6 +9,7 @@ import { instagramReady, refreshDirectTokenIfDue } from './instagram-direct.js'
 import { runInstagramCycle } from '../core/instagram/cycle.js'
 import { findPendingReconcile, runPublish } from '../core/publisher/publish-service.js'
 import type { Publisher } from './context.js'
+import { checkNotifications } from './notifications.js'
 import { reelCliWorkerPid } from './reel-cli-import.js'
 import { startBackup, startInsights, startInstagramCycle, startPublish, startReconcile } from './tasks.js'
 import { overdueInstagram } from './views.js'
@@ -107,6 +108,7 @@ export class Scheduler {
       await step('instagram', () => this.instagram())
       await step('autopilot', () => this.autopilot())
       await step('insights', () => this.insights())
+      await step('notifications', () => checkNotifications(this.pub))
       this.lastError = errors.length ? errors.join('; ') : null
     } catch (err) {
       this.lastError = (err as Error).message

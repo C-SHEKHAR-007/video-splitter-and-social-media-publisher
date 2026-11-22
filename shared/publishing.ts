@@ -404,6 +404,19 @@ export interface SchedulePlanView {
   unscheduled: Array<{ videoId: number; filename: string; reason: string }>
 }
 
+/** Where a click on a notification (or a tray item) takes you. */
+export type NotifyTarget =
+  | { videoId: number }
+  | { screen: 'home' | 'calendar' | 'queue' | 'facebook' | 'instagram' | 'jobs' | 'analytics' }
+
+/** Which notifications to show besides problems (failures, pauses, missed posts, logins). */
+export interface NotificationPrefs {
+  /** problems: only those; each: also every post as it goes live; digest: a summary once a day. */
+  posts: 'problems' | 'each' | 'digest'
+  /** The daily summary's time, HH:MM in the publishing timezone. */
+  digestAt: string
+}
+
 export type BackupKind = 'nightly' | 'manual' | 'before-restore' | 'before-import' | 'other'
 
 /** A copy of the publishing data in `<workspace>/publishing/backups/`. */
@@ -969,6 +982,11 @@ export const PUBLISHING_CALLS = {
     })
     .refine((p) => Boolean(p.name) !== Boolean(p.path), 'Choose one backup'),
   exportSettings: z.object({}),
+  notifications: z.object({}),
+  setNotifications: z.object({
+    posts: z.enum(['problems', 'each', 'digest']),
+    digestAt: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  }),
   importSettings: z.object({ content: z.string().max(5_000_000), apply: z.boolean() }),
 } as const
 export type PublishingMethod = keyof typeof PUBLISHING_CALLS
@@ -1075,6 +1093,8 @@ export interface PublishingResults {
   listBackups: BackupView[]
   restoreBackup: RestoreView
   exportSettings: { json: string; settings: number; templates: number; hashtagSets: number }
+  notifications: NotificationPrefs
+  setNotifications: NotificationPrefs
   importSettings: SettingsImportView
 }
 
@@ -1105,7 +1125,7 @@ export type PublishingEvent = { id: number; at: string } & (
   | { type: 'instagram-login'; login: InstagramLoginState }
   | { type: 'scheduler'; scheduler: SchedulerState }
   | { type: 'settings' }
-  | { type: 'notify'; title: string; body: string; level: 'info' | 'warn' | 'error' }
+  | { type: 'notify'; title: string; body: string; level: 'info' | 'warn' | 'error'; target?: NotifyTarget }
 )
 export type PublishingEventBody = PublishingEvent extends infer E
   ? E extends PublishingEvent
@@ -1156,6 +1176,8 @@ export interface PublishingPlatform {
   saveSettingsFile(json: string): Promise<string | null>
   /** Open dialog, then reads a settings file. Null if cancelled. */
   openSettingsFile(): Promise<string | null>
+  /** A notification or tray item was clicked: go there (also one clicked before the window was ready). */
+  onOpen(cb: (target: NotifyTarget) => void): () => void
 }
 
 // ---------------------------------------------------------------------------------------------- main ↔ publisher

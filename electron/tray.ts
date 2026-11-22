@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, nativeImage, Tray } from 'electron'
 import icon from '../build/icons/32x32.png?asset'
 import type { Overview } from '@shared/publishing'
+import { openAt } from './openTarget'
 import { publisherHost } from './publisherHost'
 
 let tray: Tray | null = null
@@ -8,7 +9,7 @@ let refreshTimer: NodeJS.Timeout | null = null
 
 /**
  * The tray icon while publishing runs in the background: live status (next post, uploads today,
- * anything failing) and Open, Pause publishing, Quit.
+ * anything failing) and Open, Open calendar, Retry failed, Pause publishing, Quit.
  */
 export function ensureTray(openWindow: () => void): void {
   if (tray) return
@@ -26,6 +27,10 @@ export function ensureTray(openWindow: () => void): void {
     }
   })
   refresh()
+}
+
+function refreshSoon(openWindow: () => void): void {
+  setTimeout(() => void update(openWindow), 500)
 }
 
 async function update(openWindow: () => void): Promise<void> {
@@ -52,6 +57,20 @@ async function update(openWindow: () => void): Promise<void> {
       ...status.map((label) => ({ label, enabled: false })),
       { type: 'separator' as const },
       { label: 'Open Reel Studio', click: openWindow },
+      { label: 'Open calendar', click: () => openAt({ screen: 'calendar' }) },
+      ...(failing
+        ? [
+            {
+              label: `Retry failed (${failing})`,
+              // Failed posts go back in line; ones whose time passed wait for the catch-up decision.
+              click: () =>
+                void Promise.all([
+                  publisherHost.call('retry', {}),
+                  publisherHost.call('instagramRetry', {}),
+                ]).then(() => refreshSoon(openWindow)),
+            },
+          ]
+        : []),
       {
         label: paused ? 'Resume background publishing' : 'Pause background publishing',
         click: () => void publisherHost.call('setScheduler', { paused: !paused }),

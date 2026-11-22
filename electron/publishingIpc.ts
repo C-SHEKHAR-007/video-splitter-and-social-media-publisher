@@ -16,6 +16,7 @@ import { readManifest, workspaceRoot } from './engine/workspace'
 import { isInWorkspace } from './engine/workspace'
 import { MOCK_PUBLISHING_DIR, PUBLISHING_DIR } from './publisher/core/config/paths'
 import { allowMediaPath, isMediaPathAllowed, isVideoPath, VIDEO_EXTENSIONS } from './mediaAccess'
+import { registerOpenTarget } from './openTarget'
 import { publisherHost } from './publisherHost'
 
 type Handle = <T>(channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<T>) => void
@@ -70,6 +71,7 @@ const folderTitle = z.string().max(200)
 const registerRunSchema = z.object({ runDir: z.string().min(1).max(4096), afterExport: AfterExportSchema })
 
 export function registerPublishingIpc(handle: Handle): void {
+  registerOpenTarget(handle)
   handle(IPC.publishingCall, async (_event, raw) => {
     const { method, params } = parseCall(raw)
     // Files and folders must have come from a dialog the user answered.

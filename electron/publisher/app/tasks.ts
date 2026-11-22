@@ -17,6 +17,7 @@ import { validateVideos } from '../core/validation/validate-service.js'
 import { backupFileName, pruneBackups } from './backups.js'
 import type { Actor, Publisher } from './context.js'
 import { syncInsights } from './insights.js'
+import { liveAnnouncer } from './notifications.js'
 import type { JobContext, StartedBy } from './jobs.js'
 import { sweepStorageIfDue } from './video-storage.js'
 
@@ -55,6 +56,7 @@ export function noteFacebookOutcome(
   switch (outcome.result) {
     case 'published':
       pub.audit(actor, 'published', `${name} is live on Facebook`, { videoId: v.id, platform: 'facebook' })
+      liveAnnouncer(pub).add(v.id, 'facebook')
       pub.history(
         v,
         'published-facebook',
@@ -84,7 +86,9 @@ export function noteFacebookOutcome(
         platform: 'facebook',
       })
       pub.history(v, 'publish-failed', `${partName(v)} failed on Facebook: ${outcome.message ?? ''}`)
-      pub.notify('Facebook upload failed', `${v.filename}: ${outcome.message ?? ''}`, 'error')
+      pub.notify('Facebook upload failed', `${v.filename}: ${outcome.message ?? ''}`, 'error', {
+        videoId: v.id,
+      })
       break
     case 'held':
       pub.audit(actor, 'held', `${name} held: ${outcome.message ?? ''}`, {
@@ -104,9 +108,18 @@ export function noteFacebookOutcome(
       break
   }
   if (outcome.stop === 'pause')
-    pub.notify('Facebook publishing paused', outcome.message ?? 'Facebook blocked an upload (368).', 'error')
+    pub.notify(
+      'Facebook publishing paused',
+      outcome.message ?? 'Facebook blocked an upload (368).',
+      'error',
+      {
+        screen: 'home',
+      },
+    )
   if (outcome.stop === 'fatal')
-    pub.notify('Facebook connection problem', outcome.message ?? 'The token was rejected.', 'error')
+    pub.notify('Facebook connection problem', outcome.message ?? 'The token was rejected.', 'error', {
+      screen: 'facebook',
+    })
   pub.videosChanged([v.id])
 }
 
@@ -122,6 +135,7 @@ export function noteInstagramOutcome(pub: Publisher, it: CycleItem, by: StartedB
       videoId: it.post.videoId,
       platform: 'instagram',
     })
+    liveAnnouncer(pub).add(it.post.videoId, 'instagram')
     if (v)
       pub.history(
         v,
@@ -134,7 +148,9 @@ export function noteInstagramOutcome(pub: Publisher, it: CycleItem, by: StartedB
       platform: 'instagram',
     })
     if (v) pub.history(v, 'publish-failed', `${partName(v)} failed on Instagram: ${o.message ?? ''}`)
-    pub.notify('Instagram post failed', `${v?.filename ?? name}: ${o.message ?? ''}`, 'error')
+    pub.notify('Instagram post failed', `${v?.filename ?? name}: ${o.message ?? ''}`, 'error', {
+      videoId: it.post.videoId,
+    })
   } else if (o.result !== 'skipped') {
     pub.audit(actor, o.result, `${name} (${it.action}): ${o.message ?? o.result}`, {
       videoId: it.post.videoId,
@@ -142,7 +158,9 @@ export function noteInstagramOutcome(pub: Publisher, it: CycleItem, by: StartedB
     })
   }
   if (o.stop === 'pause')
-    pub.notify('Instagram publishing paused', o.message ?? 'Instagram blocked a post.', 'error')
+    pub.notify('Instagram publishing paused', o.message ?? 'Instagram blocked a post.', 'error', {
+      screen: 'instagram',
+    })
   pub.videosChanged([it.post.videoId])
 }
 
