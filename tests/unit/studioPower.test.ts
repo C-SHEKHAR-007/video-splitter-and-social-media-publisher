@@ -3,8 +3,10 @@ import { createImageLayer, createTextLayer } from '@/models/layerFactory'
 import type { ImageAsset, TextLayer } from '@/models/layer'
 import { adaptLayers, type LayerClip } from '@/services/layerClipboard'
 import { BUILT_IN_STYLES, lookOf, stylePatch } from '@/services/textStyleLook'
-import { undo, useEditorStore } from '@/store/editorStore'
-import { layersSelection, selectedLayerIds, toggleLayer } from '@/store/uiStore'
+import { redo, undo, useEditorStore } from '@/store/editorStore'
+import { layersSelection, selectedLayerIds, toggleLayer, useUiStore } from '@/store/uiStore'
+import { templateFromProject } from '@/services/templates/templateData'
+import { source } from './helpers'
 
 // Studio power tools (PLAN rev 22): several layers selected, copy/paste between canvases, text styles.
 const C = { width: 1080, height: 1920 }
@@ -133,5 +135,52 @@ describe('text styles', () => {
     expect(patch.shadow).toBeUndefined()
     // The built-ins are complete looks.
     for (const s of BUILT_IN_STYLES) expect(stylePatch(s, 1920).fontSize).toBe(s.look.fontSize)
+  })
+})
+
+describe('audit fixes (Studio)', () => {
+  beforeEach(() => {
+    state().newProject()
+    useEditorStore.temporal.getState().clear()
+    useUiStore.getState().select({ kind: 'none' })
+  })
+
+  it('the selection follows undo: Delete on a layer that is gone adds no step and keeps Redo', () => {
+    const t = createTextLayer(C, null)
+    state().addLayer(t)
+    useUiStore.getState().select({ kind: 'layer', id: t.id })
+    undo()
+    expect(useUiStore.getState().selection).toEqual({ kind: 'none' })
+    const past = useEditorStore.temporal.getState().pastStates.length
+    state().removeLayers([t.id])
+    expect(useEditorStore.temporal.getState().pastStates.length).toBe(past)
+    redo()
+    expect(state().project.layers.map((l) => l.id)).toEqual([t.id])
+  })
+
+  it('a template from a landscape "Original" canvas fits a portrait video', () => {
+    state().setSource(source(1920, 1080))
+    state().setCanvasSize('original')
+    state().addLayer(
+      createTextLayer({ width: 1920, height: 1080 }, null, {
+        anchor: 'canvas',
+        x: 1600,
+        y: 900,
+        width: 300,
+        height: 120,
+      }),
+    )
+    const tpl = templateFromProject(state().project, 'Wide')
+    state().newProject()
+    state().setSource(source(1080, 1920))
+    state().applyTemplate(tpl)
+    const p = state().project
+    expect([p.canvas.width, p.canvas.height]).toEqual([1080, 1920])
+    for (const l of p.layers) {
+      expect(l.x).toBeGreaterThanOrEqual(0)
+      expect(l.x + l.width).toBeLessThanOrEqual(1080)
+      expect(l.y + l.height).toBeLessThanOrEqual(1920)
+    }
+    expect(p.videoFrame.width).toBeLessThanOrEqual(1080)
   })
 })

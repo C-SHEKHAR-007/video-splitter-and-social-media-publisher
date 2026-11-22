@@ -74,6 +74,16 @@ class Player {
     this.el?.pause()
   }
 
+  /** K: pause, and undo the speed-ups L made (back to the speed chosen in the menu). */
+  stop(): void {
+    this.pause()
+    if (this.baseRate !== null) {
+      const base = this.baseRate
+      this.baseRate = null
+      this.applyRate(base)
+    }
+  }
+
   seekFrame(frame: number): void {
     const el = this.el
     if (!el) return
@@ -92,8 +102,16 @@ class Player {
     this.step(Math.round((seconds * this.fps.num) / this.fps.den))
   }
 
-  /** Playback speed (also kept for the next video). */
+  /** The speed before L sped it up (K goes back to it); null when L hasn't. */
+  private baseRate: number | null = null
+
+  /** Playback speed chosen in the menu (also kept for the next video). */
   setRate(rate: number): void {
+    this.baseRate = null
+    this.applyRate(rate)
+  }
+
+  private applyRate(rate: number): void {
     usePlaybackStore.getState().setRate(rate)
     if (this.el) this.el.playbackRate = rate
   }
@@ -108,8 +126,11 @@ class Player {
       return
     }
     const steps = [1, 1.5, 2]
-    const next = steps.find((r) => r > usePlaybackStore.getState().rate)
-    if (next) this.setRate(next)
+    const rate = usePlaybackStore.getState().rate
+    const next = steps.find((r) => r > rate)
+    if (!next) return
+    if (this.baseRate === null) this.baseRate = rate
+    this.applyRate(next)
   }
 
   /** J: back a few seconds, still playing if it was. */

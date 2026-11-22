@@ -18,6 +18,10 @@ import type { Template } from '@/models/template'
 import type { PartMeta } from '@/models/timeline'
 import { checkSplit, minPartFrames, remapMeta, splitDragRange, type SplitCheck } from '@/services/parts'
 import { createId } from '@/utils/ids'
+import { layersSelection, selectedLayerIds, useUiStore } from './uiStore'
+import { adaptLayers } from '@/layout/adaptLayers'
+import { layerRect } from '@/layout/anchors'
+import { computeLayout } from '@/layout/computeLayout'
 
 type LayerPatch = Partial<Omit<Layer, 'id' | 'type'>> & Record<string, unknown>
 
@@ -124,6 +128,8 @@ export const useEditorStore = create<EditorState>()(
         }),
       removeLayer: (id) =>
         set((s) => {
+          // Nothing to remove: no change (an empty undo step would wipe Redo).
+          if (!s.project.layers.some((l) => l.id === id)) return
           s.project.layers = s.project.layers.filter((l) => l.id !== id)
           pruneAssets(s.project)
         }),
@@ -146,6 +152,7 @@ export const useEditorStore = create<EditorState>()(
       removeLayers: (ids) =>
         set((s) => {
           const gone = new Set(ids)
+          if (!s.project.layers.some((l) => gone.has(l.id))) return
           s.project.layers = s.project.layers.filter((l) => !gone.has(l.id))
           pruneAssets(s.project)
         }),
@@ -283,13 +290,43 @@ export const useEditorStore = create<EditorState>()(
         set((s) => {
           const t = structuredClone(template)
           const size = presetSize(t.canvas.preset, s.project.source, t.canvas)
+          // An "Original" template made on a video of another size: the design is fitted to this canvas
+          // (layers keep their relative places, scaled), and the video is fitted afresh.
+          const resized = size.width !== t.canvas.width || size.height !== t.canvas.height
+          const layers = resized
+            ? adaptLayers(
+                {
+                  layers: t.layers,
+                  rects: t.layers.map((l) =>
+                    layerRect(
+                      l,
+                      computeLayout(
+                        {
+                          source: s.project.source,
+                          videoFrame: t.videoFrame ?? s.project.videoFrame,
+                          canvas: t.canvas,
+                        },
+                        t.canvas.width,
+                        t.canvas.height,
+                      ),
+                      t.canvas,
+                    ),
+                  ),
+                  canvas: { width: t.canvas.width, height: t.canvas.height },
+                  assets: [],
+                },
+                size,
+                null,
+              )
+            : t.layers
           s.project.canvas = { ...t.canvas, ...size }
           if (s.project.source) {
-            s.project.videoFrame = t.videoFrame
-              ? withAspect(t.videoFrame, s.project.source)
-              : fitVideo(s.project.source, size, 'fit')
+            s.project.videoFrame =
+              t.videoFrame && !resized
+                ? withAspect(t.videoFrame, s.project.source)
+                : fitVideo(s.project.source, size, 'fit')
           }
-          s.project.layers = t.layers.map((l) => ({ ...l, id: createId() }))
+          s.project.layers = layers.map((l) => ({ ...l, id: createId() }))
           s.project.assets = t.assets
           pruneAssets(s.project)
         }),
@@ -303,14 +340,39 @@ export const useEditorStore = create<EditorState>()(
   ),
 )
 
+// The selection follows the layers: after an undo, redo or delete it never points at a layer that is
+// gone (Delete on such a selection would add an empty undo step and wipe Redo).
+useEditorStore.subscribe((state, prev) => {
+  if (state.project.layers === prev.project.layers) return
+  const ui = useUiStore.getState()
+  const ids = selectedLayerIds(ui.selection)
+  if (!ids.length) return
+  const live = ids.filter((id) => state.project.layers.some((l) => l.id === id))
+  if (live.length !== ids.length) ui.select(layersSelection(live))
+})
+
 export type EditorHistory = TemporalState<Pick<EditorState, 'project'>>
 
 export function useEditorHistory<T>(selector: (s: EditorHistory) => T): T {
   return useStore(useEditorStore.temporal, selector)
 }
 
-export const undo = () => useEditorStore.temporal.getState().undo()
-export const redo = () => useEditorStore.temporal.getState().redo()
+let beforeHistoryStep: (() => void) | null = null
+/** What must close before an undo or redo (a run of arrow nudges still open; transactions.ts sets it). */
+export function setBeforeHistoryStep(fn: (() => void) | null): void {
+  beforeHistoryStep = fn
+}
+
+// From every Undo / Redo (keys, toolbar buttons): an open nudge run closes first, so the step undone is
+// the one just made.
+export const undo = () => {
+  beforeHistoryStep?.()
+  useEditorStore.temporal.getState().undo()
+}
+export const redo = () => {
+  beforeHistoryStep?.()
+  useEditorStore.temporal.getState().redo()
+}
 
 function fileStem(path: string): string {
   const name = path.split(/[\\/]/).pop() ?? path

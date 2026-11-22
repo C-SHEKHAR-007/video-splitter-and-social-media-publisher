@@ -1,8 +1,16 @@
 import type { Project } from '@/models/project'
-import { useEditorStore } from './editorStore'
+import { setBeforeHistoryStep, useEditorStore } from './editorStore'
 
 let before: Project | null = null
 let closeOnNextBegin: (() => void) | null = null
+
+// Undo / Redo close an open nudge run first (whichever button or key they come from).
+setBeforeHistoryStep(() => {
+  if (!closeOnNextBegin) return
+  const close = closeOnNextBegin
+  closeOnNextBegin = null
+  close()
+})
 
 /** Registers how to close the open group when another edit begins (null: nothing to close). */
 export function setCloseOnNextBegin(close: (() => void) | null): void {

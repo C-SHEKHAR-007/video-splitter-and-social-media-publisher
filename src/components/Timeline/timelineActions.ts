@@ -6,15 +6,16 @@ import { nearestKeyframe } from '@/services/fastSplitRules'
 import { keyframesFor } from '@/store/keyframeStore'
 
 /** In fast-split mode cuts can only be on keyframes; elsewhere any frame is fine. */
-export function snapCut(frame: number): number {
+/**
+ * In fast-split mode, a cut goes to the nearest keyframe; given the range it may move in (between its
+ * neighbours), only keyframes inside it count, and with none there it stays at `fallback`.
+ */
+export function snapCut(frame: number, range?: [number, number], fallback = frame): number {
   const { export: e, source } = useEditorStore.getState().project
   const kf = e.mode === 'copy' ? keyframesFor(source?.path) : null
-  return kf
-    ? nearestKeyframe(
-        frame,
-        kf.keyframes.filter((k) => k > 0),
-      )
-    : frame
+  if (!kf) return frame
+  const usable = kf.keyframes.filter((k) => k > 0 && (!range || (k >= range[0] && k <= range[1])))
+  return usable.length ? nearestKeyframe(frame, usable) : fallback
 }
 
 export function splitAtPlayhead(): void {

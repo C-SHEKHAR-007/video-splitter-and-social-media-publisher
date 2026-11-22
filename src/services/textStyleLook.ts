@@ -47,36 +47,32 @@ export const LookSchema = z.object({
   align: z.enum(['left', 'center', 'right']),
   verticalAlign: z.enum(['top', 'middle', 'bottom']),
   lineHeight: z.number().positive().max(10),
-  letterSpacing: z.number().min(-100).max(500),
-  stroke: z.object({ color: z.string().max(20), width: z.number().min(0).max(200) }).optional(),
+  letterSpacing: z.number().min(-1000).max(5000),
+  stroke: z.object({ color: z.string().max(20), width: z.number().min(0).max(5000) }).optional(),
   shadow: z
     .object({
       color: z.string().max(20),
-      blur: z.number().min(0).max(500),
-      offsetX: z.number().min(-500).max(500),
-      offsetY: z.number().min(-500).max(500),
+      blur: z.number().min(0).max(5000),
+      offsetX: z.number().min(-20000).max(20000),
+      offsetY: z.number().min(-20000).max(20000),
     })
     .optional(),
   box: z
     .object({
       color: z.string().max(20),
-      padding: z.number().min(0).max(500),
-      radius: z.number().min(0).max(500),
+      padding: z.number().min(0).max(5000),
+      radius: z.number().min(0).max(5000),
     })
     .optional(),
 })
-export const FileSchema = z.object({
-  styles: z
-    .array(
-      z.object({
-        id: z.string().max(64),
-        name: z.string().min(1).max(60),
-        canvasHeight: z.number().positive().max(20000),
-        look: LookSchema,
-      }),
-    )
-    .max(200),
+/** One saved style (checked one by one: a bad entry never takes the others with it). */
+export const StyleSchema = z.object({
+  id: z.string().max(64),
+  name: z.string().min(1).max(60),
+  canvasHeight: z.number().positive().max(20000),
+  look: LookSchema,
 })
+export const MAX_SAVED_STYLES = 200
 
 const base: Omit<TextLook, 'fontSize' | 'color'> = {
   fontFamily: 'Poppins',

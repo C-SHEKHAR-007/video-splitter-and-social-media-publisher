@@ -10,7 +10,7 @@ import {
 import { Download, FlaskConical, Maximize2, Minus, Plus, Scissors } from 'lucide-react'
 import { exportCurrentPart } from '@/services/exportActions'
 import { TestFrameDialog } from '../TestFrame/TestFrameDialog'
-import { computeParts } from '@/services/parts'
+import { computeParts, minPartFrames, splitDragRange } from '@/services/parts'
 import { player } from '@/services/player'
 import { useEditorStore } from '@/store/editorStore'
 import { usePlaybackStore } from '@/store/playbackStore'
@@ -160,6 +160,8 @@ function Track() {
 
   const startMarkerDrag = (e: ReactPointerEvent, frame: number) => {
     if (e.button !== 0) return
+    // A field being edited commits first (its own undo step), as on the stage.
+    blurFields()
     e.stopPropagation()
     e.preventDefault()
     select({ kind: 'split', frame })
@@ -182,7 +184,14 @@ function Track() {
           fps,
         )
       else if (Math.abs(frameX(target) - frameX(playhead)) <= 6) target = playhead
-      target = snapCut(target)
+      // Fast split: a keyframe inside the range it may move in (the clamp mustn't push it off one).
+      const range = splitDragRange(
+        useEditorStore.getState().project.splits,
+        current,
+        frameCount,
+        minPartFrames(fps),
+      )
+      target = snapCut(target, range, current)
       current = useEditorStore.getState().moveSplit(current, target)
       select({ kind: 'split', frame: current })
     }
@@ -409,6 +418,9 @@ function MaxLengthField({ value }: { value: number | null }) {
         data-testid="max-part-seconds"
         placeholder="off"
         value={value ?? ''}
+        // Typing "120" is one undo step, not three.
+        onFocus={beginTransaction}
+        onBlur={commitTransaction}
         onChange={(e) =>
           setExportSettings({
             maxPartSeconds: e.target.value === '' ? null : Math.max(1, Number(e.target.value)),
@@ -419,4 +431,10 @@ function MaxLengthField({ value }: { value: number | null }) {
       s
     </label>
   )
+}
+
+/** Moves focus out of a text field so it commits its edit before a timeline gesture. */
+function blurFields(): void {
+  const el = document.activeElement
+  if (el instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) el.blur()
 }

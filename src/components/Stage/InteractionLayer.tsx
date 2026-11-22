@@ -217,6 +217,18 @@ export function InteractionLayer({ layout, scale }: { layout: Layout | null; sca
     }
   }
 
+  /**
+   * A selection box covers what lies above it: a click there on another (topmost) layer selects that
+   * layer, as anywhere else on the stage, instead of moving what is selected.
+   */
+  const passThrough = (e: ReactPointerEvent, selectedId: string | null): boolean => {
+    const hit = hitLayer(toDesign(e))
+    if (!hit || hit.id === selectedId) return false
+    e.stopPropagation()
+    onPointerDown(e)
+    return true
+  }
+
   const onDoubleClick = (e: React.MouseEvent) => {
     if (hitLayer(toDesign(e))?.type === 'text') requestTextFocus()
   }
@@ -243,7 +255,7 @@ export function InteractionLayer({ layout, scale }: { layout: Layout | null; sca
           handleSize={handleSize}
           color="var(--color-video)"
           handles={CORNERS}
-          onMove={startVideoMove}
+          onMove={(e) => passThrough(e, null) || startVideoMove(e)}
           onResize={startVideoResize}
         />
       )}
@@ -291,7 +303,7 @@ export function InteractionLayer({ layout, scale }: { layout: Layout | null; sca
           overflow={Boolean(overflow[selected.id])}
           handles={selected.locked ? [] : HANDLES}
           locked={selected.locked}
-          onMove={(e) => startMove(e, selected)}
+          onMove={(e) => passThrough(e, selected.id) || startMove(e, selected)}
           onResize={(e, h) => startResize(e, selected, h)}
           onRotate={selected.locked ? undefined : (e) => startRotate(e, selected)}
         />

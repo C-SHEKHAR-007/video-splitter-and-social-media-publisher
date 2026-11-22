@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { keyBelongsToField } from './keyTarget'
 import { player } from '@/services/player'
 import { redo, undo, useEditorStore } from '@/store/editorStore'
 import { beginTransaction, commitTransaction, inTransaction, setCloseOnNextBegin } from '@/store/transactions'
@@ -7,11 +8,6 @@ import { copyLayers, hasClip, pasteLayers } from '@/services/layerClipboard'
 import { jumpToSplit, splitAtPlayhead } from '@/components/Timeline/timelineActions'
 import { newProject, openProject, saveProject } from '@/services/project/projectActions'
 import { usePublishStore } from '@/store/publishStore'
-
-function isTyping(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
-}
 
 function selectedLayerId(): string | null {
   const sel = useUiStore.getState().selection
@@ -51,7 +47,7 @@ export function useKeyboardShortcuts(): void {
         void newProject()
         return
       }
-      if (isTyping(e.target)) return
+      if (keyBelongsToField(e.target, e.key)) return
       // A window is open over Studio (export drawer, templates, test frame, history, a question): editing
       // keys belong to it, not to the project behind it (Delete would remove a layer, S add a split).
       if (document.querySelector('[aria-modal="true"]')) return
@@ -139,7 +135,7 @@ export function useKeyboardShortcuts(): void {
       } else if (e.key === ' ') {
         player.togglePlay()
       } else if (key === 'k' && !e.shiftKey) {
-        player.pause()
+        player.stop()
       } else if (key === 'l' && !e.shiftKey) {
         player.playForward()
       } else if (key === 'j' && !e.shiftKey) {

@@ -13,21 +13,38 @@ function readAsDataUrl(file: Blob): Promise<string> {
   })
 }
 
+/**
+ * An image's size, decoded as <img> (createImageBitmap can't take SVG). An SVG that states no size of
+ * its own gets 512 px on its longer side.
+ */
+async function measure(dataUrl: string): Promise<{ width: number; height: number }> {
+  const img = new Image()
+  img.src = dataUrl
+  try {
+    await img.decode()
+  } catch {
+    throw new Error('This image could not be read')
+  }
+  const w = img.naturalWidth
+  const h = img.naturalHeight
+  if (w > 0 && h > 0) return { width: w, height: h }
+  return { width: 512, height: 512 }
+}
+
 /** Reads a picked image into a self-contained asset (images are embedded, PLAN §5). */
 export async function fileToAsset(file: File): Promise<{ asset: ImageAsset; warning: string | null }> {
   if (!IMAGE_ACCEPT.split(',').includes(file.type))
     throw new Error(`Unsupported image type: ${file.type || file.name}`)
   const dataUrl = await readAsDataUrl(file)
-  const bitmap = await createImageBitmap(file)
+  const size = await measure(dataUrl)
   const asset: ImageAsset = {
     id: createId(),
     name: file.name,
     mime: file.type,
     dataUrl,
-    width: bitmap.width,
-    height: bitmap.height,
+    width: size.width,
+    height: size.height,
   }
-  bitmap.close()
   const warning =
     file.size > WARN_BYTES
       ? `${file.name} is ${(file.size / 1024 / 1024).toFixed(1)} MB; large images make projects heavy.`
