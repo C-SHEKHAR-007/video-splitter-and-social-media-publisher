@@ -582,6 +582,169 @@ Learned from Agentry One's design language and applied across Studio and Publish
   hint says what the choice gives before it is applied.
 - **Tests:** `tests/unit/captionEdits.test.ts`, `tests/unit/parts.test.ts`, `tests/e2e/captionTools.test.ts`.
 
+### Revision 19: updates and data safety (0.7.0)
+- **Update hand-over** (`electron/handoverDecision.ts`, `main.ts`):
+  - The launch data travels with `requestSingleInstanceLock`.
+  - A newer, packaged launch makes the running copy `app.relaunch()` it and quit. It asks first while
+    ffmpeg runs.
+  - AppImage restarts `$APPIMAGE`. Dev builds, older copies and the same version bring the running
+    window forward, as before.
+  - Tests: `REEL_HANDOVER_TEST=1` with `REEL_VERSION_OVERRIDE` stands in for an installed copy (dev
+    builds only); `tests/e2e/handover.test.ts`.
+- **Catch-up "push the rest back"** (`app/catch-up.ts`):
+  - The missed posts and every later planned post on the platform move by the fewest whole days (in the
+    publishing timezone) that put the first one at least 10 minutes ahead.
+  - It runs in one transaction. Facebook posts already at Facebook keep their times (counted in the
+    preview).
+  - Every catch-up preview names episodes, from → to. Undo restores the plans.
+- **Backups** (`app/backups.ts`):
+  - `listBackups` reads each copy from a scratch copy.
+  - `restoreBackup` previews (sent since, leaving), then refuses while a job runs or a lease is live.
+    Otherwise the publisher process closes the data, `performRestore` builds it in `restore-work.db`
+    and swaps it in, and the data is opened again (`ServiceOptions.reopen`).
+  - Library, templates, hashtag sets, series settings and posting settings come from the backup.
+  - Connections, pauses, jobs, events, audit and metrics stay. History is re-pointed by file hash.
+  - Posts sent since are carried over: Facebook columns plus the caption posted, Instagram posts, and
+    whole rows for videos added since.
+  - `foreign_key_check` must pass before the swap. New backups are plain single files.
+  - Rotation: 7 nightly/manual copies, 3 before-restore/import copies.
+- **Settings file** (`app/settings-file.ts`):
+  - `exportSettings` writes stored settings, templates, hashtag sets and series settings (format 1, no
+    secrets).
+  - `importSettings` previews per-setting changes, templates and sets by name, series, problems and
+    warnings. It then makes a backup and applies what validates; the file's missing settings go back
+    to defaults, except the Meta connection keys.
+- Main dialogs: pick backup (the picked path is the only outside file a restore may read), open the
+  backups folder, save and open the settings file.
+- Mock Meta: `REEL_MOCK_CLOCK_OFFSET_MS` moves the publisher's clock (e2e makes posts overdue).
+- **Tests:**
+  - `tests/unit/handover.test.ts`;
+  - `tests/publisher/app/{catch-up,backups}.test.ts`;
+  - `tests/e2e/{handover,dataSafety}.test.ts`.
+
+### Plan for revisions 19–23: the bigger features (0.7.x)
+
+Each release is planned with its corner cases first, then built, tested end to end and released.
+
+**0.7.0 (rev 19): updates and data safety**
+- *Update hand-over.* A newer launch passes `{version, exe, argv}` with `requestSingleInstanceLock`. The
+  running copy compares versions:
+  - Newer, packaged launch: the running copy quits at a safe point and `app.relaunch()`es the new
+    copy, carrying over files it was asked to open.
+  - Busy (export or preview copy running): it asks first ("Restart now" / "Later").
+  - Corner cases:
+    - Same or older version, or a dev build: today's behaviour (bring the running window forward), so
+      `npm run dev` never closes the installed app.
+    - AppImage: the exe is `$APPIMAGE`, not the temporary mount that goes away.
+    - Two launches in a row: one hand-over.
+    - Malformed data (not a version, exe not an existing absolute file): ignored.
+    - Copies older than 0.7.0 don't know this, so that one update still needs tray → Quit.
+- *Catch-up "push the rest back".* A fourth catch-up choice keeps episode order and spacing:
+  - The overdue posts and every later planned post on that platform move by the fewest whole days
+    that put the earliest overdue one in the future (at least the minimum gap from now).
+  - Corner cases:
+    - Facebook posts already handed to Facebook keep their times; the preview says so.
+    - Submitted, failed or skipped posts don't move.
+    - Several overdue days push by that many days.
+    - The preview lists every change, with a count; it can be undone like any other plan change.
+- *Backups: list and restore.* Settings → Backups lists each copy with date, kind (nightly / manual /
+  before restore / before import), size and what it holds (videos, planned, posted). It offers Restore,
+  Restore from a file… and Open folder.
+  - A restore:
+    1. Refuses while anything is being sent (active publish / Instagram / reconcile job, or a live
+       lease).
+    2. Pauses the publisher.
+    3. Makes a "before restore" copy.
+    4. Builds the restored database in a temp file: integrity check, migrations up to today's schema,
+       columns copied by name.
+    5. Carries over every "already sent" fact from the current data, matched by file hash: Facebook
+       ids, sent and published times, states; Instagram containers, media ids, publish sent and
+       published; whole rows for posted videos the backup doesn't have.
+    6. Marks running jobs interrupted, swaps the file in (WAL/SHM removed) and reopens.
+    7. Reconciles in-flight posts with Meta.
+  - If anything fails before the swap, nothing changed; if the swap fails, the "before restore" copy
+    goes back. Never post twice: a post sent after the backup stays sent.
+  - Corner cases:
+    - A corrupt or foreign file: refused with the reason.
+    - A backup from a newer app: refused.
+    - Missing video files on another PC: shown by the existing "missing files" item.
+    - Secrets live in the keyring, so they are untouched.
+    - Rotation keeps 7 nightly/manual copies and 3 before-restore/import copies.
+- *Move to a new PC.* Export settings… writes a `.reelsettings.json`: non-secret settings, caption
+  templates, hashtag sets, series settings, posting slots, timezone. App secret, tokens and storage
+  keys are left out, and the file says so. Import shows what changes (settings that differ,
+  templates new / replaced by name, sets) before applying.
+  - Corner cases:
+    - Wrong app or kind, or a newer format: refused.
+    - Invalid values: listed and skipped; the rest applies.
+    - A backup is made first, so an import can be undone with Restore.
+    - The Meta app id changing warns that you will need to log in again.
+
+**0.7.1 (rev 20): notifications and analytics**
+- *Notifications that help.*
+  - A click opens the window at the thing: the video panel, Home's item, or the Calendar.
+  - Settings → Notifications: problems only (default) / every post / a daily summary at a chosen time.
+  - Missed posts and a login about to expire (7 days and 1 day before) notify once, remembered in
+    app_state, so they don't repeat after a restart.
+  - Corner cases:
+    - Bursts are grouped ("3 posts are live").
+    - The summary is skipped if the app was off more than 3 h past its time, and never sent twice a
+      day.
+    - Nothing pops while the window is focused (the toast shows it).
+    - Mock Meta tests never show a system notification.
+  - The tray gets Retry failed (N), Open calendar and Open Home.
+- *Analytics that make sense.*
+  - The range applies to every card.
+  - Reach and engagement are shown next to views.
+  - Per-series totals; top posts open their video; CSV export through a save dialog.
+  - Best times: average views by weekday × hour of posts with at least 3 samples, with "Use as posting
+    times" (it previews, then saves slots).
+  - Honest states: "Grant access" when insights weren't granted, "First sync pending" with Sync now,
+    "No posts in this range".
+  - Corner cases:
+    - Metrics renamed by Meta (`viewsOf`).
+    - A direct Instagram login has no insights.
+    - Snapshots are cumulative: use the latest per post, never a sum.
+    - Posts deleted on Meta (errors) stop being retried after 3 failures.
+
+**0.7.2 (rev 21): finding things**
+- *Jobs and Activity cleanup.*
+  - Filters (failed / running / background / mine), readable titles with episode names, and "Run
+    again" for jobs that are safe to repeat (backup, insights, reconcile, scan, normalise; never a
+    publish).
+  - Jobs older than 30 days are pruned at start-up (kept: the last 200, and any failed in 7 days).
+  - Activity search and date range.
+- *Publish shortcuts and search.*
+  - `?` shows Publish's keys; G then H/Q/C/S/A goes to Home/Queue/Calendar/Series/Analytics.
+  - `/` or Ctrl+K opens one search box for videos (name, caption, episode label) and series; Enter
+    opens the video panel or the series.
+  - Corner cases: keys stand down while typing or with a modal open; search is debounced and capped
+    at 50 results.
+
+**0.7.3 (rev 22): Studio power tools and long videos**
+- Multi-select (Shift/Ctrl-click, Ctrl+A): move, nudge, delete, align and duplicate together (one undo
+  step).
+- Copy/paste layers, including between projects: an app clipboard holding layers plus any image
+  assets. Pasted layers are scaled to the new canvas and stay inside it.
+- Saved text styles: save a text layer's look and apply it in one click; stored with templates.
+- Stage zoom: Ctrl + wheel, Fit, 100 %; pointer maths in canvas pixels at any zoom.
+- Safe-area presets per platform.
+- Splits snap to quiet moments when dragged with Alt, and to other splits and the playhead.
+- J/K/L and playback speed.
+- Long videos:
+  - Thumbnails load only when visible and pause while dragging; the filmstrip follows the zoom.
+  - Waveform progress; the preview-copy notice becomes a banner that doesn't block editing.
+- Corner cases: multi-select with locked or hidden layers; paste onto a canvas of another size;
+  undo of group moves; zoom with the safe area and guides.
+
+**0.7.4 (rev 23): episode covers**
+- A cover per video: a frame picked in the video panel (a slider with a preview), optionally with the
+  series' cover text ("Ep {n}") drawn by the overlay renderer.
+- Instagram uses `thumb_offset` (frame) or `cover_url` when storage is set up. Facebook sets the
+  thumbnail after upload.
+- Corner cases: a cover can't change after posting; a missing cover file falls back to Meta's
+  default; mock Meta checks what was sent.
+
 ## 1. Goal
 
 Import one landscape video, then:

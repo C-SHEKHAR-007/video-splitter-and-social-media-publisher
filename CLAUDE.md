@@ -2,7 +2,7 @@
 
 Local-only Electron app whose core job is **splitting a video into parts**, and (since 0.5.0) **publishing them to Facebook and Instagram**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
-The full spec is `docs/PLAN.md` (v2 plus revisions 3–18 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
+The full spec is `docs/PLAN.md` (v2 plus revisions 3–19 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
 
 ## Commands
 - `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
@@ -30,7 +30,8 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–18 at the top). Read the 
 - Workspace (`electron/engine/workspace.ts`, `shared/workspace.ts`): every project is a folder under `<workspace>/projects/` (default `~/Videos/Reel Studio`, `REEL_WORKSPACE` in tests) with `project.reelproj` (saved continuously), `source/` (a copy of the video; never touch the original), `exports/<date time>/` (one run per export with `.reel/run.json`) and `history.json`.
 - Exports never overwrite: each batch makes a new run folder. Retry/resume re-runs from the run manifest (exact frames, names, design PNGs), never by re-planning from the current project. Failed parts auto-retry (`MAX_ATTEMPTS`).
 - File access: the renderer reads/writes only dialog-picked files, `~/.reel-studio/{templates,autosave}` and `project.reelproj` files in the workspace (`electron/fileAccess.ts`); folders it opens or exports to must be in the workspace. Reading a project authorises only a video path.
-- Publishing data: `<workspace>/publishing/` (database, re-encoded media, logs, backups). Secrets only in the keyring (`reel-studio-publishing`). `REEL_MOCK_META=1` swaps Meta for a local stand-in (e2e).
+- Publishing data: `<workspace>/publishing/` (database, re-encoded media, logs, backups). Secrets only in the keyring (`reel-studio-publishing`). `REEL_MOCK_META=1` swaps Meta for a local stand-in (e2e); with it, `REEL_MOCK_CLOCK_OFFSET_MS` moves the publisher's clock.
+- Restoring a backup never forgets a post sent since (`app/backups.ts` carries them over by file hash); keep that when the schema changes (new columns are copied by name).
 - Video storage (`app/video-storage.ts`, `core/hosting/{s3,azure}.ts`): Instagram fetches Reels from it by link. The container may be shared: only touch files under Reel Studio's folder named `reel-studio-…`.
 - Themes: colours come from the tokens in `src/index.css` (dark on `@theme`, light under `[data-theme='light']`). Never use dark-only literals (`text-red-300`, `bg-white/5`, hex tiles); use `fg`, `danger`, `accent-fg`, `scrim`, `shade`. Media that stays dark gets `data-media`.
 - Fonts: only bundled families (`src/render/fontCatalog.ts`); emoji is `Reel Emoji` (see `src/assets/fonts/README.md`). Never rely on system fonts.
@@ -77,3 +78,5 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–18 at the top). Read the 
 - [x] Revision 16 (0.6.2): Publish quick wins (Undo in messages, attention items act, episode names, video panel episode arrows / Ctrl+S, Calendar)
 - [x] Revision 17 (0.6.3): Settings and Studio quick wins (Meta app guide, Settings sections, editable templates, align, one-step nudges, alpha colours, Hindi text)
 - [x] Revision 18 (0.6.4): caption tools (add a line, find and replace, add/remove hashtags, limits, "Number them") and Auto-split into N equal parts / at most N s
+- [x] Revision 19 (0.7.0): update hand-over, catch-up "push the rest back", backups list and restore, settings export/import
+- [ ] Revisions 20–23 (0.7.1–0.7.4): notifications and analytics, Jobs/Activity and search, Studio power tools and long videos, episode covers (plan in PLAN.md)

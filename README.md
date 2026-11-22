@@ -29,6 +29,10 @@ sudo apt install ./dist/reel-studio_0.5.0_amd64.deb   # pulls in ffmpeg and libs
 
 Then start **Reel Studio** from the app grid. Double-clicking a `.reelproj` file opens it.
 
+**Updating.** From 0.7.0, starting a newly installed version while an older one runs (often in the tray)
+closes the old one at a safe point and opens the new one; with an export running it asks first. Updating
+*to* 0.7.0 from an older version still needs tray icon → **Quit** once.
+
 The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set up Chromium's sandbox
 (an AppArmor restriction), so use the `.deb` there.
 
@@ -153,8 +157,17 @@ Light or dark: the sun/moon button in the header switches between **Dark** (the 
 
 Safety rules carried over from reel-cli: the same daily limits and gap between uploads, never posting
 twice, the 368 pause (only **Resume publishing** restarts), and the catch-up rule (posts missed while the
-app was closed wait for you: reschedule, post spaced out, or skip). The catch-up rule also covers
-Facebook posts whose time passed before they were sent to Facebook (they would otherwise never go out).
+app was closed wait for you: move them to free slots, **push the rest back** (they and everything after
+them move by whole days, keeping episode order and spacing), post spaced out, or skip; Undo is in the
+message). The catch-up rule also covers Facebook posts whose time passed before they were sent to Facebook
+(they would otherwise never go out).
+
+**Backups and moving.** Settings → Backups lists the nightly copies (and those made before a restore or
+an import) with what each holds. **Restore** brings back the library, captions, plans, templates and
+settings. Your Facebook, Instagram and storage connections, the activity history and every post sent since
+the backup stay as they are now, so nothing is posted twice. A "Before a restore" copy is made first, so
+a restore can be undone. **Move to a new computer** exports settings, posting times, templates, hashtag
+sets and series settings to a file, with no secrets, and imports it with a preview.
 
 `REEL_MOCK_META=1 npm run dev` runs everything against a local stand-in for Facebook and Instagram. Mock
 mode keeps its data in the workspace's `publishing-mock/` folder, never in the real `publishing/` one.
