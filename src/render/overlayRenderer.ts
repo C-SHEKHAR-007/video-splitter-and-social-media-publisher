@@ -3,7 +3,7 @@ import type { Layout } from '@/layout/computeLayout'
 import type { Rect } from '@/models/geometry'
 import type { ImageLayer, Layer, TextLayer } from '@/models/layer'
 import type { Project } from '@/models/project'
-import { cssFont } from './fontCatalog'
+import { cssFont, effectiveLetterSpacing } from './fontCatalog'
 import { layoutText, type Measure, type TextLayoutResult } from './textLayout'
 import { resolveTokens, type TokenContext } from './tokens'
 
@@ -97,7 +97,7 @@ function applyLayerTransform(ctx: Ctx, layer: Layer, rect: Rect): void {
 export function canvasMeasure(ctx: Ctx, layer: TextLayer): Measure {
   return (text, fontSize) => {
     ctx.font = cssFont(layer, fontSize)
-    ctx.letterSpacing = `${layer.letterSpacing}px`
+    ctx.letterSpacing = `${effectiveLetterSpacing(layer)}px`
     const m = ctx.measureText(text)
     return { width: m.width, ascent: m.fontBoundingBoxAscent, descent: m.fontBoundingBoxDescent }
   }
@@ -160,7 +160,7 @@ function drawText(ctx: Ctx, layer: TextLayer, rect: Rect, tokens: TokenContext):
   }
 
   ctx.font = cssFont(layer, result.fontSize)
-  ctx.letterSpacing = `${layer.letterSpacing}px`
+  ctx.letterSpacing = `${effectiveLetterSpacing(layer)}px`
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
   ctx.lineJoin = 'round'

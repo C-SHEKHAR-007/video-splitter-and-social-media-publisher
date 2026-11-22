@@ -7,9 +7,9 @@ import {
   FoldVertical,
   TriangleAlert,
 } from 'lucide-react'
-import { reanchor } from '@/layout/anchors'
+import { anchorRect, reanchor } from '@/layout/anchors'
 import type { Anchor, ImageLayer, Layer, TextLayer } from '@/models/layer'
-import { FONT_FAMILIES, familyInfo } from '@/render/fontCatalog'
+import { FONT_FAMILIES, familyInfo, hasDevanagari, hasJoinedScript } from '@/render/fontCatalog'
 import { fileToAsset, pickImageFile } from '@/services/importImage'
 import { useDesignLayout } from '@/hooks/useRenderInput'
 import { useEditorStore } from '@/store/editorStore'
@@ -77,6 +77,35 @@ export function LayerProps({ layer }: { layer: Layer }) {
             onChange={(height) => set({ height })}
           />
         </Row>
+        <Row label="Align">
+          <span className="flex gap-1" data-testid="layer-align">
+            {(
+              [
+                ['Centre', true, false, 'Centre across the canvas'],
+                ['Middle', false, true, 'Centre top to bottom on the canvas'],
+                ['Both', true, true, 'Centre on the canvas'],
+              ] as const
+            ).map(([label, h, v, title]) => (
+              <button
+                key={label}
+                type="button"
+                title={title}
+                data-testid={`align-${label.toLowerCase()}`}
+                className="h-7 rounded-md border border-line px-2 text-[11px] text-muted hover:border-faint hover:text-fg"
+                onClick={() => {
+                  // In the layer's own anchor space, so it lands centred on the canvas.
+                  const origin = anchorRect(layer.anchor, layout, canvas)
+                  set({
+                    ...(h ? { x: Math.round((canvas.width - layer.width) / 2 - origin.x) } : {}),
+                    ...(v ? { y: Math.round((canvas.height - layer.height) / 2 - origin.y) } : {}),
+                  })
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </span>
+        </Row>
         <Row label="Rotation">
           <NumberInput
             value={layer.rotation}
@@ -123,16 +152,31 @@ function TextProps({ layer, set }: { layer: TextLayer; set: (p: Partial<TextLaye
             <button
               key={t}
               type="button"
-              title={`Insert ${t}`}
+              title={`Insert ${t} at the cursor`}
               className="rounded bg-raised px-1.5 py-0.5 font-mono text-[11px] text-muted hover:text-fg"
-              onClick={() =>
-                set({ text: `${layer.text}${layer.text.endsWith(' ') || !layer.text ? '' : ' '}${t}` })
-              }
+              // Keep the text box focused, so its cursor (or selection) says where the token goes.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const el = document.querySelector<HTMLTextAreaElement>('[data-testid="text-input"]')
+                if (!el || document.activeElement !== el) {
+                  set({ text: `${layer.text}${layer.text.endsWith(' ') || !layer.text ? '' : ' '}${t}` })
+                  return
+                }
+                const at = el.selectionStart
+                set({ text: layer.text.slice(0, at) + t + layer.text.slice(el.selectionEnd) })
+                requestAnimationFrame(() => el.setSelectionRange(at + t.length, at + t.length))
+              }}
             >
               {t}
             </button>
           ))}
         </div>
+        {hasDevanagari(layer.text) && !familyInfo(layer.fontFamily)?.devanagari && (
+          <p className="mt-2 text-[12px] text-muted" data-testid="script-hint">
+            {layer.fontFamily} has no Hindi letters: they show in Noto Sans Devanagari. For one look, choose
+            Poppins or Noto Sans Devanagari.
+          </p>
+        )}
         {overflow && (
           <p className="mt-2 flex gap-1.5 text-warn" data-testid="overflow-warning">
             <TriangleAlert size={14} className="mt-0.5 shrink-0" />
@@ -224,6 +268,9 @@ function TextProps({ layer, set }: { layer: TextLayer; set: (p: Partial<TextLaye
             onChange={(letterSpacing) => set({ letterSpacing })}
           />
         </Row>
+        {hasJoinedScript(layer.text) && layer.letterSpacing !== 0 && (
+          <p className="-mt-1 mb-1 text-[11px] text-faint">Not applied: it would break the joined letters.</p>
+        )}
       </PanelSection>
       <PanelSection
         title="Outline"
