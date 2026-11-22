@@ -83,6 +83,7 @@ import {
   startValidate,
 } from './tasks.js'
 import * as views from './views.js'
+import { labelChanges, pushBack } from './catch-up.js'
 
 type Handlers = {
   [M in PublishingMethod]: (p: PublishingParams<M>) => Promise<PublishingResults[M]> | PublishingResults[M]
@@ -538,43 +539,50 @@ export class PublishingService {
         changed([])
         return { resumed: true }
       },
-      catchUp: (p) => {
-        if (p.platform === 'facebook') return this.catchUpFacebook(p)
-        const overdue = views.overdueInstagram(pub).filter((x) => p.ids.includes(x.videoId))
-        const changes: Array<{ videoId: number; at: string | null }> = []
-        if (p.action === 'skip') for (const x of overdue) changes.push({ videoId: x.videoId, at: null })
-        else if (p.action === 'reschedule') {
-          const slots = freeInstagramSlots(
-            pub,
-            overdue.length,
-            undefined,
-            overdue.map((x) => x.id),
-          )
-          overdue.forEach((x, i) => changes.push({ videoId: x.videoId, at: slots[i]?.toISOString() ?? null }))
-        } else {
-          // Post now, spaced: one every gap (at least 15 minutes), starting in 10 minutes.
-          const gap = Math.max(pub.config().publishing.minUploadGapSeconds * 1000, 15 * 60_000)
-          const start = pub.now().getTime() + 10 * 60_000
-          overdue.forEach((x, i) =>
-            changes.push({ videoId: x.videoId, at: new Date(start + i * gap).toISOString() }),
-          )
-        }
-        if (p.apply) {
-          for (const x of overdue) {
-            const c = changes.find((ch) => ch.videoId === x.videoId)
-            if (!c) continue
-            if (p.action === 'skip') retimePost(pub.db, x, { action: 'SKIP', state: 'SKIPPED' })
-            else if (!c.at)
-              continue // no free slot found: left as it is, never skipped silently
-            else retimePost(pub.db, x, { scheduledAt: c.at })
-          }
-          pub.audit('you', 'catch-up', `${overdue.length} overdue Instagram post(s): ${p.action}`, {
-            platform: 'instagram',
-          })
-          changed(overdue.map((x) => x.videoId))
-        }
-        return { changes, applied: p.apply }
-      },
+      catchUp: (p) =>
+        labelChanges(
+          pub,
+          ((): PublishingResults['catchUp'] => {
+            if (p.action === 'push-back') return pushBack(pub, p.platform ?? 'instagram', p.ids, p.apply)
+            if (p.platform === 'facebook') return this.catchUpFacebook(p)
+            const overdue = views.overdueInstagram(pub).filter((x) => p.ids.includes(x.videoId))
+            const changes: Array<{ videoId: number; at: string | null }> = []
+            if (p.action === 'skip') for (const x of overdue) changes.push({ videoId: x.videoId, at: null })
+            else if (p.action === 'reschedule') {
+              const slots = freeInstagramSlots(
+                pub,
+                overdue.length,
+                undefined,
+                overdue.map((x) => x.id),
+              )
+              overdue.forEach((x, i) =>
+                changes.push({ videoId: x.videoId, at: slots[i]?.toISOString() ?? null }),
+              )
+            } else {
+              // Post now, spaced: one every gap (at least 15 minutes), starting in 10 minutes.
+              const gap = Math.max(pub.config().publishing.minUploadGapSeconds * 1000, 15 * 60_000)
+              const start = pub.now().getTime() + 10 * 60_000
+              overdue.forEach((x, i) =>
+                changes.push({ videoId: x.videoId, at: new Date(start + i * gap).toISOString() }),
+              )
+            }
+            if (p.apply) {
+              for (const x of overdue) {
+                const c = changes.find((ch) => ch.videoId === x.videoId)
+                if (!c) continue
+                if (p.action === 'skip') retimePost(pub.db, x, { action: 'SKIP', state: 'SKIPPED' })
+                else if (!c.at)
+                  continue // no free slot found: left as it is, never skipped silently
+                else retimePost(pub.db, x, { scheduledAt: c.at })
+              }
+              pub.audit('you', 'catch-up', `${overdue.length} overdue Instagram post(s): ${p.action}`, {
+                platform: 'instagram',
+              })
+              changed(overdue.map((x) => x.videoId))
+            }
+            return { changes, applied: p.apply }
+          })(),
+        ),
       listJobs: (p) => pub.jobs.list(p.limit),
       getJob: (p) => pub.jobs.detail(p.id),
       cancelJob: (p) => ({ cancelled: pub.jobs.cancel(p.id) }),

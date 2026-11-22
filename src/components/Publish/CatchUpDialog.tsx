@@ -1,19 +1,29 @@
 import { useEffect, useState } from 'react'
 import type { PublishingResults } from '@shared/publishing'
 import { errorText, pub } from '@/store/publishStore'
-import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { Segmented } from '../ui/controls'
 import { Modal } from './Modal'
 import { ErrorNote, Spinner } from './ui'
 import { when } from './format'
+import { notifyUndo, snapshotPlans } from './undo'
 
-type Choice = 'reschedule' | 'post-spaced' | 'skip'
+type Choice = 'reschedule' | 'push-back' | 'post-spaced' | 'skip'
+
+const EXPLAIN: Record<Choice, string> = {
+  reschedule:
+    'Each missed post takes the next free posting slot. Later posts keep their times, so episodes can go out of order.',
+  'push-back':
+    'Keeps the order: the missed posts take their places again and everything planned after them moves the same number of days later.',
+  'post-spaced': 'Posts them from 10 minutes from now, one at a time with at least 15 minutes between them.',
+  skip: 'They won’t be posted. You can plan them again later from the Queue.',
+}
 
 /**
  * The catch-up rule: posts that missed their time are never posted in a burst. Instagram: they came due
  * while the app was off. Facebook: they were never sent to Facebook. You choose: move them to free slots
- * (suggested), post them spaced out, or skip them.
+ * (suggested), push them and everything after them back by whole days, post them spaced out, or skip
+ * them. Undo puts the plans back.
  */
 export function CatchUpDialog({
   ids,
@@ -28,7 +38,6 @@ export function CatchUpDialog({
   const [choice, setChoice] = useState<Choice>('reschedule')
   const [preview, setPreview] = useState<PublishingResults['catchUp'] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const notify = useUiStore((s) => s.notify)
 
   const key = ids.join(',')
   useEffect(() => {
@@ -39,8 +48,16 @@ export function CatchUpDialog({
 
   const apply = async () => {
     try {
-      await pub('catchUp', { action: choice, ids, apply: true, platform })
-      notify(choice === 'skip' ? 'Skipped' : 'New times saved')
+      const touched = preview ? preview.changes.map((c) => c.videoId) : ids
+      const before = await snapshotPlans(touched)
+      const r = await pub('catchUp', { action: choice, ids, apply: true, platform })
+      const text =
+        choice === 'skip'
+          ? 'Skipped'
+          : r.pushBack
+            ? `Moved ${r.changes.length} post(s) ${r.pushBack.days} day(s) later`
+            : 'New times saved'
+      notifyUndo(text, before, platform === 'facebook' ? { facebook: true } : { instagram: true })
       onClose()
     } catch (err) {
       setError(errorText(err))
@@ -80,20 +97,37 @@ export function CatchUpDialog({
           setChoice(c)
         }}
         options={[
-          { value: 'reschedule', label: 'Reschedule to free slots' },
+          { value: 'reschedule', label: 'Free slots' },
+          { value: 'push-back', label: 'Push the rest back' },
           { value: 'post-spaced', label: 'Post now, spaced' },
           { value: 'skip', label: 'Skip' },
         ]}
       />
+      <p className="mt-2 text-[12px] text-muted" data-testid="catch-up-explain">
+        {EXPLAIN[choice]}
+      </p>
       <div className="mt-3">
         {error && <ErrorNote>{error}</ErrorNote>}
         {!preview && !error && <Spinner />}
+        {preview?.pushBack && (
+          <p className="mb-2 text-[12px]" data-testid="catch-up-summary">
+            {preview.changes.length - preview.pushBack.later} missed and {preview.pushBack.later} later
+            post(s) move {preview.pushBack.days} day(s) later.
+            {preview.pushBack.kept > 0 && (
+              <span className="text-warn">
+                {' '}
+                {preview.pushBack.kept} already sent to Facebook keep their times.
+              </span>
+            )}
+          </p>
+        )}
         {preview && (
-          <ul className="space-y-1" data-testid="catch-up-preview">
+          <ul className="max-h-64 space-y-1 overflow-y-auto pr-1" data-testid="catch-up-preview">
             {preview.changes.map((c) => (
-              <li key={c.videoId} className="flex justify-between">
-                <span>#{c.videoId}</span>
-                <span className="text-muted">
+              <li key={c.videoId} className="flex justify-between gap-3">
+                <span className="min-w-0 truncate">{c.label ?? `#${c.videoId}`}</span>
+                <span className="shrink-0 text-muted">
+                  {c.from && c.at ? `${when(c.from)} → ` : ''}
                   {c.at ? when(c.at) : choice === 'skip' ? 'skipped' : 'no free slot: left as it is'}
                 </span>
               </li>

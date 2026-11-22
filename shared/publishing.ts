@@ -788,7 +788,8 @@ export const PUBLISHING_CALLS = {
   instagramRetry: z.object({ ids: ids.optional() }),
   instagramResume: z.object({}),
   catchUp: z.object({
-    action: z.enum(['reschedule', 'post-spaced', 'skip']),
+    /** push-back: the missed posts and everything after them move by whole days (order kept). */
+    action: z.enum(['reschedule', 'post-spaced', 'skip', 'push-back']),
     ids,
     apply: z.boolean(),
     /** Which platform's missed posts (default Instagram). */
@@ -925,7 +926,13 @@ export interface PublishingResults {
   instagramRunCycle: { jobId: string }
   instagramRetry: { reset: number }
   instagramResume: { resumed: boolean }
-  catchUp: { changes: Array<{ videoId: number; at: string | null }>; applied: boolean }
+  catchUp: {
+    /** `at` null: skipped, or no free slot found (left as it is). */
+    changes: Array<{ videoId: number; at: string | null; from?: string; label?: string }>
+    applied: boolean
+    /** Push back: by how many days, how many later posts move too, and Facebook posts that keep their time. */
+    pushBack?: { days: number; later: number; kept: number }
+  }
   listJobs: JobView[]
   getJob: JobDetail | null
   cancelJob: { cancelled: boolean }
