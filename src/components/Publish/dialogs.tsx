@@ -9,12 +9,14 @@ import type {
   VideoSummary,
 } from '@shared/publishing'
 import {
-  hasNumberTokens,
-  impliedTotal,
-  numberCaptions,
-  orderForNumbering,
-  type NumberingOrder,
-} from '@shared/captionNumbers'
+  parseTags,
+  planEdits,
+  summarizeEdits,
+  type CaptionMode,
+  type PlannedEdit,
+  type TagMode,
+} from '@shared/captionEdits'
+import { hasNumberTokens, impliedTotal, orderForNumbering, type NumberingOrder } from '@shared/captionNumbers'
 import { platform } from '@/platform'
 import {
   durationLimitLabel,
@@ -398,25 +400,48 @@ export function BulkEditDialog({
   const [order, setOrder] = useState<NumberingOrder>('name')
   const [start, setStart] = useState('1')
   const [total, setTotal] = useState('')
+  const [captionMode, setCaptionMode] = useState<CaptionMode>('replace')
+  const [find, setFind] = useState('')
+  const [matchCase, setMatchCase] = useState(false)
+  const [tagMode, setTagMode] = useState<TagMode>('replace')
+  const [tags, setTags] = useState(initialTags.join(' '))
   const numbered = hasNumberTokens(caption)
+  // Worked out per video (numbers, lines added to what each has, find & replace, hashtags added or
+  // removed): the selected videos are loaded and every result previewed.
+  const perVideo = numbered || captionMode !== 'replace' || tagMode !== 'replace'
   const selected = usePublishQuery(
     'listVideos',
     { filter: { ids }, limit: NUMBERING_MAX },
-    { live: 'none', enabled: numbered && ids.length <= NUMBERING_MAX },
+    { live: 'none', enabled: perVideo && ids.length <= NUMBERING_MAX },
   )
   const videos = selected.data?.items
   const implied = videos ? impliedTotal(videos) : null
-  const numberedCaptions = useMemo(
+  const plan = useMemo(
     () =>
-      numbered && videos
-        ? numberCaptions(caption, videos, {
-            order,
-            start: Math.max(0, Number.parseInt(start, 10) || 1),
-            total: Number.parseInt(total, 10) || undefined,
-          })
+      perVideo && videos
+        ? planEdits(
+            videos,
+            {
+              mode: captionMode,
+              text: caption,
+              find,
+              matchCase,
+              ...(numbered
+                ? {
+                    numbering: {
+                      order,
+                      start: Math.max(0, Number.parseInt(start, 10) || 1),
+                      total: Number.parseInt(total, 10) || undefined,
+                    },
+                  }
+                : {}),
+            },
+            { mode: tagMode, tags: parseTags(tags) },
+          )
         : null,
-    [numbered, videos, caption, order, start, total],
+    [perVideo, videos, captionMode, caption, find, matchCase, numbered, order, start, total, tagMode, tags],
   )
+  const summary = plan ? summarizeEdits(plan) : null
   const insertToken = (token: string) => {
     const el = captionRef.current
     const at = el ? el.selectionStart : caption.length
@@ -427,7 +452,6 @@ export function BulkEditDialog({
       el?.setSelectionRange(at + token.length, at + token.length)
     })
   }
-  const [tags, setTags] = useState(initialTags.join(' '))
   const [facebook, setFacebook] = useState<'keep' | 'REEL' | 'VIDEO' | 'none'>('keep')
   const [instagram, setInstagram] = useState<'keep' | 'same' | 'none'>('keep')
   const igLimit = durationLimitLabel(useInstagramMaxSeconds())
@@ -444,7 +468,7 @@ export function BulkEditDialog({
       patch.action = 'SKIP'
       patch.scheduledAt = null
     }
-    if (numbered && (!numberedCaptions || numberedCaptions.size !== ids.length)) {
+    if (perVideo && (!plan || plan.size !== ids.length)) {
       setError(
         ids.length > NUMBERING_MAX
           ? `Numbered captions work on up to ${NUMBERING_MAX} videos at a time.`
@@ -456,16 +480,22 @@ export function BulkEditDialog({
     try {
       // Videos already sent to a platform can't change: count them and say why.
       const skipped = new Map<number, string>()
-      if (numberedCaptions)
-        // Each video gets its own caption (its number filled in); the rest of the patch is shared.
+      if (plan) {
+        // Each video gets its own caption and hashtags; the rest of the patch is shared.
+        delete patch.caption
+        delete patch.hashtags
         for (const id of targets) {
-          const r = await pub('bulkUpdate', {
-            ids: [id],
-            patch: { ...patch, caption: numberedCaptions.get(id) },
-          })
+          const p = plan.get(id)
+          const own: VideoPatch = {
+            ...patch,
+            ...(p?.captionChanged ? { caption: p.caption } : {}),
+            ...(p?.tagsChanged ? { hashtags: p.hashtags } : {}),
+          }
+          if (!Object.keys(own).length) continue
+          const r = await pub('bulkUpdate', { ids: [id], patch: own })
           for (const s of r.skipped) skipped.set(s.id, s.reason)
         }
-      else if (Object.keys(patch).length)
+      } else if (Object.keys(patch).length)
         for (const s of (await pub('bulkUpdate', { ids: targets, patch })).skipped)
           skipped.set(s.id, s.reason)
       if (instagram === 'same') await pub('instagramPlan', { offsetMinutes: 0, ids: targets, apply: true })
@@ -473,7 +503,7 @@ export function BulkEditDialog({
         for (const s of (await pub('bulkUpdate', { ids: targets, patch: { instagram: { action: null } } }))
           .skipped)
           skipped.set(s.id, s.reason)
-      onApplied?.(caption, tags.split(/[\s,]+/).filter(Boolean))
+      if (captionMode === 'replace' && tagMode === 'replace') onApplied?.(caption, parseTags(tags))
       if (skipped.size === 0) {
         notify(`Updated ${targets.length} video(s)`)
         onClose()
@@ -509,8 +539,26 @@ export function BulkEditDialog({
     >
       <div className="grid gap-3">
         <label className="grid gap-1">
-          <span className="flex items-center justify-between text-muted">
-            Caption (empty = keep)
+          <span className="flex flex-wrap items-center gap-2 text-muted">
+            <select
+              className={`${inputClass} h-7`}
+              aria-label="What to do with the caption"
+              data-testid="bulk-caption-mode"
+              value={captionMode}
+              onChange={(e) => setCaptionMode(e.target.value as CaptionMode)}
+            >
+              <option value="replace">Replace the caption</option>
+              <option value="prepend">Add a line at the start</option>
+              <option value="append">Add a line at the end</option>
+              <option value="find">Find and replace</option>
+            </select>
+            <span className="mr-auto">
+              {captionMode === 'replace'
+                ? '(empty = keep)'
+                : captionMode === 'find'
+                  ? 'Replace with:'
+                  : 'Line to add:'}
+            </span>
             <select
               className={`${inputClass} h-7`}
               value=""
@@ -530,9 +578,30 @@ export function BulkEditDialog({
               ))}
             </select>
           </span>
+          {captionMode === 'find' && (
+            <span className="flex flex-wrap items-center gap-2">
+              <input
+                className={`${inputClass} min-w-0 flex-1`}
+                placeholder="Find (in every caption)"
+                aria-label="Find"
+                data-testid="bulk-find"
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+              />
+              <label className="flex items-center gap-1.5 text-[12px] text-muted">
+                <input
+                  type="checkbox"
+                  className="accent-accent"
+                  checked={matchCase}
+                  onChange={(e) => setMatchCase(e.target.checked)}
+                />
+                Match case
+              </label>
+            </span>
+          )}
           <textarea
             ref={captionRef}
-            rows={4}
+            rows={captionMode === 'replace' ? 4 : 2}
             data-testid="bulk-caption"
             className="w-full rounded-md border border-line bg-app px-2 py-1.5 focus:border-faint focus:outline-none"
             value={caption}
@@ -563,59 +632,85 @@ export function BulkEditDialog({
             e.g. “Episode {'{n}'} 🔥” or “Part {'{part}'}/{'{total}'}”
           </span>
         </div>
-        {numbered && (
+        {perVideo && (
           <div
             className="grid gap-2 rounded-lg border border-accent/30 bg-accent-soft p-2.5"
-            data-testid="bulk-numbering"
+            data-testid="bulk-preview"
           >
-            <div className="flex flex-wrap items-end gap-3 text-[12px]">
-              <label className="grid gap-1">
-                <span className="text-muted">Count in the order of</span>
-                <select
-                  className={`${inputClass} h-7`}
-                  data-testid="bulk-number-order"
-                  value={order}
-                  onChange={(e) => setOrder(e.target.value as NumberingOrder)}
-                >
-                  <option value="name">File name (part 2 before part 10)</option>
-                  <option value="time">Posting time</option>
-                </select>
-              </label>
-              <label className="grid gap-1">
-                <span className="text-muted">{'{n}'} starts at</span>
-                <input
-                  className={`${inputClass} h-7 w-20`}
-                  data-testid="bulk-number-start"
-                  inputMode="numeric"
-                  value={start}
-                  onChange={(e) => setStart(e.target.value.replace(/\D/g, ''))}
-                />
-              </label>
-              {caption.includes('{total}') && (
+            {numbered && (
+              <div className="flex flex-wrap items-end gap-3 text-[12px]" data-testid="bulk-numbering">
                 <label className="grid gap-1">
-                  <span className="text-muted">{'{total}'}</span>
+                  <span className="text-muted">Count in the order of</span>
+                  <select
+                    className={`${inputClass} h-7`}
+                    data-testid="bulk-number-order"
+                    value={order}
+                    onChange={(e) => setOrder(e.target.value as NumberingOrder)}
+                  >
+                    <option value="name">File name (part 2 before part 10)</option>
+                    <option value="time">Posting time</option>
+                  </select>
+                </label>
+                <label className="grid gap-1">
+                  <span className="text-muted">{'{n}'} starts at</span>
                   <input
                     className={`${inputClass} h-7 w-20`}
-                    data-testid="bulk-number-total"
+                    data-testid="bulk-number-start"
                     inputMode="numeric"
-                    placeholder={implied ? String(implied) : ''}
-                    value={total}
-                    onChange={(e) => setTotal(e.target.value.replace(/\D/g, ''))}
+                    value={start}
+                    onChange={(e) => setStart(e.target.value.replace(/\D/g, ''))}
                   />
                 </label>
-              )}
-            </div>
+                {caption.includes('{total}') && (
+                  <label className="grid gap-1">
+                    <span className="text-muted">{'{total}'}</span>
+                    <input
+                      className={`${inputClass} h-7 w-20`}
+                      data-testid="bulk-number-total"
+                      inputMode="numeric"
+                      placeholder={implied ? String(implied) : ''}
+                      value={total}
+                      onChange={(e) => setTotal(e.target.value.replace(/\D/g, ''))}
+                    />
+                  </label>
+                )}
+              </div>
+            )}
             <NumberingPreview
               videos={videos}
-              captions={numberedCaptions}
+              plan={plan}
               order={order}
               tooMany={ids.length > NUMBERING_MAX}
             />
+            {summary && (
+              <p className="text-[12px]" data-testid="bulk-summary">
+                <span className="text-muted">
+                  {summary.changed} of {ids.length} video(s) change
+                </span>
+                {summary.tooLong > 0 && (
+                  <span className="text-warn"> · {summary.tooLong} over 2,200 characters</span>
+                )}
+                {summary.tooManyTags > 0 && (
+                  <span className="text-warn"> · {summary.tooManyTags} over 30 hashtags (Instagram)</span>
+                )}
+              </p>
+            )}
           </div>
         )}
         <label className="grid gap-1">
-          <span className="flex items-center justify-between text-muted">
-            Hashtags (empty = keep)
+          <span className="flex flex-wrap items-center gap-2 text-muted">
+            <select
+              className={`${inputClass} h-7`}
+              aria-label="What to do with the hashtags"
+              data-testid="bulk-tag-mode"
+              value={tagMode}
+              onChange={(e) => setTagMode(e.target.value as TagMode)}
+            >
+              <option value="replace">Replace the hashtags</option>
+              <option value="add">Add these hashtags</option>
+              <option value="remove">Remove these hashtags</option>
+            </select>
+            <span className="mr-auto">{tagMode === 'replace' ? '(empty = keep)' : ''}</span>
             <select
               className={`${inputClass} h-7`}
               value=""
@@ -634,6 +729,7 @@ export function BulkEditDialog({
           </span>
           <input
             className={inputClass}
+            data-testid="bulk-tags"
             value={tags}
             onChange={(e) => setTags(e.target.value)}
             placeholder="reels fyp funny"
@@ -674,7 +770,7 @@ export function BulkEditDialog({
 /** The first captions and the last one, as they will be saved. */
 function NumberingPreview(props: {
   videos: VideoSummary[] | undefined
-  captions: Map<number, string> | null
+  plan: Map<number, PlannedEdit> | null
   order: NumberingOrder
   tooMany: boolean
 }) {
@@ -684,7 +780,7 @@ function NumberingPreview(props: {
         Numbered captions work on up to {NUMBERING_MAX} videos at a time.
       </p>
     )
-  if (!props.videos || !props.captions) return <p className="text-[12px] text-muted">Loading the videos…</p>
+  if (!props.videos || !props.plan) return <p className="text-[12px] text-muted">Loading the videos…</p>
   const ordered = orderForNumbering(props.videos, props.order)
   const shown = ordered.length > 4 ? [...ordered.slice(0, 3), null, ordered[ordered.length - 1]!] : ordered
   return (
@@ -695,9 +791,7 @@ function NumberingPreview(props: {
             <span className="w-48 shrink-0 truncate text-faint" title={v.filename}>
               {v.filename}
             </span>
-            <span className="min-w-0 truncate text-fg" title={props.captions?.get(v.id)}>
-              {props.captions?.get(v.id)?.split('\n')[0]}
-            </span>
+            <PreviewLine edit={props.plan?.get(v.id)} />
           </li>
         ) : (
           <li key={`gap-${i}`} className="text-faint">
@@ -706,6 +800,24 @@ function NumberingPreview(props: {
         ),
       )}
     </ul>
+  )
+}
+
+/** One video's result: the caption on one line (line breaks as " · "), the hashtags if they change. */
+function PreviewLine({ edit }: { edit: PlannedEdit | undefined }) {
+  if (!edit) return null
+  const changed = edit.captionChanged || edit.tagsChanged
+  const text = (edit.caption ?? '').replace(/\n+/g, ' · ')
+  const tags = edit.tagsChanged ? edit.hashtags.map((h) => `#${h}`).join(' ') : ''
+  const full = [edit.caption ?? '', tags].filter(Boolean).join('\n\n')
+  return (
+    <span
+      className={`min-w-0 truncate ${changed ? 'text-fg' : 'text-faint'} ${edit.tooLong || edit.tooManyTags ? 'text-warn' : ''}`}
+      title={changed ? full : `Unchanged: ${full}`}
+    >
+      {changed ? text || '(no caption)' : `unchanged · ${text}`}
+      {tags && <span className="text-accent-fg"> {tags}</span>}
+    </span>
   )
 }
 

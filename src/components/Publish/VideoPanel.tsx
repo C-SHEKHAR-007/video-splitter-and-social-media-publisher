@@ -16,6 +16,7 @@ import {
   type VideoDetail,
   type VideoPatch,
 } from '@shared/publishing'
+import { CAPTION_LIMIT, HASHTAG_LIMIT, hashtagCount, parseTags } from '@shared/captionEdits'
 import { platform } from '@/platform'
 import {
   act,
@@ -150,6 +151,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
   }, [v.episode, openVideo])
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }))
   const description = [draft.caption.trim(), draft.hashtags.trim()].filter(Boolean).join('\n\n')
+  const tagCount = hashtagCount(draft.caption, parseTags(draft.hashtags))
   const planned = (a: PublishAction | null) => a === 'POST_NOW' || a === 'SCHEDULE'
   const needsCaption =
     !draft.caption.trim() && ((!fbLocked && planned(draft.action)) || (!igLocked && planned(draft.igAction)))
@@ -438,8 +440,17 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
                   Planned without a caption: Facebook won’t take it and Instagram skips it.
                 </span>
               )}
-              <span className={`ml-auto ${description.length > 2200 ? 'text-danger' : 'text-faint'}`}>
-                {description.length}/2200
+              <span
+                className={`ml-auto ${description.length > CAPTION_LIMIT ? 'text-danger' : 'text-faint'}`}
+              >
+                {description.length}/{CAPTION_LIMIT}
+              </span>
+              <span
+                data-testid="hashtag-count"
+                title="Instagram takes at most 30 hashtags, counting those in the caption"
+                className={tagCount > HASHTAG_LIMIT ? 'text-danger' : 'text-faint'}
+              >
+                · {tagCount}/{HASHTAG_LIMIT} #
               </span>
             </p>
             <div className="mt-2 grid grid-cols-2 gap-3">
