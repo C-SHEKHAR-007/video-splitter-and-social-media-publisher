@@ -4,6 +4,7 @@ import { asc, eq, inArray } from 'drizzle-orm'
 import { ZodError } from 'zod'
 import {
   PUBLISHING_CALLS,
+  RERUNNABLE_JOBS,
   type AccountsView,
   type CallResult,
   type MainRequests,
@@ -90,6 +91,8 @@ import { labelChanges, pushBack } from './catch-up.js'
 import { listBackups, performRestore, restorePreview } from './backups.js'
 import { exportSettings, importSettings } from './settings-file.js'
 import { liveAnnouncer, notificationPrefs, saveNotificationPrefs } from './notifications.js'
+import { pruneJobs } from './job-maintenance.js'
+import { search } from './search.js'
 
 type Handlers = {
   [M in PublishingMethod]: (p: PublishingParams<M>) => Promise<PublishingResults[M]> | PublishingResults[M]
@@ -136,6 +139,8 @@ export class PublishingService {
         `${interrupted.length} job(s) were interrupted when the app stopped`,
       )
     }
+    // Old finished jobs (and their timelines) go; the newest 200 always stay.
+    pruneJobs(this.pub)
     this.handlers = this.buildHandlers()
     if (opts.scheduler) this.scheduler.start()
   }
@@ -595,7 +600,28 @@ export class PublishingService {
             return { changes, applied: p.apply }
           })(),
         ),
-      listJobs: (p) => pub.jobs.list(p.limit),
+      listJobs: (p) => pub.jobs.list(p.limit, p.filter, p.before),
+      rerunJob: (p) => {
+        const job = pub.jobs.get(p.id)
+        if (!job) throw new UserError('That job is gone.')
+        if (!(RERUNNABLE_JOBS as readonly string[]).includes(job.kind))
+          throw new UserError(`“${job.title}” can’t be run again here; only checks, backups and syncs can.`)
+        if (job.status === 'running' || job.status === 'queued') throw new UserError('It is still running.')
+        const again = (pub.jobs.params(p.id) as { ids?: number[] } | null)?.ids
+        switch (job.kind) {
+          case 'backup':
+            return { jobId: startBackup(pub, 'you', 'manual') }
+          case 'insights-sync':
+            return { jobId: startInsights(pub, 'you') }
+          case 'reconcile':
+            return { jobId: startReconcile(pub, 'you', again) }
+          case 'recheck':
+            return { jobId: startRecheck(pub, again) }
+          default:
+            return { jobId: startValidate(pub, again) }
+        }
+      },
+      search: (p) => search(pub, p.q),
       getJob: (p) => pub.jobs.detail(p.id),
       cancelJob: (p) => ({ cancelled: pub.jobs.cancel(p.id) }),
       activity: (p) => views.activity(pub, p),

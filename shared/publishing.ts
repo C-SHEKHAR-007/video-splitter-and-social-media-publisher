@@ -137,9 +137,28 @@ export interface ActivityItem {
   actor: 'you' | 'scheduler' | 'import' | 'export'
   action: string
   videoId: number | null
+  /** "Kismat · Ep 7" when the video is an episode of a series. */
+  label?: string | null
   platform: string | null
   message: string
 }
+
+/** Publish's search box: videos and series (PLAN rev 21). */
+export interface SearchResults {
+  videos: Array<{
+    id: number
+    filename: string
+    label: string | null
+    caption: string | null
+    state: VideoState
+    instagramState: PostState | null
+  }>
+  series: Array<{ key: string; name: string; episodes: number }>
+}
+
+/** The Jobs screen's filters. */
+export const JOB_FILTERS = ['all', 'running', 'failed', 'mine', 'background'] as const
+export type JobFilter = (typeof JOB_FILTERS)[number]
 
 export interface VideoDetail extends VideoSummary {
   /** The Reel length Meta documents for the API (REEL_MAX_DURATION_S); longer Reels get a warning. */
@@ -309,6 +328,9 @@ export interface JobEventView {
 export interface JobDetail extends JobView {
   events: JobEventView[]
 }
+
+/** Kinds that only read, check or copy: they can be started again from the Jobs screen (never a publish). */
+export const RERUNNABLE_JOBS = ['backup', 'insights-sync', 'reconcile', 'recheck', 'validate'] as const
 
 export const JOB_KINDS = [
   'scan',
@@ -893,10 +915,30 @@ export const PUBLISHING_CALLS = {
     /** Which platform's missed posts (default Instagram). */
     platform: z.enum(['facebook', 'instagram']).optional(),
   }),
-  listJobs: z.object({ limit: z.number().int().min(1).max(500).optional() }),
+  listJobs: z.object({
+    limit: z.number().int().min(1).max(500).optional(),
+    filter: z.enum(JOB_FILTERS).optional(),
+    /** Older than this job's creation time (paging). */
+    before: z.string().max(40).optional(),
+  }),
+  /** Starts a finished job of a kind that only reads, checks or copies (`RERUNNABLE`) again. */
+  rerunJob: z.object({ id: z.string().min(1).max(100) }),
+  search: z.object({ q: z.string().max(200) }),
   getJob: z.object({ id: z.string().min(1).max(100) }),
   cancelJob: z.object({ id: z.string().min(1).max(100) }),
-  activity: z.object({ before: z.number().int().optional(), videoId: id.optional() }),
+  activity: z.object({
+    before: z.number().int().optional(),
+    videoId: id.optional(),
+    /** Words that must all be in the message (or the episode name). */
+    q: z.string().max(200).optional(),
+    actor: z.enum(['you', 'scheduler', 'import', 'export']).optional(),
+    platform: z.enum(['facebook', 'instagram']).optional(),
+    /** Only failures and pauses. */
+    problems: z.boolean().optional(),
+    /** ISO day bounds (inclusive), in the publishing timezone's days as the window sends them. */
+    from: z.string().max(40).optional(),
+    to: z.string().max(40).optional(),
+  }),
   settings: z.object({}),
   updateSettings: z.object({
     values: z.record(z.string().max(64), z.string().max(2000)),
@@ -1053,6 +1095,8 @@ export interface PublishingResults {
     pushBack?: { days: number; later: number; kept: number }
   }
   listJobs: JobView[]
+  rerunJob: { jobId: string }
+  search: SearchResults
   getJob: JobDetail | null
   cancelJob: { cancelled: boolean }
   activity: ActivityItem[]

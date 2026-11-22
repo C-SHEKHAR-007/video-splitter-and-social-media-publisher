@@ -9,6 +9,7 @@ import { instagramReady, refreshDirectTokenIfDue } from './instagram-direct.js'
 import { runInstagramCycle } from '../core/instagram/cycle.js'
 import { findPendingReconcile, runPublish } from '../core/publisher/publish-service.js'
 import type { Publisher } from './context.js'
+import { pruneJobs } from './job-maintenance.js'
 import { checkNotifications } from './notifications.js'
 import { reelCliWorkerPid } from './reel-cli-import.js'
 import { startBackup, startInsights, startInstagramCycle, startPublish, startReconcile } from './tasks.js'
@@ -240,6 +241,7 @@ export class Scheduler {
     if (Date.now() - this.lastHousekeeping < 3_600_000) return
     this.lastHousekeeping = Date.now()
     pub.events.prune()
+    pruneJobs(pub)
     const last = Date.parse(pub.settings.get('app.lastBackupAt') ?? '') || 0
     if (Date.now() - last >= DAY && !pub.jobs.isActive('backup')) startBackup(pub, 'scheduler')
   }

@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon'
 import { existsSync } from 'node:fs'
-import { and, desc, eq, inArray, lt } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, lt, lte } from 'drizzle-orm'
 import type {
   ActivityItem,
   AttentionItem,
@@ -219,27 +219,69 @@ export function videoDetail(pub: Publisher, id: number): VideoDetail | null {
   }
 }
 
-export function activity(pub: Publisher, opts: { before?: number; videoId?: number } = {}): ActivityItem[] {
-  const where = [
-    opts.before ? lt(auditEvents.id, opts.before) : undefined,
-    opts.videoId ? eq(auditEvents.videoId, opts.videoId) : undefined,
-  ].filter((w) => w !== undefined)
-  return pub.db
-    .select()
-    .from(auditEvents)
-    .where(where.length ? and(...where) : undefined)
-    .orderBy(desc(auditEvents.id))
-    .limit(200)
-    .all()
-    .map((a) => ({
-      id: a.id,
-      at: a.at,
-      actor: a.actor as ActivityItem['actor'],
-      action: a.action,
-      videoId: a.videoId,
-      platform: a.platform,
-      message: a.message,
-    }))
+/** Audit actions that are problems: failures, holds, pauses, jobs cut short. */
+const PROBLEMS = new Set(['failed', 'held', 'interrupted', 'paused'])
+
+/**
+ * Activity, newest first, 200 at a time. Words, who, platform, problems and a date range filter across
+ * all of it (episode names count as words), not just what is loaded.
+ */
+export function activity(
+  pub: Publisher,
+  opts: {
+    before?: number
+    videoId?: number
+    q?: string
+    actor?: ActivityItem['actor']
+    platform?: 'facebook' | 'instagram'
+    problems?: boolean
+    from?: string
+    to?: string
+  } = {},
+): ActivityItem[] {
+  const words = (opts.q ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+  const labels = episodeLabels(pub, pub.db.select().from(videos).all())
+  const out: ActivityItem[] = []
+  let before = opts.before
+  // Pages through the log until 200 match (or it ends).
+  for (;;) {
+    const where = [
+      before ? lt(auditEvents.id, before) : undefined,
+      opts.videoId ? eq(auditEvents.videoId, opts.videoId) : undefined,
+      opts.actor ? eq(auditEvents.actor, opts.actor) : undefined,
+      opts.platform ? eq(auditEvents.platform, opts.platform) : undefined,
+      opts.from ? gte(auditEvents.at, opts.from) : undefined,
+      opts.to ? lte(auditEvents.at, opts.to) : undefined,
+    ].filter((w) => w !== undefined)
+    const rows = pub.db
+      .select()
+      .from(auditEvents)
+      .where(where.length ? and(...where) : undefined)
+      .orderBy(desc(auditEvents.id))
+      .limit(1000)
+      .all()
+    for (const a of rows) {
+      const label = a.videoId ? (labels.get(a.videoId) ?? null) : null
+      if (opts.problems && !PROBLEMS.has(a.action)) continue
+      if (words.length) {
+        const hay = `${a.message} ${label ?? ''}`.toLowerCase()
+        if (!words.every((w) => hay.includes(w))) continue
+      }
+      out.push({
+        id: a.id,
+        at: a.at,
+        actor: a.actor as ActivityItem['actor'],
+        action: a.action,
+        videoId: a.videoId,
+        label,
+        platform: a.platform,
+        message: a.message,
+      })
+      if (out.length >= 200) return out
+    }
+    if (rows.length < 1000) return out
+    before = rows[rows.length - 1]!.id
+  }
 }
 
 // ---------------------------------------------------------------------------------------------- catch-up

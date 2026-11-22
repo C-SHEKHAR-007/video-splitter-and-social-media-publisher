@@ -17,6 +17,7 @@ import { validateVideos } from '../core/validation/validate-service.js'
 import { backupFileName, pruneBackups } from './backups.js'
 import type { Actor, Publisher } from './context.js'
 import { syncInsights } from './insights.js'
+import { jobAbout } from './job-maintenance.js'
 import { liveAnnouncer } from './notifications.js'
 import type { JobContext, StartedBy } from './jobs.js'
 import { sweepStorageIfDue } from './video-storage.js'
@@ -164,6 +165,12 @@ export function noteInstagramOutcome(pub: Publisher, it: CycleItem, by: StartedB
   pub.videosChanged([it.post.videoId])
 }
 
+/** "Publish to Facebook: Kismat · Ep 3–7" when the job is about chosen videos. */
+function titled(pub: Publisher, base: string, ids: number[] | undefined): string {
+  const about = ids?.length ? jobAbout(pub, { ids }) : null
+  return about ? `${base}: ${about}` : base
+}
+
 function partName(v: Video): string {
   return v.sourcePart && v.sourceTotal ? `Part ${v.sourcePart}/${v.sourceTotal}` : v.filename
 }
@@ -177,7 +184,7 @@ export function startPublish(
   return pub.jobs.start(
     {
       kind: 'publish',
-      title: o.draft ? 'Upload drafts to Facebook' : 'Publish to Facebook',
+      title: titled(pub, o.draft ? 'Upload drafts to Facebook' : 'Publish to Facebook', o.ids),
       startedBy: o.startedBy,
       params: { ids: o.ids, draft: o.draft },
       idempotencyKey: o.idempotencyKey,
@@ -256,7 +263,7 @@ export function startPublish(
 
 export function startReconcile(pub: Publisher, startedBy: StartedBy, ids?: number[]): string {
   return pub.jobs.start(
-    { kind: 'reconcile', title: 'Check with Facebook', startedBy, params: { ids } },
+    { kind: 'reconcile', title: titled(pub, 'Check with Facebook', ids), startedBy, params: { ids } },
     async (ctx) => {
       const deps = pub.publisherDeps({ now: 0, scheduled: 0 })
       const pending = findPendingReconcile(pub.db, pub.now(), { ids })
@@ -288,7 +295,7 @@ export function startInstagramCycle(pub: Publisher, o: { ids?: number[]; started
   return pub.jobs.start(
     {
       kind: 'instagram-cycle',
-      title: 'Instagram: prepare and post',
+      title: titled(pub, 'Instagram: prepare and post', o.ids),
       startedBy: o.startedBy,
       params: { ids: o.ids },
     },
@@ -458,7 +465,7 @@ async function uniquePath(dir: string, name: string): Promise<string> {
 
 export function startRecheck(pub: Publisher, ids?: number[]): string {
   return pub.jobs.start(
-    { kind: 'recheck', title: 'Recheck specs', startedBy: 'you', params: { ids } },
+    { kind: 'recheck', title: titled(pub, 'Recheck specs', ids), startedBy: 'you', params: { ids } },
     () => {
       const summary = recheckVideos(pub.db, { reelMaxDurationS: pub.config().publishing.reelMaxDurationS })
       pub.videosChanged(ids ?? [])
@@ -469,7 +476,7 @@ export function startRecheck(pub: Publisher, ids?: number[]): string {
 
 export function startValidate(pub: Publisher, ids?: number[]): string {
   return pub.jobs.start(
-    { kind: 'validate', title: 'Validate videos', startedBy: 'you', params: { ids } },
+    { kind: 'validate', title: titled(pub, 'Validate videos', ids), startedBy: 'you', params: { ids } },
     async (ctx) => {
       const report = await validateVideos(pub.db, {
         config: pub.config(),

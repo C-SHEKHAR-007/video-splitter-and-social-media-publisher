@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { desc, eq, inArray } from 'drizzle-orm'
-import type { JobDetail, JobKind, JobProgress, JobView } from '@shared/publishing'
+import { and, desc, eq, inArray, lt } from 'drizzle-orm'
+import type { JobDetail, JobFilter, JobKind, JobProgress, JobView } from '@shared/publishing'
 import type { Db } from '../core/db/client.js'
 import { jobEvents, jobs, type Job } from '../core/db/schema.js'
 import type { EventLog } from './events.js'
@@ -156,8 +156,31 @@ export class JobRunner {
     for (const id of this.controllers.keys()) this.cancel(id)
   }
 
-  list(limit = 100): JobView[] {
-    return this.db.select().from(jobs).orderBy(desc(jobs.createdAt)).limit(limit).all().map(toView)
+  /** Newest first; `before` pages back by creation time. */
+  list(limit = 100, filter: JobFilter = 'all', before?: string): JobView[] {
+    const which =
+      filter === 'running'
+        ? inArray(jobs.status, ['running', 'queued'])
+        : filter === 'failed'
+          ? inArray(jobs.status, ['failed', 'interrupted'])
+          : filter === 'mine'
+            ? eq(jobs.startedBy, 'you')
+            : filter === 'background'
+              ? eq(jobs.startedBy, 'scheduler')
+              : undefined
+    return this.db
+      .select()
+      .from(jobs)
+      .where(and(which, before ? lt(jobs.createdAt, before) : undefined))
+      .orderBy(desc(jobs.createdAt))
+      .limit(limit)
+      .all()
+      .map(toView)
+  }
+
+  /** What the job was started with (e.g. the video ids). */
+  params(id: string): unknown {
+    return this.row(id)?.params ?? null
   }
 
   get(id: string): JobView | null {
