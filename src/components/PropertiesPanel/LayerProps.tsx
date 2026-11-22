@@ -19,6 +19,7 @@ import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { PanelSection } from '../ui/Panel'
 import { ColorInput, NumberInput, Row, Segmented, Select, Slider, TextArea, Toggle } from '../ui/controls'
+import { TextStylePicker } from './TextStyles'
 
 // What X/Y are measured from. "Canvas" is the default; the others follow the video when it moves.
 const ANCHORS: { value: Anchor; label: string }[] = [
@@ -183,6 +184,9 @@ function TextProps({ layer, set }: { layer: TextLayer; set: (p: Partial<TextLaye
             Text doesn't fit its box. Enlarge the box or turn on auto-fit.
           </p>
         )}
+      </PanelSection>
+      <PanelSection title="Style">
+        <TextStylePicker layers={[layer]} />
       </PanelSection>
       <PanelSection title="Font">
         <Row label="Family">

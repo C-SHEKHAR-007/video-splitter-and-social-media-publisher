@@ -1,5 +1,6 @@
 import type { Template } from '@/models/template'
 import { platform } from '@/platform'
+import { TEXT_STYLES_FILE } from '../textStyles'
 import { BUILT_IN_TEMPLATES } from './builtins'
 import { parseTemplate } from './templateData'
 
@@ -9,7 +10,10 @@ const fileName = (t: Template) => `${t.id}.json`
 
 /** Built-ins first, then the user's templates (newest first). Invalid files are skipped. */
 export async function listTemplates(): Promise<Template[]> {
-  const entries = await platform.listDir('templates').catch(() => [])
+  // Text styles live in the same folder (textStyles.ts), not as a template.
+  const entries = (await platform.listDir('templates').catch(() => [])).filter(
+    (e) => e.name !== TEXT_STYLES_FILE,
+  )
   const user = await Promise.all(
     entries.map(async (e) => {
       try {
