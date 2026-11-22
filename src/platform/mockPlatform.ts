@@ -18,6 +18,10 @@ export function createMockPublishing(overrides: Partial<PublishingPlatform> = {}
     saveCsv: async () => null,
     openCsv: async () => null,
     openExternal: async () => {},
+    pickBackupFile: async () => null,
+    openBackupsFolder: async () => {},
+    saveSettingsFile: async () => null,
+    openSettingsFile: async () => null,
     ...overrides,
   }
 }

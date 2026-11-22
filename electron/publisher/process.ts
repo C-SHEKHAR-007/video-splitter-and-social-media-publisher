@@ -12,6 +12,8 @@ const port = process.parentPort
 const send = (msg: PublisherToMain) => port.postMessage(msg)
 const mock = process.env['REEL_MOCK_META'] === '1'
 const meta = mock ? createMockMeta() : null
+/** Mock Meta only: the publisher's clock runs this far ahead (tests make planned posts overdue). */
+const clockOffsetMs = mock ? Number(process.env['REEL_MOCK_CLOCK_OFFSET_MS'] ?? 0) || 0 : 0
 
 let service: PublishingService | null = null
 /** Why the publishing data could not be opened (shown instead of "starting" forever). */
@@ -26,6 +28,20 @@ function open(root: string): void {
     toMain: send,
     scheduler: process.env['REEL_PUBLISHER_NO_SCHEDULER'] !== '1',
     purgeMockLeftovers: !mock,
+    // Restoring a backup: the data is closed, swapped, and opened again (also when the swap failed).
+    reopen: async (swap) => {
+      await close()
+      try {
+        await swap()
+      } finally {
+        try {
+          open(root)
+          openError = null
+        } catch (err) {
+          openError = (err as Error).message
+        }
+      }
+    },
     ...(meta
       ? {
           // Mock Meta never touches the real publishing data, settings or keychain.
@@ -33,6 +49,7 @@ function open(root: string): void {
           fetch: meta.fetch,
           openUrl: meta.openUrl,
           tokenStore: new FileTokenStore(join(root, MOCK_PUBLISHING_DIR, 'credentials.json')),
+          ...(clockOffsetMs ? { now: () => new Date(Date.now() + clockOffsetMs) } : {}),
           timing: { pollIntervalMs: 300, processingWaitMs: 20_000, postNowWaitS: 20, backoffMs: [200, 400] },
         }
       : {}),

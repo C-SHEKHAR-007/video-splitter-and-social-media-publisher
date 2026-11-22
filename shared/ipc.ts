@@ -52,5 +52,9 @@ export const IPC = {
   publishingRegisterRun: 'publishing:register-run',
   publishingSaveCsv: 'publishing:save-csv',
   publishingOpenCsv: 'publishing:open-csv',
+  publishingPickBackup: 'publishing:pick-backup',
+  publishingOpenBackups: 'publishing:open-backups',
+  publishingSaveSettings: 'publishing:save-settings',
+  publishingOpenSettings: 'publishing:open-settings',
   openExternal: 'shell:open-external',
 } as const

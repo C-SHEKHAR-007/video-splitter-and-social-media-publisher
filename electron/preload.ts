@@ -34,13 +34,18 @@ const publishing: PublishingPlatform = {
     return () => ipcRenderer.removeListener(IPC.publishingEvent, listener)
   },
   appSettings: () => ipcRenderer.invoke(IPC.publishingApp) as Promise<PublishingAppSettings>,
-  setAppSettings: (patch) => ipcRenderer.invoke(IPC.publishingSetApp, patch) as Promise<PublishingAppSettings>,
+  setAppSettings: (patch) =>
+    ipcRenderer.invoke(IPC.publishingSetApp, patch) as Promise<PublishingAppSettings>,
   pickVideos: () => ipcRenderer.invoke(IPC.publishingPickVideos) as Promise<string[]>,
   pickFolder: (title) => ipcRenderer.invoke(IPC.publishingPickFolder, title) as Promise<string | null>,
   registerRun: (runDir, afterExport) =>
     ipcRenderer.invoke(IPC.publishingRegisterRun, { runDir, afterExport }) as Promise<{ registered: number }>,
   saveCsv: (csv) => ipcRenderer.invoke(IPC.publishingSaveCsv, csv) as Promise<string | null>,
   openCsv: () => ipcRenderer.invoke(IPC.publishingOpenCsv) as Promise<string | null>,
+  pickBackupFile: () => ipcRenderer.invoke(IPC.publishingPickBackup) as Promise<string | null>,
+  openBackupsFolder: () => ipcRenderer.invoke(IPC.publishingOpenBackups) as Promise<void>,
+  saveSettingsFile: (json) => ipcRenderer.invoke(IPC.publishingSaveSettings, json) as Promise<string | null>,
+  openSettingsFile: () => ipcRenderer.invoke(IPC.publishingOpenSettings) as Promise<string | null>,
   openExternal: (url) => ipcRenderer.invoke(IPC.openExternal, url) as Promise<void>,
 }
 

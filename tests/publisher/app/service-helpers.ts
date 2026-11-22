@@ -41,6 +41,15 @@ export function makeService(
       backoffMs: [1, 1],
       loginTimeoutMs: 10_000,
     },
+    reopen: async (swap) => {
+      await service.shutdown()
+      try {
+        await swap()
+      } finally {
+        service = new PublishingService(opts)
+        service.pub.events.subscribe((e) => events.push(e))
+      }
+    },
     ...over,
   }
   let service = new PublishingService(opts)

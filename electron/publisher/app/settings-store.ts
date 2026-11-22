@@ -69,6 +69,18 @@ export class SettingsStore {
     }
   }
 
+  /** The values set by hand (defaults left out). */
+  storedValues(): Record<string, string> {
+    return this.stored()
+  }
+
+  /** The problems `update(values)` would report, without saving anything. */
+  check(values: Record<string, string>): string[] {
+    const next = { ...this.stored(), ...values }
+    for (const [k, v] of Object.entries(next)) if (!v.trim()) delete next[k]
+    return validateSettings({ ...next, FACEBOOK_APP_SECRET: this.appSecret() })
+  }
+
   /** Saves what validates; an empty value means "use the default". Returns the problems, if any. */
   update(values: Record<string, string>, appSecret?: string): string[] {
     const unknown = Object.keys(values).filter((k) => !SHOWN.has(k))

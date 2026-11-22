@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
   CheckCircle2,
-  DatabaseBackup,
   FolderInput,
   Pencil,
   Plus,
@@ -22,6 +21,7 @@ import { errorText, pub, usePublishQuery, usePublishStore, act } from '@/store/p
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { Card, ErrorNote, PageHeader, Spinner } from './ui'
+import { BackupsCard, MoveSettingsCard } from './BackupCards'
 import { inputClass } from './format'
 
 const LABELS: Record<PublishingSettingKey, { label: string; help: string; options?: string[] }> = {
@@ -67,7 +67,10 @@ const LABELS: Record<PublishingSettingKey, { label: string; help: string; option
 export function SettingsScreen() {
   return (
     <div className="space-y-4" data-testid="publish-settings">
-      <PageHeader title="Settings" sub="Publishing, background, templates, the reel-cli import and health." />
+      <PageHeader
+        title="Settings"
+        sub="Publishing, background, templates, backups, moving to a new computer and health."
+      />
       <PublishingSettings />
       <div className="grid gap-4 lg:grid-cols-2">
         <BackgroundSettings />
@@ -75,7 +78,8 @@ export function SettingsScreen() {
         <Templates />
         <HashtagSets />
         <ReelCliImport />
-        <Backups />
+        <BackupsCard />
+        <MoveSettingsCard labelOf={(key) => LABELS[key as PublishingSettingKey]?.label ?? key} />
       </div>
     </div>
   )
@@ -778,28 +782,6 @@ function ReelCliImport() {
           )}
         </div>
       )}
-    </Card>
-  )
-}
-
-function Backups() {
-  const notify = useUiStore((s) => s.notify)
-  return (
-    <Card title="Backups">
-      <p className="mb-2 text-muted">
-        The publishing database is backed up every night and before an import (the last seven are kept in the
-        workspace’s publishing/backups folder).
-      </p>
-      <Button
-        icon={<DatabaseBackup size={14} />}
-        onClick={() =>
-          void pub('backupNow', {})
-            .then(() => notify('Backing up…'))
-            .catch((err: unknown) => notify(errorText(err), 'warn'))
-        }
-      >
-        Back up now
-      </Button>
     </Card>
   )
 }

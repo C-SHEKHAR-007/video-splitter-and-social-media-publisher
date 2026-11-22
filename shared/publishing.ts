@@ -404,6 +404,58 @@ export interface SchedulePlanView {
   unscheduled: Array<{ videoId: number; filename: string; reason: string }>
 }
 
+export type BackupKind = 'nightly' | 'manual' | 'before-restore' | 'before-import' | 'other'
+
+/** A copy of the publishing data in `<workspace>/publishing/backups/`. */
+export interface BackupView {
+  name: string
+  at: string
+  kind: BackupKind
+  size: number
+  /** What it holds; null when it can't be read (`error` says why). */
+  videos: number | null
+  planned: number | null
+  posted: number | null
+  error: string | null
+}
+
+/** What restoring a backup would do (apply: what it did). */
+export interface RestoreView {
+  /** The backup's file name, or the picked file's. */
+  source: string
+  at: string | null
+  kind: BackupKind
+  videos: number
+  planned: number
+  posted: number
+  templates: number
+  hashtagSets: number
+  /** In the library now. */
+  currentVideos: number
+  /** Posts sent since the backup: kept as they are now (never posted twice). */
+  sentSince: number
+  /** Videos added since the backup, never sent: they leave the library (the files stay). */
+  leaving: number
+  applied: boolean
+  /** After a restore: the copy of what was there before ("before restore"). */
+  safety?: string
+}
+
+/** What importing a settings file would change (apply: what it changed). */
+export interface SettingsImportView {
+  exportedAt: string | null
+  settings: Array<{ key: string; from: string | null; to: string }>
+  /** Values that don't validate: left as they are. */
+  problems: string[]
+  templates: { added: string[]; replaced: string[]; same: number }
+  hashtagSets: { added: string[]; replaced: string[]; same: number }
+  series: number
+  warnings: string[]
+  applied: boolean
+  /** The backup made first (Restore it to undo the import). */
+  backup?: string
+}
+
 export interface CsvImportView {
   rows: number
   changed: number
@@ -869,6 +921,21 @@ export const PUBLISHING_CALLS = {
   projectPublishing: z.object({ project: z.string().max(500) }),
   eventsSince: z.object({ afterId: z.number().int().min(0) }),
   backupNow: z.object({}),
+  listBackups: z.object({}),
+  /** A backup by name (in the backups folder) or a file picked in the dialog (main checks it). */
+  restoreBackup: z
+    .object({
+      name: z
+        .string()
+        .regex(/^[\w.-]+\.db$/)
+        .max(200)
+        .optional(),
+      path: z.string().min(1).max(4096).optional(),
+      apply: z.boolean(),
+    })
+    .refine((p) => Boolean(p.name) !== Boolean(p.path), 'Choose one backup'),
+  exportSettings: z.object({}),
+  importSettings: z.object({ content: z.string().max(5_000_000), apply: z.boolean() }),
 } as const
 export type PublishingMethod = keyof typeof PUBLISHING_CALLS
 export type PublishingParams<M extends PublishingMethod> = z.infer<(typeof PUBLISHING_CALLS)[M]>
@@ -970,6 +1037,10 @@ export interface PublishingResults {
   projectPublishing: ProjectPublishing
   eventsSince: PublishingEvent[]
   backupNow: { jobId: string }
+  listBackups: BackupView[]
+  restoreBackup: RestoreView
+  exportSettings: { json: string; settings: number; templates: number; hashtagSets: number }
+  importSettings: SettingsImportView
 }
 
 /** The window calls one method with its parameters; main validates and forwards. */
@@ -1042,6 +1113,14 @@ export interface PublishingPlatform {
   openCsv(): Promise<string | null>
   /** Opens a Facebook or Instagram link in the browser. */
   openExternal(url: string): Promise<void>
+  /** Open dialog for a backup to restore; the path is then allowed for `restoreBackup`. */
+  pickBackupFile(): Promise<string | null>
+  /** Shows the backups folder in the file manager. */
+  openBackupsFolder(): Promise<void>
+  /** Save dialog, then writes the settings file. Null if cancelled. */
+  saveSettingsFile(json: string): Promise<string | null>
+  /** Open dialog, then reads a settings file. Null if cancelled. */
+  openSettingsFile(): Promise<string | null>
 }
 
 // ---------------------------------------------------------------------------------------------- main ↔ publisher

@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { asc, eq, inArray } from 'drizzle-orm'
 import { ZodError } from 'zod'
 import {
@@ -84,6 +86,8 @@ import {
 } from './tasks.js'
 import * as views from './views.js'
 import { labelChanges, pushBack } from './catch-up.js'
+import { listBackups, performRestore, restorePreview } from './backups.js'
+import { exportSettings, importSettings } from './settings-file.js'
 
 type Handlers = {
   [M in PublishingMethod]: (p: PublishingParams<M>) => Promise<PublishingResults[M]> | PublishingResults[M]
@@ -99,6 +103,11 @@ export interface ServiceOptions extends PublisherOptions {
    * mode wrote into the real publishing folder (it has its own folder now).
    */
   purgeMockLeftovers?: boolean
+  /**
+   * Closes this service, runs `swap` on the closed publishing data, and opens a new service on it (the
+   * publisher process does this; tests pass their own). Restoring a backup needs it.
+   */
+  reopen?: (swap: () => Promise<void>) => Promise<void>
 }
 
 /** The publisher's whole API: one handler per call the window can make, and main's own requests. */
@@ -757,6 +766,40 @@ export class PublishingService {
       projectPublishing: (p) => views.projectPublishing(pub, p.project),
       eventsSince: (p) => pub.events.since(p.afterId),
       backupNow: () => ({ jobId: startBackup(pub, 'you', 'manual') }),
+      listBackups: () => listBackups(pub.paths.backups, pub.paths.root),
+      restoreBackup: async (p) => {
+        const file = p.name ? join(pub.paths.backups, p.name) : p.path!
+        if (!existsSync(file)) throw new UserError('That backup is gone.')
+        const preview = await restorePreview(pub.handle.sqlite, pub.paths, file)
+        if (!p.apply) return preview
+        const reopen = this.opts.reopen
+        if (!reopen) throw new UserError('Restoring isn’t available here.')
+        // Nothing may be on its way to Meta: a post sent mid-restore could be forgotten.
+        this.scheduler.stop()
+        const busy = pub.jobs.active()
+        const now = pub.now().toISOString()
+        const leased =
+          pub.db
+            .select()
+            .from(videos)
+            .all()
+            .some((v) => v.lockExpiresAt && v.lockExpiresAt > now) ||
+          listPosts(pub.db, 'instagram').some((x) => x.lockExpiresAt && x.lockExpiresAt > now)
+        if (busy.length || leased) {
+          if (this.opts.scheduler) this.scheduler.start()
+          throw new UserError(
+            `Wait until ${busy.length ? `“${busy[0]!.title}”${busy.length > 1 ? ` and ${busy.length - 1} more` : ''} finishes` : 'the post being sent is done'}, then restore.`,
+          )
+        }
+        const paths = pub.paths
+        let done: Awaited<ReturnType<typeof performRestore>> | undefined
+        await reopen(async () => {
+          done = await performRestore(paths, file, new Date())
+        })
+        return { ...preview, applied: true, safety: done?.safety }
+      },
+      exportSettings: () => exportSettings(pub),
+      importSettings: (p) => importSettings(pub, p.content, p.apply),
     }
   }
 

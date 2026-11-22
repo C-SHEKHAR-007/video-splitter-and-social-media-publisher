@@ -1,5 +1,6 @@
-import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
+import Database from 'better-sqlite3'
 import { eq } from 'drizzle-orm'
 import { videos, type Video } from '../core/db/schema.js'
 import { findPostById } from '../core/db/platform-post-repository.js'
@@ -13,12 +14,11 @@ import { findPendingReconcile, runPublish } from '../core/publisher/publish-serv
 import { reconcileOne, type PublishOutcome } from '../core/publisher/publisher.js'
 import { scanDirectory } from '../core/scanner/scan-service.js'
 import { validateVideos } from '../core/validation/validate-service.js'
+import { backupFileName, pruneBackups } from './backups.js'
 import type { Actor, Publisher } from './context.js'
 import { syncInsights } from './insights.js'
 import type { JobContext, StartedBy } from './jobs.js'
 import { sweepStorageIfDue } from './video-storage.js'
-
-const KEEP_BACKUPS = 7
 
 /** Sleeps, but wakes up when the job is cancelled. */
 function abortableSleep(signal: AbortSignal) {
@@ -477,7 +477,7 @@ export function startInsights(pub: Publisher, startedBy: StartedBy): string {
   )
 }
 
-/** A copy of the database with SQLite's backup API; the last seven are kept. */
+/** A copy of the database with SQLite's backup API (rotation: `pruneBackups`). */
 export function startBackup(pub: Publisher, startedBy: StartedBy, label = 'nightly'): string {
   return pub.jobs.start({ kind: 'backup', title: 'Back up publishing data', startedBy }, async () => {
     const file = await backupNow(pub, label)
@@ -487,13 +487,17 @@ export function startBackup(pub: Publisher, startedBy: StartedBy, label = 'night
 
 export async function backupNow(pub: Publisher, label: string): Promise<string> {
   await mkdir(pub.paths.backups, { recursive: true })
-  const stamp = pub.now().toISOString().replace(/[:.]/g, '-')
-  const file = join(pub.paths.backups, `publishing-${stamp}-${label}.db`)
+  const file = join(pub.paths.backups, backupFileName(pub.now(), label))
   await pub.handle.sqlite.backup(file)
+  // A plain single file (no WAL), so it can be read, copied and restored on its own.
+  const copy = new Database(file)
+  try {
+    copy.pragma('journal_mode = DELETE')
+  } finally {
+    copy.close()
+  }
   pub.settings.set('app.lastBackupAt', pub.now().toISOString())
-  const old = (await readdir(pub.paths.backups)).filter((f) => f.endsWith('.db')).sort()
-  for (const f of old.slice(0, Math.max(0, old.length - KEEP_BACKUPS)))
-    await rm(join(pub.paths.backups, f), { force: true })
+  pruneBackups(pub.paths.backups)
   return file
 }
 

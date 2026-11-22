@@ -137,6 +137,11 @@ export class JobRunner {
     return [...this.kinds.values()].includes(kind)
   }
 
+  /** The jobs queued or running in this process. */
+  active(): JobView[] {
+    return [...this.kinds.keys()].map((id) => this.get(id)).filter((j): j is JobView => j !== null)
+  }
+
   /** Stops at the next safe point (an upload in flight finishes or is left for reconcile). */
   cancel(id: string): boolean {
     const controller = this.controllers.get(id)
