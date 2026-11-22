@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { CheckCircle2, ExternalLink, Loader2, LogOut, ShieldCheck } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { CheckCircle2, Copy, ExternalLink, Loader2, LogOut, ShieldCheck } from 'lucide-react'
 import type { VerifyView } from '@shared/publishing'
 import { platform } from '@/platform'
 import { askConfirm } from '@/store/confirmStore'
@@ -7,13 +7,12 @@ import { act as attempt, errorText, pub, usePublishQuery, usePublishStore } from
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { Badge, Card, ErrorNote, PlatformMark, Spinner } from './ui'
-import { when } from './format'
+import { inputClass, when } from './format'
 
 /** The Facebook Page connection: connect, verify, switch Page, disconnect, analytics access. */
 export function FacebookConnection() {
   const { data, error, reload } = usePublishQuery('accounts', {})
   const login = usePublishStore((s) => s.login)
-  const go = usePublishStore((s) => s.go)
   const notify = useUiStore((s) => s.notify)
   const [verify, setVerify] = useState<VerifyView | null>(null)
   const [busy, setBusy] = useState(false)
@@ -38,22 +37,7 @@ export function FacebookConnection() {
 
   return (
     <div data-testid="facebook-connection">
-      {!fb.appConfigured && (
-        <Card className="mb-4 border-warn/40">
-          <p className="mb-2">First add your Meta app ID and app secret (from developers.facebook.com).</p>
-          <div className="flex gap-2">
-            <Button variant="primary" onClick={() => go('settings')}>
-              Open Settings
-            </Button>
-            <Button
-              icon={<ExternalLink size={13} />}
-              onClick={() => void platform.publishing.openExternal('https://developers.facebook.com/apps')}
-            >
-              Meta for Developers
-            </Button>
-          </div>
-        </Card>
-      )}
+      {!fb.appConfigured && <MetaAppSetup onSaved={reload} />}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card
@@ -136,11 +120,7 @@ export function FacebookConnection() {
               <p className="text-muted">Connect the Page you publish to. The login opens in your browser.</p>
               {!fb.appConfigured && (
                 <p className="text-[12px] text-warn">
-                  First add your Meta app ID and secret in{' '}
-                  <button type="button" className="underline" onClick={() => go('settings')}>
-                    Settings → Publishing
-                  </button>
-                  .
+                  First set up your Meta app (step 4 above), then connect.
                 </p>
               )}
               <label className="flex items-center gap-2 text-[13px]">
@@ -280,5 +260,124 @@ function LoginProgress() {
       )}
       {login.state === 'failed' && <p className="text-danger">{login.error}</p>}
     </div>
+  )
+}
+
+/**
+ * The one-time Meta app set-up, step by step, with the exact redirect address to register and the app
+ * ID and secret entered right here (they go to Settings and the keyring).
+ */
+function MetaAppSetup({ onSaved }: { onSaved: () => void }) {
+  const settings = usePublishQuery('settings', {}, { live: 'settings' }).data
+  const notify = useUiStore((s) => s.notify)
+  const [appId, setAppId] = useState('')
+  const [secret, setSecret] = useState('')
+  const [problems, setProblems] = useState<string[]>([])
+  const port = settings?.values.FACEBOOK_OAUTH_PORT || settings?.defaults.FACEBOOK_OAUTH_PORT || '8585'
+  const redirect = `http://localhost:${port}/callback`
+  const save = async () => {
+    const r = await pub('updateSettings', {
+      values: { FACEBOOK_APP_ID: appId.trim() },
+      ...(secret.trim() ? { appSecret: secret.trim() } : {}),
+    })
+    setProblems(r.problems)
+    if (r.ok) {
+      notify('Meta app saved: now connect your Page')
+      onSaved()
+    }
+  }
+  const step = (n: number, body: ReactNode) => (
+    <li className="flex gap-2.5">
+      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent-fg">
+        {n}
+      </span>
+      <div className="min-w-0 flex-1 text-[13px]">{body}</div>
+    </li>
+  )
+  return (
+    <Card title="Set up your Meta app (once)" className="mb-4 border-warn/40" testId="meta-app-setup">
+      <ol className="grid gap-2.5">
+        {step(
+          1,
+          <>
+            Create an app at{' '}
+            <button
+              type="button"
+              className="text-accent-fg hover:underline"
+              onClick={() => void platform.publishing.openExternal('https://developers.facebook.com/apps')}
+            >
+              developers.facebook.com/apps <ExternalLink size={11} className="inline" />
+            </button>{' '}
+            (type: Business).
+          </>,
+        )}
+        {step(
+          2,
+          <>
+            Add <span className="font-semibold">Facebook Login for Business</span> and register this address
+            as a valid OAuth redirect URI:
+            <span className="mt-1 flex items-center gap-2">
+              <code
+                className="rounded bg-fg/[0.06] px-1.5 py-0.5 font-mono text-[12px]"
+                data-testid="meta-redirect"
+              >
+                {redirect}
+              </code>
+              <Button
+                icon={<Copy size={12} />}
+                onClick={() => void navigator.clipboard?.writeText(redirect).then(() => notify('Copied'))}
+              >
+                Copy
+              </Button>
+            </span>
+          </>,
+        )}
+        {step(
+          3,
+          <>
+            It asks for <span className="font-mono text-[12px]">pages_show_list</span>,{' '}
+            <span className="font-mono text-[12px]">pages_read_engagement</span> and{' '}
+            <span className="font-mono text-[12px]">pages_manage_posts</span>; for Instagram also{' '}
+            <span className="font-mono text-[12px]">instagram_basic</span> and{' '}
+            <span className="font-mono text-[12px]">instagram_content_publish</span>. Switch the app to{' '}
+            <span className="font-semibold">Live</span> (or add yourself as a tester).
+          </>,
+        )}
+        {step(
+          4,
+          <>
+            Copy the App ID and App secret (App settings → Basic) here:
+            <span className="mt-1.5 flex flex-wrap items-center gap-2">
+              <input
+                className={`${inputClass} w-44`}
+                placeholder="App ID"
+                inputMode="numeric"
+                data-testid="meta-app-id"
+                value={appId}
+                onChange={(e) => setAppId(e.target.value)}
+              />
+              <input
+                type="password"
+                className={`${inputClass} w-56`}
+                placeholder="App secret (kept in the keyring)"
+                autoComplete="off"
+                data-testid="meta-app-secret"
+                value={secret}
+                onChange={(e) => setSecret(e.target.value)}
+              />
+              <Button
+                variant="primary"
+                data-testid="meta-app-save"
+                disabled={!appId.trim() || !secret.trim()}
+                onClick={() => void save().catch((err: unknown) => notify(errorText(err), 'warn'))}
+              >
+                Save
+              </Button>
+            </span>
+            {problems.length > 0 && <p className="mt-1 text-[12px] text-danger">{problems.join(' ')}</p>}
+          </>,
+        )}
+      </ol>
+    </Card>
   )
 }
