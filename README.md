@@ -51,12 +51,20 @@ The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set
 3. **Extras (optional)**:
    - Add **Text**, **Image** or **Logo** anywhere, or start from **Templates** (9:16 Reel designs, or your own).
    - Text supports `{part}` `{total}` `{name}` `{start}` `{end}`, and `{part:02}` zero-pads.
-   - Turn on the **safe area** guide if you're making Reels.
+   - Turn on the **safe area** guide if you're making Reels (presets: Reel Studio's default, or Meta's
+     cautious Reels guide; they scale to the canvas).
+   - **Several layers:** Shift/Ctrl + click (on the stage or in the list), or Ctrl+A. Drag, nudge, align,
+     distribute, duplicate, lock, hide or delete them together.
+   - **Copy and paste** layers (Ctrl+C / Ctrl+V), also into another project. On another canvas size they
+     keep their relative place and scale.
+   - **Text styles:** Caption, Pill and Title, plus **Save this look as a style…**, applied in one click
+     to one or many text layers.
+   - **Zoom** the stage with Ctrl + wheel or the buttons at its corner (Fit, 1:1).
 4. **Split**:
    - **Auto-split** moves each cut to the quietest moment nearby (±N s) so parts don't start mid-sentence.
      It only moves for a real pause, so steady music is left alone. The timeline shows the audio
      waveform and a filmstrip.
-   - Press **S** at the playhead, drag markers, or use **Auto-split**: every N seconds, into N equal
+   - Press **S** at the playhead, drag markers (hold **Alt** to snap to a pause nearby), or use **Auto-split**: every N seconds, into N equal
      parts, or the fewest equal parts of at most N seconds (for example ≤ 90 s each for Instagram).
    - Parts snap to exact frames. Exclude a part with its eye icon; numbering skips excluded parts.
 5. **Check**: **Test frame** renders the current frame through the real export pipeline and compares it

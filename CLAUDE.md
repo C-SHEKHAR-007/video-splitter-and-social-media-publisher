@@ -2,7 +2,7 @@
 
 Local-only Electron app whose core job is **splitting a video into parts**, and (since 0.5.0) **publishing them to Facebook and Instagram**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
-The full spec is `docs/PLAN.md` (v2 plus revisions 3–21 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
+The full spec is `docs/PLAN.md` (v2 plus revisions 3–22 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
 
 ## Commands
 - `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
@@ -81,4 +81,5 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–21 at the top). Read the 
 - [x] Revision 19 (0.7.0): update hand-over, catch-up "push the rest back", backups list and restore, settings export/import
 - [x] Revision 20 (0.7.1): notifications that help (clickable, grouped "it's live", daily summary, missed posts, tray actions) and analytics that make sense
 - [x] Revision 21 (0.7.2): finding things (Ctrl+K search, G-keys, readable/filtered jobs with Run again and pruning, Activity search across all history)
-- [ ] Revisions 22–23 (0.7.3–0.7.4): Studio power tools and long videos, episode covers (plan in PLAN.md)
+- [x] Revision 22 (0.7.3): Studio power tools (several layers, copy/paste across canvases, text styles, stage zoom, safe-area presets, Alt-snap to pauses, J/K/L, speed) and long videos (zoom-following lazy filmstrip, waveform progress, preview-copy banner)
+- [ ] Revision 23 (0.7.4): episode covers (plan in PLAN.md)

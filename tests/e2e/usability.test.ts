@@ -61,9 +61,17 @@ afterAll(async () => {
 describe('smarter cuts', () => {
   it('shows the audio waveform and a filmstrip on the timeline', async () => {
     await page.getByTestId('waveform').waitFor({ timeout: 30_000 })
+    // Tiles follow the zoom (about 64 px each); every tile on screen gets its thumbnail.
+    const tiles = page.locator('[data-testid=filmstrip] > div')
+    await expect.poll(() => tiles.count()).toBeGreaterThanOrEqual(8)
     await expect
-      .poll(() => page.getByTestId('filmstrip').locator('img').count(), { timeout: 30_000 })
-      .toBe(24)
+      .poll(
+        async () => (await page.getByTestId('filmstrip').locator('img').count()) === (await tiles.count()),
+        {
+          timeout: 30_000,
+        },
+      )
+      .toBe(true)
     const dir = screenshotDir()
     if (dir) await page.screenshot({ path: join(dir, 'smart-timeline.png') })
   })

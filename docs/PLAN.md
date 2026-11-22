@@ -677,6 +677,48 @@ Learned from Agentry One's design language and applied across Studio and Publish
   problems only; date range), 200 matches at a time; items show the episode name.
 - **Tests:** `tests/publisher/app/findJobs.test.ts`, `tests/e2e/findThings.test.ts`.
 
+### Revision 22: Studio power tools and long videos (0.7.3)
+- **Several layers** (`uiStore` selection `'layers'`, `selectedLayerIds`, `toggleLayer`, `layersSelection`):
+  - Shift/Ctrl + click on the stage or in the list; Ctrl+A selects every visible layer.
+  - The stage shows an outline per layer plus a dashed group box. Dragging any selected layer, or the
+    box, moves them all; snapping uses their bounding box. A click on another layer inside the box
+    selects it.
+  - Arrows, Delete, Ctrl+D and the panel (`MultiLayerProps`) act on all of them, each one undo step:
+    align to each other or to the canvas, distribute (3+), duplicate, copy, lock / hide all, delete.
+  - Locked layers count for the box but don't move.
+  - Store: `removeLayers`, `duplicateLayers`, `moveLayersBy`, `pasteLayers`.
+- **Copy / paste** (`services/layerClipboard.ts`): within the session and between projects; images bring
+  their assets.
+  - Same canvas size: same place; pasted over the originals it steps 24 px each time.
+  - Another size: relative centre kept, sizes, font, outline, shadow and pill scaled by
+    min(W'/W, H'/H), anchor `canvas`.
+  - Always kept inside the canvas.
+- **Text styles** (`services/textStyleLook.ts` pure, `textStyles.ts` storage in
+  `templates/text-styles.json`, skipped by `listTemplates`):
+  - Built-ins: Caption, Pill, Title.
+  - Saved looks keep the canvas height they were made on and scale when applied. Parts switched off
+    stay off.
+  - Apply to one or several text layers in one undo step.
+- **Stage zoom:** `uiStore.stageZoom`, ×1–16 of fit.
+  - Ctrl + wheel zooms around the pointer (native non-passive listener); the stage scrolls when zoomed.
+  - Corner buttons: − + 1:1 Fit. A new canvas size starts fitted.
+  - Ctrl+0 / = / − are left to Electron's window zoom.
+- **Safe-area presets:** Reel Studio default, and Meta's Reels guide (14% top, 35% bottom, 6% sides), as
+  parts of the canvas.
+- **Timeline:**
+  - Alt-dragging a split snaps it to the quietest moment within 2 s; without Alt it snaps to the
+    playhead.
+  - J: back 5 s; K: pause; L: play, again for 1.5× and 2×. Transport has a speed select (kept for the
+    next video).
+- **Long videos:**
+  - Filmstrip tiles follow the zoom (about 64 px, at rounded lengths so zooming back reuses them) and
+    are made only around what's visible (max 120).
+  - A tile scrolled away before its turn leaves the queue; tiles wait while the playhead or a split is
+    dragged (`pauseFilmstrip`).
+  - The waveform shows "Reading the audio… N%".
+  - The preview-copy notice is a banner, so the design can be worked on meanwhile.
+- **Tests:** `tests/unit/studioPower.test.ts`, `tests/e2e/studioPower.test.ts`.
+
 ### Plan for revisions 19–23: the bigger features (0.7.x)
 
 Each release is planned with its corner cases first, then built, tested end to end and released.
