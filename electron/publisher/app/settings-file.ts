@@ -7,6 +7,7 @@ import { UserError } from '../core/utils/errors.js'
 import type { Publisher } from './context.js'
 import { NotificationPrefsSchema, notificationPrefs, saveNotificationPrefs } from './notifications.js'
 import { normaliseTags } from './operations.js'
+import { cleanSeriesSettings } from './series-labels.js'
 import { backupNow } from './tasks.js'
 
 /*
@@ -204,7 +205,8 @@ export async function importSettings(
       .from(appState)
       .where(eq(appState.key, `series:${k}`))
       .get()?.value
-    const next = JSON.stringify(v)
+    // Only well-formed values are taken (a hand-edited file can't break the series lists).
+    const next = JSON.stringify(cleanSeriesSettings(v))
     if (now === next) continue
     seriesWrites.push(() => setAppState(pub.db, `series:${k}`, next))
   }

@@ -160,39 +160,41 @@ export function checkNotifications(pub: Publisher): void {
     changed = true
   }
 
-  // An Instagram login (direct) that couldn't be renewed: 7 days and 1 day before it ends.
+  // An Instagram login (direct) that couldn't be renewed: 7 days and 1 day before it ends, each once.
+  // Already inside a day (the app was off for the week), one message covers both.
   if (instagramMode(pub) === 'direct') {
     const expires = Date.parse(getAppState(pub.db, 'instagram_token_expires') ?? '')
     if (Number.isFinite(expires)) {
       const days = (expires - now.getTime()) / 86_400_000
-      for (const limit of [7, 1]) {
-        const k = `expiry:${expires}:${limit}`
-        if (days > 0 && days <= limit && !seen.has(k)) {
-          pub.notify(
-            'Instagram login ends soon',
-            `It ends ${pub.when(new Date(expires))}. Connect Instagram again so posts keep going out.`,
-            'warn',
-            { screen: 'instagram' },
-          )
-          seen.add(k)
-          changed = true
-          break
-        }
+      const due = [7, 1].filter((limit) => days > 0 && days <= limit).map((l) => `expiry:${expires}:${l}`)
+      if (due.some((k) => !seen.has(k))) {
+        pub.notify(
+          'Instagram login ends soon',
+          `It ends ${pub.when(new Date(expires))}. Connect Instagram again so posts keep going out.`,
+          'warn',
+          { screen: 'instagram' },
+        )
+        for (const k of due) seen.add(k)
+        changed = true
       }
     }
   }
 
-  // The daily summary, once a day at its time (skipped if the app was off for long after it).
+  // The daily summary, once a day at its time (yesterday's too, when the time was late in the evening
+  // and the check came after midnight), skipped if the app was off for long after it.
   if (prefs.posts === 'digest') {
     const local = DateTime.fromJSDate(now, { zone })
     const [h, m] = prefs.digestAt.split(':').map(Number)
-    const at = local.set({ hour: h ?? 21, minute: m ?? 0, second: 0, millisecond: 0 })
-    const k = `digest:${local.toISODate()}`
-    const late = local.toMillis() - at.toMillis()
-    if (late >= 0 && late <= DIGEST_WINDOW_MS && !seen.has(k)) {
-      pub.notify('Today on Reel Studio', digest(pub, at), 'info', { screen: 'calendar' })
-      seen.add(k)
-      changed = true
+    for (const day of [local, local.minus({ days: 1 })]) {
+      const at = day.set({ hour: h ?? 21, minute: m ?? 0, second: 0, millisecond: 0 })
+      const k = `digest:${at.toISODate()}`
+      const late = local.toMillis() - at.toMillis()
+      if (late >= 0 && late <= DIGEST_WINDOW_MS && !seen.has(k)) {
+        pub.notify('Today on Reel Studio', digest(pub, at), 'info', { screen: 'calendar' })
+        seen.add(k)
+        changed = true
+        break
+      }
     }
   }
   if (changed) remember(pub, seen)

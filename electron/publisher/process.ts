@@ -8,6 +8,10 @@ import { FileTokenStore } from './core/facebook/token-store.js'
 import { createMockMeta } from './app/mock-meta.js'
 import { PublishingService, type ServiceOptions } from './app/service.js'
 
+// A stray failure (work finishing after the data closed for a restore or quit) is logged; it must not
+// take the publisher down mid-reply.
+process.on('unhandledRejection', (err) => console.error('[publisher] unhandled:', err))
+
 const port = process.parentPort
 const send = (msg: PublisherToMain) => port.postMessage(msg)
 const mock = process.env['REEL_MOCK_META'] === '1'
@@ -41,6 +45,8 @@ function open(root: string): void {
           openError = (err as Error).message
         }
       }
+      // The data didn't open again: say so (a restore isn't "done" then).
+      if (openError) throw new Error(`Publishing could not open its data again: ${openError}`)
     },
     ...(meta
       ? {

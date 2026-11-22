@@ -10,12 +10,25 @@ export interface SeriesSettings {
   hashtags?: string[]
 }
 
+/** A series' saved settings; only well-formed values are taken (a damaged entry never breaks lists). */
 export function seriesSettings(pub: Publisher, key: string): SeriesSettings {
+  let raw: unknown
   try {
-    return JSON.parse(getAppState(pub.db, `series:${key}`) ?? '{}') as SeriesSettings
+    raw = JSON.parse(getAppState(pub.db, `series:${key}`) ?? '{}')
   } catch {
     return {}
   }
+  return cleanSeriesSettings(raw)
+}
+
+export function cleanSeriesSettings(raw: unknown): SeriesSettings {
+  if (!raw || typeof raw !== 'object') return {}
+  const r = raw as Record<string, unknown>
+  const out: SeriesSettings = {}
+  if (typeof r.name === 'string') out.name = r.name
+  if (typeof r.caption === 'string') out.caption = r.caption
+  if (Array.isArray(r.hashtags) && r.hashtags.every((h) => typeof h === 'string')) out.hashtags = r.hashtags
+  return out
 }
 
 export function seriesMember(v: Video) {

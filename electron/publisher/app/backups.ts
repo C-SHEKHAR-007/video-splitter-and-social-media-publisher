@@ -362,6 +362,9 @@ export async function performRestore(
   await prepareSource(file, src)
   const safety = backupFileName(now, 'before-restore')
   await snapshot(paths.db, join(paths.backups, safety))
+  // A restore cut short before (the app killed mid-way) may have left the copy and its journal:
+  // SQLite would roll that old journal into the new copy.
+  removeDb(work)
   copyFileSync(join(paths.backups, safety), work)
 
   let kept = 0
@@ -457,6 +460,9 @@ export async function performRestore(
     })()
     db.exec('DETACH DATABASE b')
     db.pragma('journal_mode = DELETE')
+    // Only a whole, sound database is swapped in.
+    if (db.pragma('quick_check', { simple: true }) !== 'ok')
+      throw new UserError('The restored data didn’t check out, so nothing was changed.')
   } catch (err) {
     db.close()
     removeDb(work)

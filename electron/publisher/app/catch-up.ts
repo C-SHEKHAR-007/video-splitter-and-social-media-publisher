@@ -26,6 +26,8 @@ interface Move {
   version: number
   /** Facebook: also clears a held state, as other catch-up choices do. */
   overdue: boolean
+  /** Facebook: a half-done upload, which keeps its state (the next run resumes it). */
+  uploading?: boolean
 }
 
 /** The fewest whole days that put `earliest` at least `leadMs` after now. */
@@ -78,7 +80,14 @@ export function pushBack(
   } else {
     overdue = overdueFacebook(pub)
       .filter((v) => wanted.has(v.id))
-      .map((v) => ({ videoId: v.id, rowId: v.id, from: v.scheduledAt!, version: v.version, overdue: true }))
+      .map((v) => ({
+        videoId: v.id,
+        rowId: v.id,
+        from: v.scheduledAt!,
+        version: v.version,
+        overdue: true,
+        uploading: v.state === 'UPLOADING',
+      }))
     candidates = all
       .filter((v) => v.action === 'SCHEDULE' && v.scheduledAt && (v.state === 'READY' || v.state === 'HELD'))
       .map((v) => ({ videoId: v.id, rowId: v.id, from: v.scheduledAt!, version: v.version, overdue: false }))
@@ -113,7 +122,13 @@ export function pushBack(
                 tx,
                 m.rowId,
                 m.version,
-                m.overdue ? { scheduledAt: at, state: 'READY', nextAttemptAt: null } : { scheduledAt: at },
+                m.overdue
+                  ? {
+                      scheduledAt: at,
+                      ...(m.uploading ? {} : { state: 'READY' as const }),
+                      nextAttemptAt: null,
+                    }
+                  : { scheduledAt: at },
               )
         if (!ok)
           throw new UserError(

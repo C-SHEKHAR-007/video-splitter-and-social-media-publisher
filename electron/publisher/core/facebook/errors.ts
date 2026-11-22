@@ -31,7 +31,11 @@ export function classifyError(err: unknown): ErrorClass {
  * the outcome is unknown, which matters for FINISH: it may or may not have been applied.
  */
 export function wasAnswered(err: unknown): boolean {
-  return err instanceof FacebookApiError && err.details.httpStatus !== undefined
+  // A 5xx (gateway error, timeout behind Meta's proxy) may come after the request was applied: its
+  // outcome is unknown too, and is checked with Meta before anything is sent again.
+  return (
+    err instanceof FacebookApiError && err.details.httpStatus !== undefined && err.details.httpStatus < 500
+  )
 }
 
 /** Plain-language explanation for Facebook errors people actually hit. */

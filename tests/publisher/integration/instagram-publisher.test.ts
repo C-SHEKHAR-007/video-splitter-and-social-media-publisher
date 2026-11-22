@@ -179,8 +179,16 @@ describe('Instagram publisher', () => {
   it('retries transient publish errors; an expired container is re-uploaded', async () => {
     const p = post(video().id)
     await prepareInstagramPost(deps(), p.id)
+    // A 5xx may come after Instagram applied it: unknown, checked (never re-sent blindly), then posted.
     ig.fail.publish.push(graphError(2, 'Service temporarily unavailable', 503))
+    expect((await publishInstagramPost(deps(), p.id)).result).toBe('unknown')
+    expect((await reconcileInstagramPost(deps(), p.id)).result).toBe('prepared')
     expect((await publishInstagramPost(deps(), p.id)).result).toBe('published')
+    // A 4xx transient (answered: definitely not applied) is still retried at once.
+    const r = post(video().id)
+    await prepareInstagramPost(deps(), r.id)
+    ig.fail.publish.push(graphError(2, 'Service temporarily unavailable', 400))
+    expect((await publishInstagramPost(deps(), r.id)).result).toBe('published')
 
     const q = post(video().id)
     await prepareInstagramPost(deps(), q.id)
@@ -188,7 +196,7 @@ describe('Instagram publisher', () => {
     expect((await publishInstagramPost(deps(), q.id)).result).toBe('requeued')
     expect(row(q.id)).toMatchObject({ state: 'READY', containerId: null })
     expect((await prepareInstagramPost(deps(), q.id)).result).toBe('prepared')
-    expect(ig.creates()).toBe(3)
+    expect(ig.creates()).toBe(4)
   })
 
   it('resumes an interrupted prepare without creating a second container', async () => {

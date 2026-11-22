@@ -1,9 +1,9 @@
-import { and, inArray, lte, or } from 'drizzle-orm'
+import { and, inArray, isNull, lte, or } from 'drizzle-orm'
 import type { AppConfig } from '../config/env.js'
 import { isPublishingPaused } from '../db/app-state.js'
 import type { Db } from '../db/client.js'
 import { videos, type Video } from '../db/schema.js'
-import { updateVideo } from '../db/video-repository.js'
+import { findVideoById, updateVideo } from '../db/video-repository.js'
 import type { PublishTarget, VideoState } from '../domain/states.js'
 import { lastUploadAt, quotaFreesAt, quotaUsed, uploadsFreeAt, uploadsUsed } from '../scheduling/quota.js'
 import { UserError } from '../utils/errors.js'
@@ -142,19 +142,40 @@ export async function runPublish(
         break
       }
     }
+    // Decided a while ago (earlier uploads, the gap): read it again and decide afresh, so a time moved
+    // meanwhile is the one sent, and a time that slipped under Facebook's lead isn't.
+    const fresh = findVideoById(db, video.id)
+    const stillCandidate =
+      fresh !== undefined &&
+      fresh !== null &&
+      (opts.draft ? DRAFT_STATES : CANDIDATE_STATES).includes(fresh.state) &&
+      (opts.draft || fresh.action === 'POST_NOW' || fresh.action === 'SCHEDULE') &&
+      (fresh.state !== 'UPLOADING' || !fresh.lockExpiresAt || fresh.lockExpiresAt < toIso(deps.now()))
+    const now2 = stillCandidate ? await plan(db, fresh, deps.now(), opts, reserved) : null
+    if (!now2 || !(now2.kind === 'now' || now2.kind === 'schedule' || now2.kind === 'draft')) {
+      item.decision = now2 ?? { kind: 'skip', reason: 'changed meanwhile; the next run looks again' }
+      if (now2?.kind === 'hold' && fresh)
+        updateVideo(db, fresh.id, {
+          state: fresh.state === 'UPLOADING' ? 'UPLOADING' : 'HELD',
+          nextAttemptAt: now2.until ? toIso(now2.until) : null,
+        })
+      continue
+    }
+    item.decision = now2
+    const decided = now2
     lastStart = deps.now().getTime()
 
     submitted += 1
     const isReel = video.publishTarget === 'REEL'
     reserved.uploads += 1
     if (isReel) reserved.reels += 1
-    onEvent({ type: 'start', video, decision })
-    const task: Promise<void> = publishOne(deps, video.id, decision).then((outcome) => {
+    onEvent({ type: 'start', video, decision: decided })
+    const task: Promise<void> = publishOne(deps, video.id, decided).then((outcome) => {
       // From here on the DB counts it (if FINISH was sent).
       reserved.uploads -= 1
       if (isReel) reserved.reels -= 1
       item.outcome = outcome
-      onEvent({ type: 'done', video, decision, outcome })
+      onEvent({ type: 'done', video, decision: decided, outcome })
       if ((outcome.stop === 'fatal' || outcome.stop === 'pause') && !report.stopped) {
         report.stopped = { reason: outcome.stop, message: outcome.message ?? '' }
       }
@@ -227,6 +248,8 @@ export function findPendingReconcile(
       or(
         inArray(videos.state, ['FINISHING', 'PROCESSING']),
         and(inArray(videos.state, ['SCHEDULED']), lte(videos.scheduledAt, toIso(now))),
+        // A "post now" Facebook reported as not yet public (no time to wait for): checked until it is.
+        and(inArray(videos.state, ['SCHEDULED']), isNull(videos.scheduledAt)),
       ),
     )
     .all()

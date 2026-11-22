@@ -311,6 +311,11 @@ export async function reconcileInstagramPost(deps: InstagramDeps, postId: number
       return { postId, result: 'prepared' }
     }
     if (status === 'IN_PROGRESS') return { postId, result: 'processing' }
+    if (status === 'UNKNOWN') {
+      // An answer we can't read: never re-upload on a guess (it may be live). Checked again next cycle.
+      updatePost(db, post.id, { lastError: 'Instagram gave an unclear status; it is checked again' })
+      return { postId, result: 'unknown', message: 'unclear container status' }
+    }
     updatePost(db, post.id, {
       state: 'READY',
       containerId: null,

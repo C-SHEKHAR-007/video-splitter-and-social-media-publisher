@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { runInTransaction } from '../core/db/client.js'
 import { join } from 'node:path'
 import { asc, eq, inArray } from 'drizzle-orm'
 import { ZodError } from 'zod'
@@ -195,7 +196,8 @@ export class PublishingService {
     else if (p.action === 'reschedule') {
       const plan = buildSchedulePlan(
         pub.db,
-        scheduleOptions(pub, { ids: overdue.map((v) => v.id), reset: true }),
+        // A half-done upload is retimed too; it keeps its state and resumes.
+        { ...scheduleOptions(pub, { ids: overdue.map((v) => v.id), reset: true }), alsoStates: ['UPLOADING'] },
       )
       const at = new Map(plan.rows.map((r) => [r.id, r.at.toISOString()]))
       for (const v of overdue) changes.push({ videoId: v.id, at: at.get(v.id) ?? null })
@@ -205,21 +207,26 @@ export class PublishingService {
       overdue.forEach((v, i) => changes.push({ videoId: v.id, at: new Date(start + i * gap).toISOString() }))
     }
     if (p.apply) {
-      for (const v of overdue) {
-        const at = changes.find((c) => c.videoId === v.id)?.at ?? null
-        if (!at && p.action !== 'skip') continue // no free slot found: left as it is, never skipped silently
-        const ok = at
-          ? updateVideoIfVersion(pub.db, v.id, v.version, {
-              scheduledAt: at,
-              state: 'READY',
-              nextAttemptAt: null,
-            })
-          : updateVideoIfVersion(pub.db, v.id, v.version, {
-              action: 'SKIP',
-              state: stateAfterActionChange(v.state, 'SKIP'),
-            })
-        if (!ok) throw new UserError(`#${v.id} ${v.filename} changed meanwhile; nothing more was saved.`)
-      }
+      // All or nothing: a change meanwhile leaves every post as it was.
+      runInTransaction(pub.db, () => {
+        for (const v of overdue) {
+          const at = changes.find((c) => c.videoId === v.id)?.at ?? null
+          if (!at && p.action !== 'skip') continue // no free slot found: left as it is, never skipped silently
+          const ok = at
+            ? updateVideoIfVersion(pub.db, v.id, v.version, {
+                scheduledAt: at,
+                // A half-done upload keeps its state: the next run resumes it rather than starting over.
+                state: v.state === 'UPLOADING' ? 'UPLOADING' : 'READY',
+                nextAttemptAt: null,
+              })
+            : updateVideoIfVersion(pub.db, v.id, v.version, {
+                action: 'SKIP',
+                state: stateAfterActionChange(v.state, 'SKIP'),
+              })
+          if (!ok)
+            throw new UserError(`#${v.id} ${v.filename} changed meanwhile; nothing was saved. Try again.`)
+        }
+      })
       pub.audit('you', 'catch-up', `${overdue.length} overdue Facebook post(s): ${p.action}`, {
         platform: 'facebook',
       })
@@ -584,14 +591,20 @@ export class PublishingService {
               )
             }
             if (p.apply) {
-              for (const x of overdue) {
-                const c = changes.find((ch) => ch.videoId === x.videoId)
-                if (!c) continue
-                if (p.action === 'skip') retimePost(pub.db, x, { action: 'SKIP', state: 'SKIPPED' })
-                else if (!c.at)
-                  continue // no free slot found: left as it is, never skipped silently
-                else retimePost(pub.db, x, { scheduledAt: c.at })
-              }
+              // All or nothing: a post that changed meanwhile (prepared, posted) leaves them all as they were.
+              runInTransaction(pub.db, (tx) => {
+                for (const x of overdue) {
+                  const c = changes.find((ch) => ch.videoId === x.videoId)
+                  if (!c) continue
+                  if (!c.at && p.action !== 'skip') continue // no free slot found: left as it is, never skipped silently
+                  const ok =
+                    p.action === 'skip'
+                      ? retimePost(tx, x, { action: 'SKIP', state: 'SKIPPED' })
+                      : retimePost(tx, x, { scheduledAt: c.at })
+                  if (!ok)
+                    throw new UserError(`#${x.videoId} changed meanwhile; nothing was saved. Try again.`)
+                }
+              })
               pub.audit('you', 'catch-up', `${overdue.length} overdue Instagram post(s): ${p.action}`, {
                 platform: 'instagram',
               })

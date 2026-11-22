@@ -303,7 +303,11 @@ export function overdueFacebook(pub: Publisher): Video[] {
         v.action === 'SCHEDULE' &&
         v.scheduledAt !== null &&
         Date.parse(v.scheduledAt) < cutoff &&
-        (v.state === 'READY' || v.state === 'HELD'),
+        // An upload a rate limit stopped (not being sent right now) missed its time too.
+        (v.state === 'READY' ||
+          v.state === 'HELD' ||
+          (v.state === 'UPLOADING' &&
+            (!v.lockExpiresAt || Date.parse(v.lockExpiresAt) < pub.now().getTime()))),
     )
 }
 

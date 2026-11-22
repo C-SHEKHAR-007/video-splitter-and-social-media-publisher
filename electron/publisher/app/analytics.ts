@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon'
 import type { AnalyticsView, SocialPlatform } from '@shared/publishing'
 import { groupSeries } from '@shared/series'
 import { listPosts } from '../core/db/platform-post-repository.js'
@@ -42,7 +43,12 @@ interface Post {
 
 function postsInRange(pub: Publisher, days: number) {
   const now = pub.now()
-  const since = new Date(now.getTime() - days * DAY).toISOString()
+  // The range starts at midnight (publishing timezone) of its first day: the same days the bars show.
+  const since = DateTime.fromJSDate(now, { zone: pub.config().publishing.timezone })
+    .minus({ days: days - 1 })
+    .startOf('day')
+    .toUTC()
+    .toISO()!
   const all = pub.db.select().from(videos).all()
   const ig = listPosts(pub.db, 'instagram')
   const labels = episodeLabels(pub, all)

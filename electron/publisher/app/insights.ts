@@ -77,7 +77,14 @@ async function readMetrics(
   try {
     return parse(await client.get(path, { metric: metrics.join(',') }, InsightsSchema, { token }))
   } catch (err) {
-    if (!(err instanceof FacebookApiError) || err.details.code !== 100 || metrics.length === 1) throw err
+    // 100/33: the post itself is gone (deleted on Meta) — a failure, not a metric Meta renamed.
+    if (
+      !(err instanceof FacebookApiError) ||
+      err.details.code !== 100 ||
+      err.details.subcode === 33 ||
+      metrics.length === 1
+    )
+      throw err
     const out: Record<string, number> = {}
     for (const m of metrics) {
       try {

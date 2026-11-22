@@ -6,7 +6,7 @@ import type { AfterExport, MainRequests } from '@shared/publishing'
 import { findPost, insertPost, updatePost } from '../core/db/platform-post-repository.js'
 import { videos, type Video } from '../core/db/schema.js'
 import { findVideoByHash, insertVideo, updateVideo } from '../core/db/video-repository.js'
-import { instagramBlockers } from '../core/media/instagram-spec.js'
+import { instagramBlockers, needsInstagramTranscode } from '../core/media/instagram-spec.js'
 import { checkSpecFor, chooseTarget } from '../core/media/publish-target.js'
 import { hasSpecErrors } from '../core/media/reel-spec.js'
 import { mtimeOf, sha256File } from '../core/scanner/file-identity.js'
@@ -85,7 +85,6 @@ async function registerOne(pub: Publisher, r: RegisterRequest): Promise<Register
     sourcePart: r.part.index,
     sourceTotal: r.part.total,
     sourceLabel: r.part.label || null,
-    instagramReady: true,
   }
 
   const dup = findVideoByHash(pub.db, fileHash)
@@ -124,6 +123,9 @@ async function registerOne(pub: Publisher, r: RegisterRequest): Promise<Register
     captionSource: after ? 'manual' : null,
     hashtags: after?.hashtags.length ? normaliseTags(after.hashtags) : null,
     ...source,
+    // Ready for Instagram as it is only if it measures so (a fast split keeps the source's codecs; a
+    // long part at high quality can pass 300 MB): otherwise it is re-encoded for Instagram first.
+    instagramReady: !needsInstagramTranscode(info, st.size),
   })
   const result: RegisterResult = {
     videoId: video.id,

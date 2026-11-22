@@ -30,6 +30,8 @@ export interface ScheduleOptions {
   limit?: number
   /** Posts go out in `order` across Reels and Page videos (see PlanInput.inOrder). */
   inOrder?: boolean
+  /** Also plan rows in these states (catch-up retimes a half-done upload without restarting it). */
+  alsoStates?: VideoState[]
 }
 
 export interface PlannedRow extends Assignment {
@@ -53,7 +55,7 @@ export interface SchedulePlan {
 export function buildSchedulePlan(db: Db, opts: ScheduleOptions): SchedulePlan {
   const all = db.select().from(videos).all()
   const inScope = (v: Video) =>
-    PLANNABLE_STATES.includes(v.state) &&
+    (PLANNABLE_STATES.includes(v.state) || Boolean(opts.alsoStates?.includes(v.state))) &&
     v.action !== 'SKIP' &&
     (!opts.ids || opts.ids.includes(v.id)) &&
     (!opts.targets || opts.targets.includes(v.publishTarget))

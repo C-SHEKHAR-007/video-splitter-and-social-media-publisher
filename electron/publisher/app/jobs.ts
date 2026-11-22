@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, inArray, lt } from 'drizzle-orm'
+import { and, desc, eq, inArray, lte } from 'drizzle-orm'
 import type { JobDetail, JobFilter, JobKind, JobProgress, JobView } from '@shared/publishing'
 import type { Db } from '../core/db/client.js'
 import { jobEvents, jobs, type Job } from '../core/db/schema.js'
 import type { EventLog } from './events.js'
 
 /** Jobs that talk to Meta: one of each kind at a time, so a double click can't upload twice. */
+const SHARED_LANE: Partial<Record<JobKind, string>> = { publish: 'facebook', reconcile: 'facebook' }
 const SERIAL_KINDS: ReadonlySet<JobKind> = new Set([
   'publish',
   'reconcile',
@@ -107,7 +108,8 @@ export class JobRunner {
     this.kinds.set(id, spec.kind)
     this.emitJob(id)
 
-    const lane = SERIAL_KINDS.has(spec.kind) ? spec.kind : `job:${id}`
+    // Publish and reconcile touch the same Facebook rows (one lease owner per app): one lane, in turn.
+    const lane = SHARED_LANE[spec.kind] ?? (SERIAL_KINDS.has(spec.kind) ? spec.kind : `job:${id}`)
     const previous = this.lanes.get(lane) ?? Promise.resolve()
     const finished = previous.then(() => this.execute(id, controller, run))
     this.lanes.set(lane, finished)
@@ -168,14 +170,17 @@ export class JobRunner {
             : filter === 'background'
               ? eq(jobs.startedBy, 'scheduler')
               : undefined
-    return this.db
-      .select()
-      .from(jobs)
-      .where(and(which, before ? lt(jobs.createdAt, before) : undefined))
-      .orderBy(desc(jobs.createdAt))
-      .limit(limit)
-      .all()
-      .map(toView)
+    return (
+      this.db
+        .select()
+        .from(jobs)
+        // "At or before": jobs made in the same millisecond aren't skipped (the window drops repeats).
+        .where(and(which, before ? lte(jobs.createdAt, before) : undefined))
+        .orderBy(desc(jobs.createdAt))
+        .limit(limit)
+        .all()
+        .map(toView)
+    )
   }
 
   /** What the job was started with (e.g. the video ids). */

@@ -135,4 +135,27 @@ describe('catch-up: push the rest back', () => {
     expect(Date.parse(rows[0]!.scheduledAt!)).toBeGreaterThan(Date.now())
     expect(Date.parse(rows[1]!.scheduledAt!) - Date.parse(rows[0]!.scheduledAt!)).toBe(86_400_000)
   })
+
+  it('a Facebook upload a rate limit stopped (half done) is caught up and resumed, not restarted', async () => {
+    const ids = await library(2)
+    const past = DateTime.now().minus({ hours: 3 }).toUTC().toISO()
+    sql(
+      "UPDATE videos SET action = 'SCHEDULE', state = 'UPLOADING', fb_video_id = 'fb-x', scheduled_at = ?, next_attempt_at = ? WHERE id = ?",
+      past,
+      past,
+      ids[0],
+    )
+    const overview = await ctx.call('overview', {})
+    expect(overview.attention.find((a) => a.kind === 'facebook-overdue')?.videoIds).toContain(ids[0])
+    await ctx.call('catchUp', { action: 'reschedule', ids: [ids[0]!], apply: true, platform: 'facebook' })
+    const row = ctx.pub.handle.sqlite
+      .prepare('SELECT state, fb_video_id, scheduled_at FROM videos WHERE id = ?')
+      .get(ids[0]) as {
+      state: string
+      fb_video_id: string
+      scheduled_at: string
+    }
+    expect(row).toMatchObject({ state: 'UPLOADING', fb_video_id: 'fb-x' })
+    expect(Date.parse(row.scheduled_at)).toBeGreaterThan(Date.now())
+  })
 })

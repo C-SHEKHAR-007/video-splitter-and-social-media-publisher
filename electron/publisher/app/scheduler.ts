@@ -117,7 +117,8 @@ export class Scheduler {
     } finally {
       this.lastRunAt = this.pub.now().toISOString()
       this.ticking = false
-      this.changed()
+      // The data may have closed meanwhile (a restore, quitting): nothing to tell then.
+      if (!this.stopped) this.changed()
     }
   }
 
@@ -126,7 +127,11 @@ export class Scheduler {
     if (this.timer) clearTimeout(this.timer)
     this.nextRunAt = new Date(Date.now() + ms).toISOString()
     this.timer = setTimeout(() => {
-      void this.tick().finally(() => this.schedule(this.pub.config().publishing.workerIntervalSeconds * 1000))
+      void this.tick()
+        .catch((err: unknown) => console.error('[publisher] scheduler pass:', err))
+        .finally(() => {
+          if (!this.stopped) this.schedule(this.pub.config().publishing.workerIntervalSeconds * 1000)
+        })
     }, ms)
   }
 
@@ -203,12 +208,14 @@ export class Scheduler {
     const due = pub.db
       .select()
       .from(videos)
-      .where(inArray(videos.state, ['READY', 'HELD']))
+      // UPLOADING: an upload stopped by a rate limit (nothing public yet) resumes once its wait is over.
+      .where(inArray(videos.state, ['READY', 'HELD', 'UPLOADING']))
       .all()
       .filter(
         (v) =>
           (v.action === 'SCHEDULE' || v.action === 'POST_NOW') &&
-          (v.state === 'READY' || !v.nextAttemptAt || Date.parse(v.nextAttemptAt) <= nowMs),
+          (v.state === 'READY' || !v.nextAttemptAt || Date.parse(v.nextAttemptAt) <= nowMs) &&
+          (v.state !== 'UPLOADING' || !v.lockExpiresAt || Date.parse(v.lockExpiresAt) < nowMs),
       )
       .map((v) => v.id)
     if (!due.length) return

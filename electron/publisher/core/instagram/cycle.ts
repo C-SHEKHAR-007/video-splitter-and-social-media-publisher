@@ -92,6 +92,11 @@ export async function runInstagramCycle(
   for (const p of uploaded) {
     if (dueOf(p) > now) {
       report.items.push(item(p, 'wait', { reason: 'ready, publishes at its time', until: dueOf(p) }))
+    } else if (p.nextAttemptAt && new Date(p.nextAttemptAt) > now) {
+      // Held back after an error (a rate limit): not retried before its time.
+      report.items.push(
+        item(p, 'wait', { reason: 'waiting before trying again', until: new Date(p.nextAttemptAt) }),
+      )
     } else if (used >= opts.config.instagram.dailyLimit) {
       report.items.push(
         item(p, 'wait', {
