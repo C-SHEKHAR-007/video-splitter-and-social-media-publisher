@@ -28,6 +28,7 @@ import {
   usePublishStore,
 } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
+import { useThumbnail } from '@/hooks/useThumbnail'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { openProject } from '@/services/project/projectActions'
 import { Button } from '../ui/Button'
@@ -60,6 +61,8 @@ interface Draft {
   igAction: PublishAction | null
   igAt: string | null
   target: VideoDetail['target']
+  /** Instagram's cover frame (ms), null: Instagram picks one. */
+  cover: number | null
 }
 
 function toDraft(v: VideoDetail): Draft {
@@ -73,6 +76,7 @@ function toDraft(v: VideoDetail): Draft {
     igAction: v.instagram?.action ?? null,
     igAt: v.instagram?.scheduledAt ?? null,
     target: v.target,
+    cover: v.coverOffsetMs,
   }
 }
 
@@ -108,11 +112,16 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
   if (v.version !== base.version) {
     const before = toDraft(base)
     const now = toDraft(v)
+    // What our own last save sent: a field changed again since then is an edit too (even back to the
+    // value it had before the save).
+    const sent = justSaved ? (JSON.parse(justSaved) as Draft) : null
     const merged = { ...now }
     for (const k of Object.keys(now) as Array<keyof Draft>)
-      if (draft[k] !== before[k]) (merged as Record<keyof Draft, unknown>)[k] = draft[k]
+      if (draft[k] !== before[k] || (sent && draft[k] !== sent[k]))
+        (merged as Record<keyof Draft, unknown>)[k] = draft[k]
     setBase(v)
     setDraft(merged)
+    setJustSaved(null)
     if (JSON.stringify(merged) !== JSON.stringify(now))
       setNotice(
         'This video was updated meanwhile (in the background or another screen); your edits are kept.',
@@ -130,7 +139,10 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
   // Without video storage Instagram stops at 90 s; with it, at 15 min.
   const igNeedsStorage = igMax === INSTAGRAM_MAX_SECONDS
   const longReel = (v.durationS ?? 0) > v.reelMaxDurationS + 0.05
-  const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(v)) && JSON.stringify(draft) !== justSaved
+  // Against what was last saved (still on its way back) or else the version shown.
+  const dirty = JSON.stringify(draft) !== (justSaved ?? JSON.stringify(toDraft(v)))
+  // Save pressed while the last save is on its way back: it goes once the new version is in.
+  const queuedSave = useRef(false)
   useEffect(() => setVideoDirty(dirty), [dirty, setVideoDirty])
   useEffect(() => () => setVideoDirty(false), [setVideoDirty])
   const saveRef = useRef<() => void>(() => undefined)
@@ -157,7 +169,12 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
     !draft.caption.trim() && ((!fbLocked && planned(draft.action)) || (!igLocked && planned(draft.igAction)))
 
   const save = async () => {
-    if (!dirty || saving) return
+    if (saving) return
+    if (justSaved !== null) {
+      queuedSave.current = true
+      return
+    }
+    if (!dirty) return
     const patch: VideoPatch = {}
     const base = toDraft(v)
     if (draft.caption !== base.caption) patch.caption = draft.caption || null
@@ -165,6 +182,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
     if (draft.title !== base.title) patch.title = draft.title || null
     if (draft.isAiGenerated !== base.isAiGenerated) patch.isAiGenerated = draft.isAiGenerated
     if (draft.target !== base.target) patch.publishTarget = draft.target
+    if (draft.cover !== base.cover) patch.coverOffsetMs = draft.cover
     if (draft.action !== base.action || draft.scheduledAt !== base.scheduledAt) {
       patch.action = draft.action
       patch.scheduledAt = draft.action === 'SCHEDULE' ? draft.scheduledAt : null
@@ -232,6 +250,12 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
   useEffect(() => {
     saveRef.current = () => void save()
   })
+  // The queued save, once the last one's version is in.
+  useEffect(() => {
+    if (!queuedSave.current || justSaved !== null) return
+    queuedSave.current = false
+    saveRef.current()
+  }, [justSaved])
 
   return (
     <>
@@ -541,6 +565,14 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
                       : undefined
                   }
                 />
+                <CoverPicker
+                  path={v.filePath}
+                  exists={v.fileExists}
+                  durationS={v.durationS}
+                  value={draft.cover}
+                  locked={igLocked || v.instagram?.state === 'UPLOADED'}
+                  onChange={(cover) => set({ cover })}
+                />
                 <PostFacts
                   lines={[
                     v.instagram?.publishedAt ? `Live since ${when(v.instagram.publishedAt)}` : null,
@@ -768,5 +800,88 @@ function PlatformChip(props: {
       {name}
       <span className="text-[11px] text-faint">{props.on ? 'on' : 'off'}</span>
     </button>
+  )
+}
+
+/**
+ * The Reel's cover on Instagram: a frame of the video (PLAN rev 23). Fixed once the post is prepared.
+ * Facebook picks its own cover (it can be changed on Facebook).
+ */
+function CoverPicker(props: {
+  path: string
+  exists: boolean
+  durationS: number | null
+  value: number | null
+  locked: boolean
+  onChange: (ms: number | null) => void
+}) {
+  const duration = props.durationS ?? 0
+  const lastMs = Math.max(0, Math.floor(duration * 1000) - 100)
+  const ms = props.value === null ? null : Math.min(props.value, lastMs)
+  // The preview follows the slider, a little behind, so dragging doesn't ask for every frame.
+  const [shown, setShown] = useState(ms)
+  useEffect(() => {
+    const t = setTimeout(() => setShown(ms), 150)
+    return () => clearTimeout(t)
+  }, [ms])
+  const thumb = useThumbnail(props.path, (shown ?? 0) / 1000, 160, 'high')
+  if (!duration || !props.exists) return null
+  return (
+    <div className="mt-3 border-t border-line pt-3" data-testid="cover-picker">
+      <div className="mb-1.5 flex items-center gap-2 text-[12px]">
+        <span className="font-medium">Cover</span>
+        <span className="text-faint">
+          {ms === null ? 'Instagram chooses' : `frame at ${(ms / 1000).toFixed(1)} s`}
+          {props.locked ? ' · fixed now that the post is prepared' : ''}
+        </span>
+      </div>
+      <div className="flex items-center gap-3">
+        <div
+          className="h-24 w-[54px] shrink-0 overflow-hidden rounded-md border border-line bg-app"
+          data-media
+        >
+          {ms !== null && thumb && (
+            <img src={thumb} alt="Cover" className="h-full w-full object-cover" draggable={false} />
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <input
+            type="range"
+            aria-label="Cover frame"
+            data-testid="cover-slider"
+            className="w-full accent-accent"
+            min={0}
+            max={lastMs}
+            step={100}
+            disabled={props.locked}
+            value={ms ?? 0}
+            onChange={(e) => props.onChange(Number(e.target.value))}
+          />
+          <div className="mt-1 flex gap-2 text-[12px]">
+            <button
+              type="button"
+              className="text-accent-fg hover:underline disabled:opacity-40"
+              disabled={props.locked}
+              data-testid="cover-middle"
+              onClick={() => props.onChange(Math.round(lastMs / 2 / 100) * 100)}
+            >
+              Middle
+            </button>
+            <button
+              type="button"
+              className="text-muted hover:underline disabled:opacity-40"
+              disabled={props.locked || ms === null}
+              data-testid="cover-auto"
+              onClick={() => props.onChange(null)}
+            >
+              Let Instagram choose
+            </button>
+          </div>
+          <p className="mt-1 text-[11px] text-faint">
+            Facebook picks its own cover; you can change it on Facebook.
+          </p>
+        </div>
+      </div>
+    </div>
   )
 }

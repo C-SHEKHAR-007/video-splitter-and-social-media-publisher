@@ -454,6 +454,8 @@ export function BulkEditDialog({
   }
   const [facebook, setFacebook] = useState<'keep' | 'REEL' | 'VIDEO' | 'none'>('keep')
   const [instagram, setInstagram] = useState<'keep' | 'same' | 'none'>('keep')
+  const [cover, setCover] = useState<'keep' | 'middle' | 'at' | 'auto'>('keep')
+  const [coverAt, setCoverAt] = useState('1')
   const igLimit = durationLimitLabel(useInstagramMaxSeconds())
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -464,6 +466,16 @@ export function BulkEditDialog({
     if (caption.trim()) patch.caption = caption
     if (tags.trim()) patch.hashtags = tags.split(/[\s,]+/).filter(Boolean)
     if (facebook === 'REEL' || facebook === 'VIDEO') patch.publishTarget = facebook
+    if (cover === 'auto') patch.coverOffsetMs = null
+    if (cover === 'at') {
+      const sec = Number(coverAt)
+      if (!Number.isFinite(sec) || sec < 0) {
+        setError('Give the cover time in seconds, e.g. 2.5')
+        return
+      }
+      // Past a video's end, the publisher takes its last frame.
+      patch.coverOffsetMs = Math.round(sec * 1000)
+    }
     if (facebook === 'none') {
       patch.action = 'SKIP'
       patch.scheduledAt = null
@@ -498,6 +510,19 @@ export function BulkEditDialog({
       } else if (Object.keys(patch).length)
         for (const s of (await pub('bulkUpdate', { ids: targets, patch })).skipped)
           skipped.set(s.id, s.reason)
+      // The middle of each video: its own time each.
+      if (cover === 'middle')
+        for (let i = 0; i < targets.length; i += 500) {
+          const page = await pub('listVideos', { filter: { ids: targets.slice(i, i + 500) }, limit: 500 })
+          for (const v of page.items) {
+            if (!v.durationS) continue
+            const r = await pub('bulkUpdate', {
+              ids: [v.id],
+              patch: { coverOffsetMs: Math.round((v.durationS * 1000) / 2 / 100) * 100 },
+            })
+            for (const sk of r.skipped) skipped.set(sk.id, sk.reason)
+          }
+        }
       if (instagram === 'same') await pub('instagramPlan', { offsetMinutes: 0, ids: targets, apply: true })
       if (instagram === 'none')
         for (const s of (await pub('bulkUpdate', { ids: targets, patch: { instagram: { action: null } } }))
@@ -760,6 +785,35 @@ export function BulkEditDialog({
             <option value="same">Post at the Facebook times</option>
             <option value="none">Don’t post on Instagram</option>
           </select>
+        </label>
+        <label className="grid gap-1">
+          <span className="text-muted">Instagram cover</span>
+          <span className="flex items-center gap-2">
+            <select
+              className={`${inputClass} flex-1`}
+              data-testid="bulk-cover"
+              value={cover}
+              onChange={(e) => setCover(e.target.value as typeof cover)}
+            >
+              <option value="keep">Keep as it is</option>
+              <option value="middle">The middle of each video</option>
+              <option value="at">The frame at…</option>
+              <option value="auto">Let Instagram choose</option>
+            </select>
+            {cover === 'at' && (
+              <>
+                <input
+                  className={`${inputClass} w-20`}
+                  data-testid="bulk-cover-at"
+                  aria-label="Cover time in seconds"
+                  inputMode="decimal"
+                  value={coverAt}
+                  onChange={(e) => setCoverAt(e.target.value)}
+                />
+                <span className="text-muted">s</span>
+              </>
+            )}
+          </span>
         </label>
         {error && <ErrorNote>{error}</ErrorNote>}
       </div>
