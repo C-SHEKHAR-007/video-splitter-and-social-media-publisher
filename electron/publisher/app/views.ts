@@ -45,6 +45,7 @@ import { quotaFreesAt, quotaUsed, uploadsFreeAt, uploadsUsed } from '../core/sch
 import { MIN_SCHEDULE_LEAD_MS } from '../core/scheduling/windows.js'
 import type { Publisher } from './context.js'
 import { directToken, instagramMode, instagramReady } from './instagram-direct.js'
+import { isSubmitted } from '../core/domain/transitions.js'
 import { episodeLabels, episodePlace } from './series-labels.js'
 import { videoStorage } from './video-storage.js'
 
@@ -545,6 +546,26 @@ function attention(
         'Facebook won’t take them and Instagram skips them at their time. Add a caption (or a caption template) first.',
       count: noCaption.length,
       videoIds: ids(noCaption),
+    })
+  // Planned posts sharing one caption: episode numbers forgotten (and Meta may treat repeats as spam).
+  const byCaption = new Map<string, Video[]>()
+  for (const v of all)
+    if (hasCaption(v) && (fbPlanned(v) || igPlanned.has(v.id)) && !isSubmitted(v.state)) {
+      const c = v.caption!.trim()
+      byCaption.set(c, [...(byCaption.get(c) ?? []), v])
+    }
+  const [shared] = [...byCaption.entries()]
+    .filter(([, g]) => g.length >= 3)
+    .sort((a, b) => b[1].length - a[1].length)
+  if (shared)
+    out.push({
+      kind: 'same-caption',
+      severity: 'warn',
+      title: `${shared[1].length} planned posts share the same caption`,
+      detail: `“${shared[0].length > 60 ? `${shared[0].slice(0, 60)}…` : shared[0]}”. Give each its episode number so followers can tell them apart.`,
+      count: shared[1].length,
+      videoIds: ids(shared[1]),
+      caption: shared[0],
     })
   const igTouched = new Set(posts.filter((p) => p.action || p.state !== 'NEW').map((p) => p.videoId))
   const unplanned = all.filter(

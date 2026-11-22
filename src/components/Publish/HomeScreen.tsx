@@ -255,6 +255,12 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
             Send to Facebook
           </Button>
         )
+      case 'same-caption':
+        return (
+          <Button data-testid="number-captions" onClick={() => setEdit(true)}>
+            Number them
+          </Button>
+        )
       case 'no-caption':
         return (
           <Button data-testid="add-captions" onClick={() => setEdit(true)}>
@@ -381,7 +387,14 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
         />
       )}
       {plan && <PublishPlanDialog ids={item.videoIds} onClose={() => setPlan(false)} />}
-      {edit && item.videoIds && <BulkEditDialog ids={item.videoIds} onClose={() => setEdit(false)} />}
+      {edit && item.videoIds && (
+        <BulkEditDialog
+          ids={item.videoIds}
+          // Same caption everywhere: start from it, with each video's part number added.
+          initialCaption={item.kind === 'same-caption' && item.caption ? `${item.caption} {part}` : ''}
+          onClose={() => setEdit(false)}
+        />
+      )}
       {schedule && item.videoIds && (
         <AutoScheduleDialog ids={item.videoIds} onClose={() => setSchedule(false)} />
       )}

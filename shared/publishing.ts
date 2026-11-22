@@ -216,6 +216,8 @@ export type AttentionKind =
   | 'unplanned'
   // The computer's timezone isn't the one posts are timed in.
   | 'timezone'
+  // Several planned posts share one caption (episode numbers forgotten).
+  | 'same-caption'
 
 export interface AttentionItem {
   kind: AttentionKind
@@ -224,6 +226,8 @@ export interface AttentionItem {
   detail: string
   count?: number
   videoIds?: number[]
+  /** same-caption: the caption they share. */
+  caption?: string
 }
 
 export interface Quota {
