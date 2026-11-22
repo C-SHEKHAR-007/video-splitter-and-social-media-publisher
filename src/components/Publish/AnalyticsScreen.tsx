@@ -29,7 +29,7 @@ export function AnalyticsScreen() {
   }, [lastSync])
   const notify = useUiStore((s) => s.notify)
   const openVideo = usePublishStore((s) => s.openVideo)
-  const go = usePublishStore((s) => s.go)
+  const openSeries = usePublishStore((s) => s.openSeries)
   const [useTimes, setUseTimes] = useState<string[] | null>(null)
 
   const sync = () =>
@@ -197,7 +197,7 @@ export function AnalyticsScreen() {
                       <tr
                         key={s.key}
                         className="cursor-pointer border-t border-line hover:bg-fg/[0.03]"
-                        onClick={() => go('series')}
+                        onClick={() => openSeries(s.key)}
                       >
                         <td className="max-w-0 truncate py-1">{s.name}</td>
                         <td className="py-1 text-right tabular-nums">{s.episodes}</td>

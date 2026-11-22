@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { X } from 'lucide-react'
+import { GO_KEYS } from '@/hooks/usePublishShortcuts'
+import { usePublishStore } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
 
 const GROUPS: { title: string; items: [string, string][] }[] = [
@@ -44,8 +46,40 @@ const GROUPS: { title: string; items: [string, string][] }[] = [
   },
 ]
 
+/** Publish's keys (PLAN rev 21). */
+const PUBLISH_GROUPS: { title: string; items: [string, string][] }[] = [
+  {
+    title: 'Find',
+    items: [
+      ['Ctrl + K  or  /', 'Search videos, episodes, series and screens'],
+      ['↑ / ↓ then Enter', 'Open a result'],
+    ],
+  },
+  {
+    title: 'Go to (G, then…)',
+    items: Object.entries(GO_KEYS).map(([key, to]) => [`G ${key.toUpperCase()}`, to.name]),
+  },
+  {
+    title: 'Video panel',
+    items: [
+      ['Alt + ← / →', 'Previous / next episode'],
+      ['Ctrl + S', 'Save'],
+      ['Esc', 'Close (asks if there are changes)'],
+    ],
+  },
+  {
+    title: 'Everywhere',
+    items: [
+      ['Ctrl + 1 / 2 / 3', 'Home / Studio / Publish'],
+      ['?', 'This list'],
+    ],
+  },
+]
+
 export function ShortcutsOverlay() {
   const open = useUiStore((s) => s.shortcutsOpen)
+  const publishing = usePublishStore((s) => s.mode === 'publish')
+  const groups = publishing ? PUBLISH_GROUPS : GROUPS
   const setOpen = useUiStore((s) => s.setShortcutsOpen)
 
   useEffect(() => {
@@ -83,7 +117,7 @@ export function ShortcutsOverlay() {
           </button>
         </div>
         <div className="grid grid-cols-2 gap-x-8 gap-y-5">
-          {GROUPS.map((g) => (
+          {groups.map((g) => (
             <section key={g.title}>
               <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
                 {g.title}
@@ -102,7 +136,9 @@ export function ShortcutsOverlay() {
           ))}
         </div>
         <p className="mt-4 text-[11px] text-faint">
-          Tip: drop a video, project or image anywhere on the window to open it.
+          {publishing
+            ? 'Keys stand down while you type or while a dialog or panel is open.'
+            : 'Tip: drop a video, project or image anywhere on the window to open it.'}
         </p>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import {
   Activity,
   BarChart3,
@@ -9,7 +9,9 @@ import {
   Library,
   ListChecks,
   ListTodo,
+  Search,
 } from 'lucide-react'
+import { usePublishShortcuts } from '@/hooks/usePublishShortcuts'
 import { usePublishStore, type PublishScreen } from '@/store/publishStore'
 import { ActivityScreen } from './ActivityScreen'
 import { AnalyticsScreen } from './AnalyticsScreen'
@@ -19,6 +21,7 @@ import { HomeScreen } from './HomeScreen'
 import { InstagramScreen } from './InstagramScreen'
 import { JobsScreen } from './JobsScreen'
 import { LibraryScreen } from './LibraryScreen'
+import { SearchPalette } from './SearchPalette'
 import { SeriesScreen } from './SeriesScreen'
 import { SettingsScreen } from './SettingsScreen'
 import { PlatformMark } from './ui'
@@ -73,6 +76,9 @@ export function PublishApp() {
   )
   const badgeFor = (s: PublishScreen) =>
     s === 'home' ? attention : s === 'jobs' ? running : s === 'queue' ? failing : 0
+  const [searching, setSearching] = useState(false)
+  const openSearch = useCallback(() => setSearching(true), [])
+  usePublishShortcuts(openSearch)
 
   return (
     <div className="grid min-h-0 grid-cols-[200px_minmax(0,1fr)]" data-testid="publish-app">
@@ -80,6 +86,17 @@ export function PublishApp() {
         className="flex min-h-0 flex-col border-r border-line/70 bg-panel/70 px-2.5 py-3 backdrop-blur-xl"
         aria-label="Publish"
       >
+        <button
+          type="button"
+          data-testid="publish-search"
+          onClick={openSearch}
+          title="Search videos, episodes and series (Ctrl+K or /)"
+          className="mb-3 flex h-8 w-full items-center gap-2 rounded-lg border border-line/80 bg-app/40 px-2.5 text-left text-[12.5px] text-faint transition-colors hover:border-faint/60 hover:text-muted"
+        >
+          <Search size={14} />
+          <span className="flex-1">Search…</span>
+          <kbd className="rounded border border-line px-1 text-[10px]">Ctrl K</kbd>
+        </button>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {NAV.map((section, i) => (
             <div key={i} className={i ? 'mt-4' : ''}>
@@ -121,6 +138,7 @@ export function PublishApp() {
           {screen === 'settings' && <SettingsScreen />}
         </div>
       </div>
+      {searching && <SearchPalette onClose={() => setSearching(false)} />}
     </div>
   )
 }

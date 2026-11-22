@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { Clapperboard, ListChecks, X } from 'lucide-react'
-import type { JobDetail, JobEventView, JobView } from '@shared/publishing'
+import {
+  RERUNNABLE_JOBS,
+  type JobDetail,
+  type JobEventView,
+  type JobFilter,
+  type JobView,
+} from '@shared/publishing'
 import { platform } from '@/platform'
 import { useExportStore } from '@/store/exportStore'
 import { errorText, pub, usePublishStore } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
+import { Segmented } from '../ui/controls'
 import { SidePanel } from './Modal'
 import { Card, Empty, ErrorNote, JobBadge, PageHeader, Spinner } from './ui'
 import { relative, when, resultRows } from './format'
@@ -17,11 +24,36 @@ const BY: Record<JobView['startedBy'], string> = {
   import: 'import',
 }
 
+const MATCH: Record<JobFilter, (j: JobView) => boolean> = {
+  all: () => true,
+  running: (j) => j.status === 'running' || j.status === 'queued',
+  failed: (j) => j.status === 'failed' || j.status === 'interrupted',
+  mine: (j) => j.startedBy === 'you',
+  background: (j) => j.startedBy === 'scheduler',
+}
+
 export function JobsScreen() {
-  const jobs = usePublishStore((s) => s.jobs)
+  const live = usePublishStore((s) => s.jobs)
   const open = usePublishStore((s) => s.openJob)
+  const notify = useUiStore((s) => s.notify)
   const queue = useExportStore((s) => s.queue)
   const exportRunning = queue.jobs.length > 0
+  const [filter, setFilter] = useState<JobFilter>('all')
+  // Older pages, per filter (the live list holds the newest 100 of all jobs).
+  const [older, setOlder] = useState<{ filter: JobFilter; jobs: JobView[]; done: boolean }>({
+    filter: 'all',
+    jobs: [],
+    done: false,
+  })
+  const pages = older.filter === filter ? older : { filter, jobs: [], done: false }
+  const seen = new Set<string>()
+  const jobs = [...live.filter(MATCH[filter]), ...pages.jobs].filter((j) => !seen.has(j.id) && seen.add(j.id))
+  const loadOlder = () => {
+    const last = jobs.at(-1)
+    void pub('listJobs', { filter, limit: 100, ...(last ? { before: last.createdAt } : {}) })
+      .then((more) => setOlder({ filter, jobs: [...pages.jobs, ...more], done: more.length < 100 }))
+      .catch((err: unknown) => notify(errorText(err), 'warn'))
+  }
   return (
     <div data-testid="publish-jobs">
       <PageHeader
@@ -33,8 +65,24 @@ export function JobsScreen() {
           <ExportSummary />
         </Card>
       )}
+      <div className="mb-3 w-[440px] max-w-full">
+        <Segmented
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: 'all', label: 'All' },
+            { value: 'running', label: 'Running' },
+            { value: 'failed', label: 'Failed' },
+            { value: 'mine', label: 'Mine' },
+            { value: 'background', label: 'Background' },
+          ]}
+        />
+      </div>
       {jobs.length === 0 ? (
-        <Empty icon={<ListChecks size={26} />} title="No publishing jobs yet" />
+        <Empty
+          icon={<ListChecks size={26} />}
+          title={filter === 'all' ? 'No publishing jobs yet' : 'No jobs like that'}
+        />
       ) : (
         <div className="overflow-hidden rounded-xl border border-line">
           <table className="w-full text-left">
@@ -75,6 +123,15 @@ export function JobsScreen() {
           </table>
         </div>
       )}
+      {/* The live list holds the newest 100: older ones exist only when it is full. */}
+      {!pages.done && (live.length >= 100 || pages.jobs.length > 0) && (
+        <Button className="mt-3" data-testid="jobs-older" onClick={loadOlder}>
+          Show older
+        </Button>
+      )}
+      <p className="mt-3 text-[12px] text-faint">
+        Finished jobs older than 30 days are cleared (the newest 200 stay).
+      </p>
     </div>
   )
 }
@@ -210,6 +267,27 @@ function JobDetailView({ id, onClose }: { id: string; onClose: () => void }) {
           </>
         )}
       </div>
+      {job &&
+        job.status !== 'running' &&
+        job.status !== 'queued' &&
+        (RERUNNABLE_JOBS as readonly string[]).includes(job.kind) && (
+          <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">
+            <span className="text-[12px] text-muted">
+              It only checks or copies, so it is safe to run again.
+            </span>
+            <Button
+              className="ml-auto"
+              data-testid="job-rerun"
+              onClick={() =>
+                void pub('rerunJob', { id })
+                  .then((r) => usePublishStore.getState().openJob(r.jobId))
+                  .catch((err: unknown) => notify(errorText(err), 'warn'))
+              }
+            >
+              Run again
+            </Button>
+          </footer>
+        )}
       {job && (job.status === 'running' || job.status === 'queued') && (
         <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">
           <span className="text-[12px] text-muted">

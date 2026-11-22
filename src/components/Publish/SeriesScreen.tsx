@@ -21,7 +21,9 @@ const IG_CHANGEABLE = ['NEW', 'READY', 'HELD', 'FAILED', 'UPLOADED', 'SKIPPED']
 type Dialog = 'schedule' | 'shift' | 'caption' | null
 
 export function SeriesScreen() {
-  const [openKey, setOpenKey] = useState<string | null>(null)
+  // In the store, so search and Analytics can open a series directly.
+  const openKey = usePublishStore((s) => s.seriesKey)
+  const setOpenKey = usePublishStore((s) => s.openSeries)
   if (openKey) return <SeriesView seriesKey={openKey} onBack={() => setOpenKey(null)} />
   return <SeriesList onOpen={setOpenKey} />
 }

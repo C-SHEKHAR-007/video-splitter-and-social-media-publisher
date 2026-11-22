@@ -56,6 +56,9 @@ interface PublishState {
   videoId: number | null
   /** The job open in the job panel. */
   jobId: string | null
+  /** The series open on the Series screen (null: the list). */
+  seriesKey: string | null
+  openSeries: (key: string | null) => void
   overview: Overview | null
   scheduler: SchedulerState | null
   login: LoginState
@@ -126,7 +129,14 @@ export const usePublishStore = create<PublishState>()((set, get) => ({
   error: null,
   afterExport: loadAfterExport(),
   setMode: (mode) => set({ mode: rememberMode(mode) }),
-  go: (screen) => set({ mode: rememberMode('publish'), screen, focus: null }),
+  // Going to Series from the menu shows the list (openSeries opens one).
+  go: (screen) =>
+    set({
+      mode: rememberMode('publish'),
+      screen,
+      focus: null,
+      ...(screen === 'series' ? { seriesKey: null } : {}),
+    }),
   focus: null,
   showVideos: (ids, label) => set({ mode: rememberMode('publish'), screen: 'queue', focus: { ids, label } }),
   clearFocus: () => set({ focus: null }),
@@ -147,6 +157,11 @@ export const usePublishStore = create<PublishState>()((set, get) => ({
   videoDirty: false,
   setVideoDirty: (videoDirty) => set({ videoDirty }),
   openJob: (jobId) => set({ jobId }),
+  seriesKey: null,
+  openSeries: (seriesKey) =>
+    set(
+      seriesKey ? { mode: rememberMode('publish'), screen: 'series', seriesKey, focus: null } : { seriesKey },
+    ),
   setAfterExport: (patch) =>
     set((s) => {
       const afterExport = { ...s.afterExport, ...patch }
