@@ -106,6 +106,40 @@ export function autoSplitFrames(
   return splits
 }
 
+/** Cuts into `parts` equal parts (to the frame). */
+export function equalSplitFrames(frameCount: number, parts: number): number[] {
+  const n = Math.max(1, Math.floor(parts))
+  const splits: number[] = []
+  for (let k = 1; k < n; k++) splits.push(Math.round((k * frameCount) / n))
+  return [...new Set(splits)].filter((f) => f > 0 && f < frameCount)
+}
+
+/** The fewest equal parts that are each at most `maxSeconds` long. */
+export function partsForMaxLength(frameCount: number, fps: FpsFraction, maxSeconds: number): number {
+  if (maxSeconds <= 0) return 1
+  const duration = (frameCount * fps.den) / fps.num
+  return Math.max(1, Math.ceil(duration / maxSeconds - 1e-9))
+}
+
+/**
+ * After cuts were moved (to pauses), puts back any cut whose move made a neighbouring part longer than
+ * `maxFrames`, so "at most N seconds" holds.
+ */
+export function keepWithinMax(
+  planned: number[],
+  moved: number[],
+  frameCount: number,
+  maxFrames: number,
+): number[] {
+  const out = [...moved]
+  for (let i = 0; i < out.length; i++) {
+    const prev = i === 0 ? 0 : out[i - 1]!
+    const next = i === out.length - 1 ? frameCount : (moved[i + 1] ?? frameCount)
+    if (out[i]! - prev > maxFrames || next - out[i]! > maxFrames) out[i] = planned[i]!
+  }
+  return out
+}
+
 /** Keeps part metadata attached to its part when a split moves; drops entries for parts that no longer start anywhere. */
 export function remapMeta(
   meta: Record<string, PartMeta>,

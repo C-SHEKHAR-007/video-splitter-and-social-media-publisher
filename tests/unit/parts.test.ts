@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   autoSplitFrames,
+  equalSplitFrames,
+  keepWithinMax,
+  partsForMaxLength,
   checkSplit,
   computeParts,
   includedCount,
@@ -120,5 +123,28 @@ describe('remapMeta', () => {
     expect(remapMeta({ '0': { name: 'A' }, '100': { excluded: true }, '200': {} }, [200])).toEqual({
       '0': { name: 'A' },
     })
+  })
+})
+
+describe('equal parts and a maximum length', () => {
+  it('cuts into N equal parts', () => {
+    expect(equalSplitFrames(900, 3)).toEqual([300, 600])
+    expect(equalSplitFrames(1000, 3)).toEqual([333, 667])
+    expect(equalSplitFrames(900, 1)).toEqual([])
+  })
+
+  it('finds the fewest equal parts each at most N seconds', () => {
+    const fps = { num: 30, den: 1 }
+    // 81 minutes in parts of at most 3 minutes: 27 parts of exactly 3 minutes.
+    expect(partsForMaxLength(81 * 60 * 30, fps, 180)).toBe(27)
+    // A little over: one more part, all shorter than 3 minutes.
+    expect(partsForMaxLength(81 * 60 * 30 + 30, fps, 180)).toBe(28)
+    expect(partsForMaxLength(100 * 30, fps, 180)).toBe(1)
+  })
+
+  it('puts back a cut whose move to a pause would make a part too long', () => {
+    // Planned cuts at 100 and 200 of 300 frames, at most 110 frames each; one cut moved to 115.
+    expect(keepWithinMax([100, 200], [115, 195], 300, 110)).toEqual([100, 195])
+    expect(keepWithinMax([100, 200], [105, 195], 300, 110)).toEqual([105, 195])
   })
 })
