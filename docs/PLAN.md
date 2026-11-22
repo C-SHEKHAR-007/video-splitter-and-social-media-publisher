@@ -566,6 +566,22 @@ Learned from Agentry One's design language and applied across Studio and Publish
   Noto Sans Devanagari) say so under the text.
 - **Tests:** `tests/e2e/settingsStudio.test.ts`, `tests/unit/fontScripts.test.ts`.
 
+### Revision 18: caption tools and split into N parts (0.6.4)
+- **Caption & platforms** works on what each video already has (`shared/captionEdits.ts`, pure):
+  replace the caption, add a line at the start or end, or find and replace (plain text, case-insensitive
+  unless Match case); hashtags are replaced, added (no duplicates, ignoring case) or removed. Numbering
+  fills whatever text is added. Only the fields that change are saved, video by video.
+- **Limits:** the preview counts how many videos change and how many go over 2,200 characters (caption
+  and hashtags as posted) or 30 hashtags (those written in the caption count too, Hindi included); the
+  video panel shows the hashtag count next to the character count.
+- **Home:** three or more planned, unsent posts sharing one caption are an attention item; **Number
+  them** opens Caption & platforms with `<caption> {part}`.
+- **Auto-split** has three ways: every N seconds (as before), into N equal parts, and the fewest equal
+  parts of at most N seconds. Equal cuts are rounded to frames (`equalSplitFrames`); with quiet cuts on,
+  a cut that moves to a pause is put back if it would make a part longer than N (`keepWithinMax`). A
+  hint says what the choice gives before it is applied.
+- **Tests:** `tests/unit/captionEdits.test.ts`, `tests/unit/parts.test.ts`, `tests/e2e/captionTools.test.ts`.
+
 ## 1. Goal
 
 Import one landscape video, then:

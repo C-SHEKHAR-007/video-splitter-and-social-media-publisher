@@ -52,7 +52,8 @@ The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set
    - **Auto-split** moves each cut to the quietest moment nearby (±N s) so parts don't start mid-sentence.
      It only moves for a real pause, so steady music is left alone. The timeline shows the audio
      waveform and a filmstrip.
-   - Press **S** at the playhead, drag markers, or use **Auto-split** (every N seconds).
+   - Press **S** at the playhead, drag markers, or use **Auto-split**: every N seconds, into N equal
+     parts, or the fewest equal parts of at most N seconds (for example ≤ 90 s each for Instagram).
    - Parts snap to exact frames. Exclude a part with its eye icon; numbering skips excluded parts.
 5. **Check**: **Test frame** renders the current frame through the real export pipeline and compares it
    with the preview.
@@ -142,6 +143,8 @@ Light or dark: the sun/moon button in the header switches between **Dark** (the 
    a post's time to move it, or use **Post now** / **Skip** at the end of its row. To caption many
    parts at once, select them and use **Caption & platforms**: `Episode {n}` numbers them 1, 2, 3… in
    file-name order (or posting order, from any start), `{part}` / `{total}` use each part's own number.
+   It can also add a line at the start or end of each caption, find and replace in all of them, and add
+   or remove hashtags, with a preview that warns past 2,200 characters or 30 hashtags.
    **Series** (Publish → Series) gathers the parts of each story: see how far each platform is, what
    needs attention, caption them all, **Schedule** them (for example one a day at 20:00, in episode
    order, after the last planned one) and **Shift times** (everything from episode N a day later).
