@@ -109,20 +109,22 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
   const [justSaved, setJustSaved] = useState<string | null>(null)
   // Changed meanwhile (by the background loop, another screen, or our own save): take the new values,
   // keep every field being edited.
-  if (v.version !== base.version) {
+  // Any change counts, not just the video's version: an Instagram-only save changes only its post.
+  if (v.version !== base.version || JSON.stringify(toDraft(v)) !== JSON.stringify(toDraft(base))) {
     const before = toDraft(base)
     const now = toDraft(v)
-    // What our own last save sent: a field changed again since then is an edit too (even back to the
-    // value it had before the save).
+    // After our own save: a field still as it was sent takes the saved value (the publisher may have
+    // tidied it, e.g. trimmed); one changed since is an edit (even back to its old value). Otherwise:
+    // a field changed from the version shown is an edit.
     const sent = justSaved ? (JSON.parse(justSaved) as Draft) : null
     const merged = { ...now }
     for (const k of Object.keys(now) as Array<keyof Draft>)
-      if (draft[k] !== before[k] || (sent && draft[k] !== sent[k]))
+      if (sent ? draft[k] !== sent[k] : draft[k] !== before[k])
         (merged as Record<keyof Draft, unknown>)[k] = draft[k]
     setBase(v)
     setDraft(merged)
     setJustSaved(null)
-    if (JSON.stringify(merged) !== JSON.stringify(now))
+    if (!sent && JSON.stringify(merged) !== JSON.stringify(now))
       setNotice(
         'This video was updated meanwhile (in the background or another screen); your edits are kept.',
       )
@@ -197,6 +199,8 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
     try {
       await pub('updateVideo', { id: v.id, version: v.version, patch })
       setJustSaved(JSON.stringify(draft))
+      // If nothing comes back (a save the publisher left as it was), don't wait for it for ever.
+      setTimeout(() => setJustSaved((j) => (j === JSON.stringify(draft) ? null : j)), 4000)
       setNotice(null)
       notify('Saved')
     } catch (err) {

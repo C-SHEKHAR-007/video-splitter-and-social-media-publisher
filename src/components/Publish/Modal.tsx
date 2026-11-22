@@ -80,6 +80,7 @@ export function SidePanel({
           onClick={onClose}
         />
         <aside
+          role="dialog"
           className="absolute bottom-0 right-0 top-0 flex animate-drawer-in flex-col border-l border-line/80 bg-panel/95 shadow-2xl shadow-shade/60 backdrop-blur-xl"
           style={{ width }}
         >

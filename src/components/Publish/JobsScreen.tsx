@@ -39,19 +39,21 @@ export function JobsScreen() {
   const queue = useExportStore((s) => s.queue)
   const exportRunning = queue.jobs.length > 0
   const [filter, setFilter] = useState<JobFilter>('all')
-  // Older pages, per filter (the live list holds the newest 100 of all jobs).
-  const [older, setOlder] = useState<{ filter: JobFilter; jobs: JobView[]; done: boolean }>({
-    filter: 'all',
+  // Older pages, per filter (the live list holds the newest 100 of all jobs). They follow the live list's
+  // oldest job they were loaded after: when new jobs push it out, they start again rather than leave a gap.
+  const anchor = `${filter}|${live.at(-1)?.id ?? ''}`
+  const [older, setOlder] = useState<{ anchor: string; jobs: JobView[]; done: boolean }>({
+    anchor: '',
     jobs: [],
     done: false,
   })
-  const pages = older.filter === filter ? older : { filter, jobs: [], done: false }
+  const pages = older.anchor === anchor ? older : { anchor, jobs: [], done: false }
   const seen = new Set<string>()
   const jobs = [...live.filter(MATCH[filter]), ...pages.jobs].filter((j) => !seen.has(j.id) && seen.add(j.id))
   const loadOlder = () => {
     const last = jobs.at(-1)
     void pub('listJobs', { filter, limit: 100, ...(last ? { before: last.createdAt } : {}) })
-      .then((more) => setOlder({ filter, jobs: [...pages.jobs, ...more], done: more.length < 100 }))
+      .then((more) => setOlder({ anchor, jobs: [...pages.jobs, ...more], done: more.length < 100 }))
       .catch((err: unknown) => notify(errorText(err), 'warn'))
   }
   return (

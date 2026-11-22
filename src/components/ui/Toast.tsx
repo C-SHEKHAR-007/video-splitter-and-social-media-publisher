@@ -11,7 +11,9 @@ export function Toast() {
   const notice = useUiStore((s) => s.notice)
   const dismiss = useUiStore((s) => s.dismissNotice)
   const [visible, setVisible] = useState<number | null>(null)
-  const [hovered, setHovered] = useState(false)
+  // Which message the pointer is on: a message that vanished under it (Undo, Close) mustn't hold the next.
+  const [hoveredId, setHoveredId] = useState<number | null>(null)
+  const hovered = notice !== null && hoveredId === notice.id
   const [copied, setCopied] = useState<number | null>(null)
   const sticky = notice?.tone === 'warn'
 
@@ -37,8 +39,8 @@ export function Toast() {
     <div
       role={notice.tone === 'warn' ? 'alert' : 'status'}
       data-testid="toast"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onMouseEnter={() => setHoveredId(notice.id)}
+      onMouseLeave={() => setHoveredId(null)}
       className={`${interactive ? '' : 'pointer-events-none'} fixed top-14 left-1/2 z-[70] flex max-w-[min(720px,calc(100vw-32px))] -translate-x-1/2 animate-toast-in items-center gap-2 rounded-xl border px-3.5 py-2.5 shadow-2xl shadow-shade/50 backdrop-blur-xl ${
         notice.tone === 'warn' ? 'border-warn/40 bg-panel/95 text-warn' : 'border-line/80 bg-panel/90 text-fg'
       }`}

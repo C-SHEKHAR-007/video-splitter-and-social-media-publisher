@@ -330,11 +330,10 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
                   return
                 try {
                   const before = await snapshotPlans(ids)
-                  const r = await pub('bulkUpdate', {
-                    ids,
-                    patch: { action: 'SKIP', scheduledAt: null, instagram: { action: 'SKIP' } },
-                  })
-                  notifyUndo(`Skipped ${r.updated} older part(s)`, before, {
+                  // Each platform on its own: one already on Facebook still gets skipped on Instagram.
+                  const fb = await pub('bulkUpdate', { ids, patch: { action: 'SKIP', scheduledAt: null } })
+                  const ig = await pub('bulkUpdate', { ids, patch: { instagram: { action: 'SKIP' } } })
+                  notifyUndo(`Skipped ${Math.max(fb.updated, ig.updated)} older part(s)`, before, {
                     facebook: true,
                     instagram: true,
                   })

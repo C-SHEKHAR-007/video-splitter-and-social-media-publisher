@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { keyBelongsToField } from './keyTarget'
 import { usePublishStore, type PublishScreen } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
 
@@ -24,11 +25,6 @@ export const GO_KEYS: Record<string, { screen: PublishScreen; name: string }> = 
 
 const SEQUENCE_MS = 1500
 
-function isTyping(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
-}
-
 /** Something sits over the screen (a dialog, the video or job panel, the shortcuts list). */
 const covered = () => Boolean(document.querySelector('[aria-modal="true"], [role="dialog"]'))
 
@@ -44,7 +40,7 @@ export function usePublishShortcuts(openSearch: () => void): void {
         openSearch()
         return
       }
-      if (mod || e.altKey || isTyping(e.target) || covered()) {
+      if (mod || e.altKey || keyBelongsToField(e.target, e.key) || covered()) {
         gAt = 0
         return
       }

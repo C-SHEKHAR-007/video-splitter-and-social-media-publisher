@@ -75,4 +75,17 @@ describe('caption edits', () => {
     const long = planEdits([v(5, 'y.mp4', null)], { mode: 'replace', text: 'x'.repeat(2201) }, keepTags)
     expect(summarizeEdits(long)).toEqual({ changed: 1, tooLong: 1, tooManyTags: 0 })
   })
+
+  it('fills {name} and {label} per video (series name, part label)', () => {
+    const vids = [
+      v(1, 'Kismat_ki_aankhe_part_3.mp4', null),
+      {
+        ...v(2, 'part-1.mp4', null),
+        source: { part: 1, total: 5, project: 'projects/Morning show', label: 'Intro' },
+      },
+    ]
+    const r = planEdits(vids, { mode: 'replace', text: '{name} — {label}' }, keepTags)
+    expect(r.get(1)!.caption).toBe('Kismat ki aankhe — Part 3')
+    expect(r.get(2)!.caption).toBe('Morning show — Intro')
+  })
 })

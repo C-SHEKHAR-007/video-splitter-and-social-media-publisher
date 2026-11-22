@@ -16,7 +16,13 @@ import {
   type PlannedEdit,
   type TagMode,
 } from '@shared/captionEdits'
-import { hasNumberTokens, impliedTotal, orderForNumbering, type NumberingOrder } from '@shared/captionNumbers'
+import {
+  hasNumberTokens,
+  hasVideoTokens,
+  impliedTotal,
+  orderForNumbering,
+  type NumberingOrder,
+} from '@shared/captionNumbers'
 import { platform } from '@/platform'
 import {
   durationLimitLabel,
@@ -408,7 +414,7 @@ export function BulkEditDialog({
   const numbered = hasNumberTokens(caption)
   // Worked out per video (numbers, lines added to what each has, find & replace, hashtags added or
   // removed): the selected videos are loaded and every result previewed.
-  const perVideo = numbered || captionMode !== 'replace' || tagMode !== 'replace'
+  const perVideo = hasVideoTokens(caption) || captionMode !== 'replace' || tagMode !== 'replace'
   const selected = usePublishQuery(
     'listVideos',
     { filter: { ids }, limit: NUMBERING_MAX },
@@ -430,7 +436,11 @@ export function BulkEditDialog({
                 ? {
                     numbering: {
                       order,
-                      start: Math.max(0, Number.parseInt(start, 10) || 1),
+                      // "0" is a valid start (episode 0, a trailer); only an empty or bad entry means 1.
+                      start: Math.max(
+                        0,
+                        Number.isFinite(Number.parseInt(start, 10)) ? Number.parseInt(start, 10) : 1,
+                      ),
                       total: Number.parseInt(total, 10) || undefined,
                     },
                   }
@@ -441,7 +451,8 @@ export function BulkEditDialog({
         : null,
     [perVideo, videos, captionMode, caption, find, matchCase, numbered, order, start, total, tagMode, tags],
   )
-  const summary = plan ? summarizeEdits(plan) : null
+  // Counted over what Apply changes (a series' sent episodes are numbered, not edited).
+  const summary = plan ? summarizeEdits(new Map([...plan].filter(([id]) => targets.includes(id)))) : null
   const insertToken = (token: string) => {
     const el = captionRef.current
     const at = el ? el.selectionStart : caption.length
@@ -710,7 +721,7 @@ export function BulkEditDialog({
             {summary && (
               <p className="text-[12px]" data-testid="bulk-summary">
                 <span className="text-muted">
-                  {summary.changed} of {ids.length} video(s) change
+                  {summary.changed} of {targets.length} video(s) change
                 </span>
                 {summary.tooLong > 0 && (
                   <span className="text-warn"> · {summary.tooLong} over 2,200 characters</span>

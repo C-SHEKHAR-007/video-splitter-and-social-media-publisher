@@ -9,22 +9,53 @@ import { ErrorNote, FileName, PlatformMark } from './ui'
 import { inputClass, when } from './format'
 import { notifyUndo, snapshotPlans } from './undo'
 
-const pad = (n: number) => String(n).padStart(2, '0')
-const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-const timeOf = (iso: string) => {
-  const d = new Date(iso)
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-const shortTime = (iso: string) =>
-  new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+// The publisher reads dates and times of day in the publishing timezone, so the dialog shows and fills
+// them in that zone too (the computer's may differ).
+const dateIn = (d: Date, zone: string) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d)
+const timeIn = (iso: string, zone: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(iso))
+const whenIn = (iso: string, zone: string) =>
+  new Intl.DateTimeFormat(undefined, {
+    timeZone: zone,
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(iso))
 
 /**
  * Times for a series, in episode order: from a date, at these times of day, every N days. By default
  * only episodes without a time, after the latest one already planned, so the order holds.
  */
-export function SeriesScheduleDialog({ series, onClose }: { series: SeriesSummary; onClose: () => void }) {
-  const [startDate, setStartDate] = useState(() => localDate(new Date()))
-  const [times, setTimes] = useState<string[]>(() => [series.lastAt ? timeOf(series.lastAt) : '20:00'])
+export function SeriesScheduleDialog(props: { series: SeriesSummary; onClose: () => void }) {
+  const zone = usePublishQuery('settings', {}, { live: 'settings' }).data?.values.TIMEZONE
+  if (!zone) return null
+  return <ScheduleForm {...props} zone={zone} />
+}
+
+function ScheduleForm({
+  series,
+  onClose,
+  zone,
+}: {
+  series: SeriesSummary
+  onClose: () => void
+  zone: string
+}) {
+  const [startDate, setStartDate] = useState(() => dateIn(new Date(), zone))
+  const [times, setTimes] = useState<string[]>(() => [series.lastAt ? timeIn(series.lastAt, zone) : '20:00'])
   const [everyDays, setEveryDays] = useState(1)
   const [mode, setMode] = useState<'after-last' | 'replan'>('after-last')
   const [fromEpisode, setFromEpisode] = useState('')
@@ -82,7 +113,7 @@ export function SeriesScheduleDialog({ series, onClose }: { series: SeriesSummar
             variant="primary"
             icon={<CalendarClock size={14} />}
             data-testid="series-schedule-apply"
-            disabled={!valid || !plan?.rows.length || saving}
+            disabled={!valid || !plan?.rows.length || saving || preview.loading}
             onClick={() => void apply()}
           >
             Schedule {plan?.rows.length ?? 0} episode(s)
@@ -117,7 +148,7 @@ export function SeriesScheduleDialog({ series, onClose }: { series: SeriesSummar
             </select>
           </label>
           <div className="grid gap-1">
-            <span className="text-muted">At (one episode each)</span>
+            <span className="text-muted">At (one episode each; {zone} time)</span>
             <div className="flex flex-wrap items-center gap-1.5">
               {times.map((t, i) => (
                 <span key={i} className="flex items-center">
@@ -249,10 +280,14 @@ export function SeriesScheduleDialog({ series, onClose }: { series: SeriesSummar
                     </span>
                     <FileName name={r.filename} className="min-w-0 flex-1 text-faint" />
                     <span className="shrink-0">
-                      {r.facebookAt ? when(r.facebookAt) : r.instagramAt ? when(r.instagramAt) : ''}
+                      {r.facebookAt
+                        ? whenIn(r.facebookAt, zone)
+                        : r.instagramAt
+                          ? whenIn(r.instagramAt, zone)
+                          : ''}
                     </span>
                     {r.instagramAt && r.facebookAt && r.instagramAt !== r.facebookAt && (
-                      <span className="shrink-0 text-muted">IG {shortTime(r.instagramAt)}</span>
+                      <span className="shrink-0 text-muted">IG {timeIn(r.instagramAt, zone)}</span>
                     )}
                   </li>
                 ) : (
@@ -336,7 +371,7 @@ export function ShiftTimesDialog({
             variant="primary"
             icon={<MoveHorizontal size={14} />}
             data-testid="shift-apply"
-            disabled={!valid || !plan?.rows.length || saving}
+            disabled={!valid || !plan?.rows.length || saving || preview.loading}
             onClick={() => void apply()}
           >
             Move {plan?.rows.length ?? 0} post(s)

@@ -45,8 +45,11 @@ export function ActivityScreen() {
   }
   const key = JSON.stringify(filters)
   const { data, error } = usePublishQuery('activity', filters)
+  // Older pages follow the first page they were loaded after: when it changes (new activity), they
+  // start again rather than leave a gap.
+  const anchor = `${key}|${data?.at(-1)?.id ?? ''}`
   const [older, setOlder] = useState<{ key: string; items: ActivityItem[] }>({ key: '', items: [] })
-  const more = older.key === key ? older.items : []
+  const more = older.key === anchor ? older.items : []
   const open = usePublishStore((s) => s.openVideo)
   const items = [...(data ?? []), ...more]
   const last = items.at(-1)
@@ -173,7 +176,7 @@ export function ActivityScreen() {
           className="mt-3"
           onClick={() =>
             void act(pub('activity', { ...filters, before: last.id })).then(
-              (next) => next && setOlder({ key, items: [...more, ...next] }),
+              (next) => next && setOlder({ key: anchor, items: [...more, ...next] }),
             )
           }
         >

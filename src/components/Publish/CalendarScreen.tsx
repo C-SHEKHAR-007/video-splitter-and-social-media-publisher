@@ -10,7 +10,6 @@ import { ErrorNote, PageHeader, PlatformMark, Spinner } from './ui'
 import { inputClass, stateLabel } from './format'
 import { notifyUndo, snapshotPlans } from './undo'
 
-const DAY = 86_400_000
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 /** Posts this close to another one are flagged after a move. */
 const CLASH_MS = 10 * 60_000
@@ -31,9 +30,13 @@ function inFuture(at: Date): boolean {
 function startOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate())
 }
+/** n calendar days later at the same clock time (24 h steps drift by an hour across a DST change). */
+function addDays(d: Date, n: number): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes())
+}
 function startOfWeek(d: Date): Date {
   const s = startOfDay(d)
-  return new Date(s.getTime() - ((s.getDay() + 6) % 7) * DAY)
+  return addDays(s, -((s.getDay() + 6) % 7))
 }
 
 /** The series name in "Kismat Ki Aankh · Ep 7". */
@@ -110,7 +113,7 @@ export function CalendarScreen() {
     const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1)
     return { from: startOfWeek(first), days: 42 }
   }, [view, anchor])
-  const to = new Date(from.getTime() + days * DAY)
+  const to = addDays(from, days)
   const { data, error } = usePublishQuery('calendar', { from: from.toISOString(), to: to.toISOString() })
 
   const seriesNames = useMemo(
@@ -169,7 +172,7 @@ export function CalendarScreen() {
 
   const step = (n: number) =>
     setAnchor((a) =>
-      view === 'week' ? new Date(a.getTime() + n * 7 * DAY) : new Date(a.getFullYear(), a.getMonth() + n, 1),
+      view === 'week' ? addDays(a, n * 7) : new Date(a.getFullYear(), a.getMonth() + n, 1),
     )
   const todayStart = startOfDay(new Date())
   const today = todayStart.toDateString()
@@ -204,7 +207,7 @@ export function CalendarScreen() {
         <h2 className="mr-auto text-[15px] font-medium">
           {view === 'month'
             ? anchor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
-            : `${from.toLocaleDateString()} – ${new Date(to.getTime() - DAY).toLocaleDateString()}`}
+            : `${from.toLocaleDateString()} – ${addDays(to, -1).toLocaleDateString()}`}
         </h2>
         <select
           className={`${inputClass} h-7`}
@@ -241,7 +244,7 @@ export function CalendarScreen() {
           </div>
         ))}
         {Array.from({ length: days }, (_, i) => {
-          const day = new Date(from.getTime() + i * DAY)
+          const day = addDays(from, i)
           const key = day.toDateString()
           const chips = byDay.get(key) ?? []
           const outside = view === 'month' && day.getMonth() !== anchor.getMonth()

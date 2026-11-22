@@ -46,7 +46,11 @@ export function CatchUpDialog({
       .catch((err: unknown) => setError(errorText(err)))
   }, [choice, key, platform])
 
+  const [busy, setBusy] = useState(false)
   const apply = async () => {
+    // One at a time: a second click would note the already-changed plans as the ones to undo to.
+    if (busy) return
+    setBusy(true)
     try {
       const touched = preview ? preview.changes.map((c) => c.videoId) : ids
       const before = await snapshotPlans(touched)
@@ -61,6 +65,8 @@ export function CatchUpDialog({
       onClose()
     } catch (err) {
       setError(errorText(err))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -78,7 +84,7 @@ export function CatchUpDialog({
             variant="primary"
             data-testid="catch-up-apply"
             onClick={() => void apply()}
-            disabled={!preview}
+            disabled={!preview || busy}
           >
             {choice === 'skip' ? 'Skip them' : 'Save the new times'}
           </Button>

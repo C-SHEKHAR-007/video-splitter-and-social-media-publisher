@@ -21,6 +21,11 @@ export function hasNumberTokens(text: string): boolean {
   return /\{(n|part|total)\}/.test(text)
 }
 
+/** Tokens filled per video: the numbers, and {name} / {label} (series name, part label). */
+export function hasVideoTokens(text: string): boolean {
+  return /\{(n|part|total|name|label)\}/.test(text)
+}
+
 /**
  * The part number in a file name: the number after "part", "ep", "episode" (or a lone "p"/"e"),
  * else the last number, ignoring a trailing "(2)" that file managers add to copies.

@@ -40,15 +40,19 @@ export async function snapshotPlans(ids: readonly number[]): Promise<PlanSnapsho
 export async function restorePlans(snapshot: readonly PlanSnapshot[], which: Platforms): Promise<number> {
   let restored = 0
   for (const s of snapshot) {
-    const patch: VideoPatch = {}
-    if (which.facebook)
-      Object.assign(patch, { action: s.facebook.action, scheduledAt: s.facebook.scheduledAt })
+    // Each platform on its own: a video Facebook already has refuses a Facebook change, and that
+    // mustn't keep its Instagram plan from coming back.
+    const patches: VideoPatch[] = []
+    if (which.facebook) patches.push({ action: s.facebook.action, scheduledAt: s.facebook.scheduledAt })
     if (which.instagram)
-      patch.instagram = s.instagram
-        ? { action: s.instagram.action, scheduledAt: s.instagram.scheduledAt }
-        : { action: null, scheduledAt: null }
-    const r = await pub('bulkUpdate', { ids: [s.id], patch })
-    restored += r.updated
+      patches.push({
+        instagram: s.instagram
+          ? { action: s.instagram.action, scheduledAt: s.instagram.scheduledAt }
+          : { action: null, scheduledAt: null },
+      })
+    let any = false
+    for (const patch of patches) any = (await pub('bulkUpdate', { ids: [s.id], patch })).updated > 0 || any
+    if (any) restored += 1
   }
   return restored
 }

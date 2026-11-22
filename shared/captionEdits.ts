@@ -1,4 +1,5 @@
 import { numberCaptions, type NumberedVideo, type NumberingOrder } from './captionNumbers'
+import { episodeOf, seriesOf } from './series'
 
 /*
  * Caption and hashtag changes for many videos at once, worked out per video from what each already
@@ -14,9 +15,27 @@ export type TagMode = 'replace' | 'add' | 'remove'
 export const CAPTION_LIMIT = 2200
 export const HASHTAG_LIMIT = 30
 
-export interface EditableVideo extends NumberedVideo {
+export interface EditableVideo extends Omit<NumberedVideo, 'source'> {
   caption: string | null
   hashtags: string[]
+  source: { part: number; total: number; project?: string; label?: string | null } | null
+}
+
+/** {name}: the series (its project, or the file name without its number); {label}: the part's label. */
+function fillNames(text: string, v: EditableVideo): string {
+  if (!/\{(name|label)\}/.test(text)) return text
+  const member = {
+    id: v.id,
+    filename: v.filename,
+    source: v.source?.project ? { project: v.source.project, part: v.source.part } : null,
+  }
+  const ep = episodeOf(member)
+  return text
+    .replaceAll('{name}', seriesOf(member).name)
+    .replaceAll(
+      '{label}',
+      v.source?.label || (ep !== null ? `Part ${ep}` : v.filename.replace(/\.[^.]+$/, '')),
+    )
 }
 
 export interface CaptionEdit {
@@ -108,7 +127,7 @@ export function planEdits(
   const filled = caption.numbering ? numberCaptions(caption.text, videos, caption.numbering) : null
   const out = new Map<number, PlannedEdit>()
   for (const v of videos) {
-    const text = filled?.get(v.id) ?? caption.text
+    const text = fillNames(filled?.get(v.id) ?? caption.text, v)
     const nextCaption = editCaption(v.caption, text, caption)
     const nextTags = editTags(v.hashtags, tags)
     const captionChanged = (nextCaption ?? '') !== (v.caption ?? '')
