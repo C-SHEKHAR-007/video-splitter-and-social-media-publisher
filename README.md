@@ -178,6 +178,10 @@ Light or dark: the sun/moon button in the header switches between **Dark** (the 
    - **Jobs** say which episodes they handled. Filter them (running, failed, mine, background) and
      **Run again** the ones that only check or copy. Old jobs clear after 30 days.
    - **Activity** searches all of its history by words, who, platform, problems only and dates.
+   - **Covers:** in the video panel, pick the frame Instagram shows as the Reel's cover (**Middle**, a
+     slider with a preview, or **Let Instagram choose**). For many at once, Caption & platforms → Instagram
+     cover (the middle of each, or a time). Facebook picks its own cover. A cover is fixed once the
+     Instagram post is prepared.
 
 Safety rules carried over from reel-cli: the same daily limits and gap between uploads, never posting
 twice, the 368 pause (only **Resume publishing** restarts), and the catch-up rule (posts missed while the

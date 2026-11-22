@@ -719,6 +719,26 @@ Learned from Agentry One's design language and applied across Studio and Publish
   - The preview-copy notice is a banner, so the design can be worked on meanwhile.
 - **Tests:** `tests/unit/studioPower.test.ts`, `tests/e2e/studioPower.test.ts`.
 
+### Revision 23: episode covers (0.7.4)
+- **Data:** `videos.cover_offset_ms` (migration `0005_cover`; null means Instagram picks).
+  - `VideoPatch.coverOffsetMs`; past the end it becomes the last frame.
+  - It is refused once the Instagram post is prepared (container made or submitted): Instagram takes
+    the cover when the container is created.
+- **Instagram:** the container gets `thumb_offset` (ms), for both the bytes and the link routes. Mock
+  Meta records it.
+- **Facebook:** picks its own cover (its Reels API takes none); the panel says so. A cover image with
+  episode text was left out: Instagram only accepts an image cover by public link (`cover_url`), and
+  sending images to the storage for that wasn't worth the risk.
+- **Video panel:** the Cover section has a slider with a live thumbnail (debounced), **Middle** and
+  **Let Instagram choose**, and saves with the rest (Ctrl+S).
+- **Panel fix found while testing:**
+  - A change made while the last save was still coming back (even back to the old value) is now kept:
+    fields are compared with what was sent, too.
+  - A save pressed meanwhile waits for the new version and then goes out.
+- **Caption & platforms:** Instagram cover = keep / the middle of each video / the frame at N s / let
+  Instagram choose.
+- **Tests:** `tests/publisher/app/covers.test.ts`, `tests/e2e/covers.test.ts`.
+
 ### Plan for revisions 19–23: the bigger features (0.7.x)
 
 Each release is planned with its corner cases first, then built, tested end to end and released.

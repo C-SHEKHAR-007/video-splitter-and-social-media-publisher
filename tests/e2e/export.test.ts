@@ -31,6 +31,14 @@ async function goToFrame(f: number): Promise<void> {
   await field.fill(String(f))
   await field.press('Enter')
   await blurInputs(page)
+  // Under load the seek can land after the next key press: wait until the playhead is there.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as { __reel: { currentFrame: () => number } }).__reel.currentFrame(),
+      ),
+    )
+    .toBe(f)
 }
 
 /** Waits for a batch newer than `previous` to be submitted and finish. */
