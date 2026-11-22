@@ -28,10 +28,12 @@ export interface RegisterResult {
   instagramSkipped: string | null
 }
 
-/** Fills a caption template: {part}, {total}, {name}, {label}. */
+/** Fills a caption template: {part} (or {n}), {total}, {name}, {label}. */
 export function fillTemplate(template: string, r: Pick<RegisterRequest, 'projectName' | 'part'>): string {
   return template
     .replaceAll('{part}', String(r.part.index))
+    // {n} as in bulk captions: for an export, the part's own number.
+    .replaceAll('{n}', String(r.part.index))
     .replaceAll('{total}', String(r.part.total))
     .replaceAll('{name}', r.projectName)
     .replaceAll('{label}', r.part.label)

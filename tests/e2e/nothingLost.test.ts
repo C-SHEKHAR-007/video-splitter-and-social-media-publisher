@@ -122,10 +122,10 @@ describe('Publish', () => {
 
   it('Settings keep a field being edited when settings change elsewhere', async () => {
     await page.getByTestId('publish-nav-settings').click()
-    await page.getByTestId('setting-REEL_SLOTS').fill('10:00,21:00')
+    await page.getByTestId('setting-QUOTA_PER_24H').fill('20')
     await call('updateSettings', { values: { MIN_UPLOAD_GAP_SECONDS: '60' } })
     await expect.poll(() => page.getByTestId('setting-MIN_UPLOAD_GAP_SECONDS').inputValue()).toBe('60')
-    expect(await page.getByTestId('setting-REEL_SLOTS').inputValue()).toBe('10:00,21:00')
+    expect(await page.getByTestId('setting-QUOTA_PER_24H').inputValue()).toBe('20')
   })
 
   it('Clear times asks first; Cancel changes nothing', async () => {
