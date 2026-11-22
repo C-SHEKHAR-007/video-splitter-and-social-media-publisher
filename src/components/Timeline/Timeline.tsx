@@ -20,9 +20,14 @@ import { frameToSeconds, secondsToFrame } from '@/utils/time'
 import { AutoSplitButton } from './AutoSplit'
 import { tickLabel, tickStep } from './ticks'
 import { snapCut, splitAtPlayhead } from './timelineActions'
+
+/** Alt-dragging a split snaps it to the quietest moment this close (seconds). */
+const QUIET_SNAP_S = 2
 import { Filmstrip } from './Filmstrip'
+import { pauseFilmstrip } from '@/hooks/useThumbnail'
 import { Waveform } from './Waveform'
-import { ensureAudio } from '@/store/audioStore'
+import { ensureAudio, useAudioStore } from '@/store/audioStore'
+import { quietestNear } from '@/services/quietCuts'
 import { useKeyframeStore } from '@/store/keyframeStore'
 
 const PAD = 12 // px each side of the track
@@ -142,8 +147,10 @@ function Track() {
     if (useUiStore.getState().selection.kind === 'split') select({ kind: 'none' })
     const seek = (clientX: number) => player.seekFrame(secondsToFrame(Math.max(0, timeAt(clientX)), fps))
     seek(e.clientX)
+    pauseFilmstrip(true)
     const move = (ev: PointerEvent) => seek(ev.clientX)
     const up = () => {
+      pauseFilmstrip(false)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
     }
@@ -164,14 +171,24 @@ function Track() {
       if (!moved) beginTransaction()
       moved = true
       let target = secondsToFrame(Math.max(0, timeAt(ev.clientX)), fps)
-      // Snap to the playhead within 6 px; in fast-split mode, to keyframes.
+      // Alt: to the quietest moment within 2 s (a pause); otherwise to the playhead within 6 px. In
+      // fast-split mode, then to keyframes.
+      const levels = ev.altKey && source ? useAudioStore.getState().byPath[source.path] : undefined
+      if (ev.altKey && source?.hasAudio && !levels?.smoothed) void ensureAudio(source.path)
       const playhead = usePlaybackStore.getState().currentFrame
-      if (Math.abs(frameX(target) - frameX(playhead)) <= 6) target = playhead
+      if (levels?.smoothed && levels.perSecond)
+        target = secondsToFrame(
+          quietestNear(levels.smoothed, levels.perSecond, frameToSeconds(target, fps), QUIET_SNAP_S),
+          fps,
+        )
+      else if (Math.abs(frameX(target) - frameX(playhead)) <= 6) target = playhead
       target = snapCut(target)
       current = useEditorStore.getState().moveSplit(current, target)
       select({ kind: 'split', frame: current })
     }
+    pauseFilmstrip(true)
     const up = () => {
+      pauseFilmstrip(false)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       if (moved) commitTransaction()
@@ -261,7 +278,16 @@ function Track() {
           )}
           {/* Filmstrip */}
           <div className="absolute inset-x-0 top-[26px] h-9">
-            <Filmstrip path={source.path} duration={duration} xOf={xOf} height={36} />
+            <Filmstrip
+              path={source.path}
+              duration={duration}
+              xOf={xOf}
+              pps={pps}
+              pad={PAD}
+              scrollLeft={scrollLeft}
+              viewWidth={width}
+              height={36}
+            />
           </div>
           {/* Parts, with the audio waveform over them */}
           <div className="absolute inset-x-0 top-[66px] h-9">

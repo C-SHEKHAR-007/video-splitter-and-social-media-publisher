@@ -1,7 +1,10 @@
 import { Loader2 } from 'lucide-react'
 import { cancelPreview, retryPreview, usePreviewStore } from '@/store/previewStore'
 
-/** Screen-space card over the stage while a preview copy is made (or if it failed). */
+/**
+ * A banner at the top of the stage while a preview copy is made (or if it failed). It doesn't cover the
+ * stage: the design can be worked on meanwhile (PLAN rev 22).
+ */
 export function PreviewStatus({ path }: { path: string }) {
   const entry = usePreviewStore((s) => s.byPath[path])
   if (!entry || entry.state === 'direct' || entry.state === 'ready') return null
@@ -9,11 +12,11 @@ export function PreviewStatus({ path }: { path: string }) {
 
   return (
     <div
-      className="absolute inset-0 z-20 flex items-center justify-center bg-app/70"
+      className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-4"
       data-testid="preview-status"
       data-state={entry.state}
     >
-      <div className="w-[380px] rounded-lg border border-line bg-panel p-5 shadow-2xl">
+      <div className="pointer-events-auto w-[420px] max-w-full rounded-lg border border-line bg-panel/95 p-4 shadow-2xl backdrop-blur">
         {entry.state === 'checking' && (
           <p className="flex items-center gap-2 text-muted">
             <Loader2 size={15} className="animate-spin" /> Opening the video…
@@ -23,8 +26,8 @@ export function PreviewStatus({ path }: { path: string }) {
           <>
             <p className="mb-1 font-medium">Making a preview copy</p>
             <p className="mb-3 text-muted">
-              {reason} video can&apos;t be shown directly, so a light copy is made once for the preview. Your
-              export still uses the original at full quality.
+              {reason} video can&apos;t be shown directly, so a light copy is made once for the preview. You
+              can work on the design meanwhile; the export still uses the original at full quality.
             </p>
             <div className="mb-2 h-1.5 overflow-hidden rounded bg-app">
               <div

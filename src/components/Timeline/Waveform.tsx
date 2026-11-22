@@ -40,6 +40,23 @@ export function Waveform(props: {
     }
   }, [entry, pps, pad, scrollLeft, width, height])
 
+  // Long videos take a while to read: say so instead of an empty lane (PLAN rev 22).
+  if (entry?.state === 'loading')
+    return (
+      <div
+        className="pointer-events-none absolute top-0 flex items-center gap-2 px-2 text-[11px] text-faint"
+        style={{ left: scrollLeft, width, height }}
+        data-testid="waveform-loading"
+      >
+        <span>Reading the audio… {Math.round((entry.progress ?? 0) * 100)}%</span>
+        <span className="h-1 w-24 overflow-hidden rounded-full bg-app/70">
+          <span
+            className="block h-full rounded-full bg-accent/70"
+            style={{ width: `${Math.round((entry.progress ?? 0) * 100)}%` }}
+          />
+        </span>
+      </div>
+    )
   if (!entry?.levels) return null
   return (
     <canvas

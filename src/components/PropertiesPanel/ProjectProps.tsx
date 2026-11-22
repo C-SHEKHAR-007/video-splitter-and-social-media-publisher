@@ -9,7 +9,7 @@ import { beginTransaction, commitTransaction } from '@/store/transactions'
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { PanelSection } from '../ui/Panel'
-import { ColorInput, NumberInput, Row, Segmented, Slider, Toggle } from '../ui/controls'
+import { ColorInput, NumberInput, Row, Segmented, Select, Slider, Toggle } from '../ui/controls'
 
 const MAX_VIDEO_SIDE = 16384
 
@@ -286,8 +286,38 @@ export function BackgroundProps() {
   )
 }
 
+/** Safe areas as parts of the canvas, so they fit any canvas size (PLAN rev 22). */
+const SAFE_PRESETS = {
+  default: {
+    label: 'Reel Studio default',
+    insets: { top: 160 / 1920, bottom: 420 / 1920, left: 40 / 1080, right: 160 / 1080 },
+  },
+  meta: {
+    label: 'Meta Reels guide (most cautious)',
+    // Meta: keep 14% of the top, 35% of the bottom and 6% of each side free of text.
+    insets: { top: 0.14, bottom: 0.35, left: 0.06, right: 0.06 },
+  },
+} as const
+type SafePreset = keyof typeof SAFE_PRESETS
+
 export function SafeAreaProps() {
   const safe = useEditorStore((s) => s.project.canvas.safeArea)
+  const canvasW = useEditorStore((s) => s.project.canvas.width)
+  const canvasH = useEditorStore((s) => s.project.canvas.height)
+  const insetsFor = (p: SafePreset) => {
+    const f = SAFE_PRESETS[p].insets
+    return {
+      top: Math.round(f.top * canvasH),
+      bottom: Math.round(f.bottom * canvasH),
+      left: Math.round(f.left * canvasW),
+      right: Math.round(f.right * canvasW),
+    }
+  }
+  const preset =
+    (Object.keys(SAFE_PRESETS) as SafePreset[]).find((p) => {
+      const i = insetsFor(p)
+      return i.top === safe.top && i.bottom === safe.bottom && i.left === safe.left && i.right === safe.right
+    }) ?? 'custom'
   const enabled = useEditorStore((s) => s.project.canvas.safeAreaEnabled)
   const setSafeArea = useEditorStore((s) => s.setSafeArea)
   const setSafeAreaEnabled = useEditorStore((s) => s.setSafeAreaEnabled)
@@ -328,6 +358,21 @@ export function SafeAreaProps() {
           <p className="mb-2 text-faint">
             Margins a platform's UI may cover. Export warns about layers inside them.
           </p>
+          <Row label="Preset">
+            <Select<SafePreset | 'custom'>
+              testId="safe-preset"
+              label="Safe area preset"
+              value={preset}
+              options={[
+                ...(Object.keys(SAFE_PRESETS) as SafePreset[]).map((p) => ({
+                  value: p,
+                  label: SAFE_PRESETS[p].label,
+                })),
+                ...(preset === 'custom' ? [{ value: 'custom' as const, label: 'Your own' }] : []),
+              ]}
+              onChange={(p) => p !== 'custom' && setSafeArea(insetsFor(p))}
+            />
+          </Row>
           <Row label="Top / bottom">
             <NumberInput
               testId="safe-top"
