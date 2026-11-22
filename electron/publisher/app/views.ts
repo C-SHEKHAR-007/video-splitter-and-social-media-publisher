@@ -100,6 +100,7 @@ export function toSummary(v: Video, ig: PlatformPost | undefined): VideoSummary 
           }
         : null,
     instagramReady: v.instagramReady,
+    coverOffsetMs: v.coverOffsetMs,
     version: v.version,
     createdAt: v.createdAt,
   }

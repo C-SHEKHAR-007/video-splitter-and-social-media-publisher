@@ -33,6 +33,8 @@ interface Container {
   polls: number
   status: 'IN_PROGRESS' | 'FINISHED' | 'PUBLISHED' | 'ERROR'
   mediaId?: string
+  /** The cover frame asked for (thumb_offset, ms). */
+  thumbOffset?: number
 }
 
 type Reply = { status?: number; body: unknown }
@@ -59,7 +61,13 @@ export function createMockMeta(
   const pagesMode = opts.pages ?? 'listed'
   const fb = new Map<string, FbVideo>()
   const containers = new Map<string, Container>()
-  const media: Array<{ id: string; caption: string; permalink: string; timestamp: string }> = []
+  const media: Array<{
+    id: string
+    caption: string
+    permalink: string
+    timestamp: string
+    thumb_offset?: number
+  }> = []
   let seq = 0
   const latency = opts.latencyMs ?? 120
 
@@ -198,6 +206,7 @@ export function createMockMeta(
         fileSize: byUrl ? 1 : 0,
         polls: 1,
         status: byUrl && p[FETCHED] !== 'ok' ? 'ERROR' : 'IN_PROGRESS',
+        ...(p.thumb_offset !== undefined ? { thumbOffset: Number(p.thumb_offset) } : {}),
       })
       return { body: { id } }
     }
@@ -213,6 +222,7 @@ export function createMockMeta(
         caption: c.caption,
         permalink: `https://www.instagram.com/reel/${mediaId}/`,
         timestamp: new Date().toISOString(),
+        ...(c.thumbOffset !== undefined ? { thumb_offset: c.thumbOffset } : {}),
       })
       return { body: { id: mediaId } }
     }

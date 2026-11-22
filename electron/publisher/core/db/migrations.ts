@@ -6,6 +6,7 @@ import m0001 from '../migrations/0001_media_info.sql?raw'
 import m0002 from '../migrations/0002_publish_target.sql?raw'
 import m0003 from '../migrations/0003_platform_posts.sql?raw'
 import m0004 from '../migrations/0004_app.sql?raw'
+import m0005 from '../migrations/0005_cover.sql?raw'
 
 /**
  * The migrations, bundled into the app (there is no migrations folder on disk once packaged).
@@ -19,6 +20,7 @@ const SQL: Record<string, string> = {
   '0002_publish_target': m0002,
   '0003_platform_posts': m0003,
   '0004_app': m0004,
+  '0005_cover': m0005,
 }
 
 export interface Migration {

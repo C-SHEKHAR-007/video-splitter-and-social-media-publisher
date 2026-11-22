@@ -82,6 +82,8 @@ export const videos = sqliteTable(
     sourceLabel: text('source_label'),
     /** Exported with Meta's specs already (H.264, AAC 48 kHz): no re-encode needed for Instagram. */
     instagramReady: integer('instagram_ready', { mode: 'boolean' }).notNull().default(false),
+    /** The cover frame Instagram shows, ms from the start (null: Instagram picks one). */
+    coverOffsetMs: integer('cover_offset_ms'),
 
     // Lease lock
     lockedBy: text('locked_by'),

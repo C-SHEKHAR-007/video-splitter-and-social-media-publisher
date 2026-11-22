@@ -38,7 +38,7 @@ export async function igCreateReelsContainer(
   client: GraphClient,
   igUserId: string,
   token: string,
-  args: { caption: string; shareToFeed?: boolean; videoUrl?: string },
+  args: { caption: string; shareToFeed?: boolean; videoUrl?: string; thumbOffsetMs?: number | null },
 ): Promise<{ containerId: string }> {
   const res = await client.post(
     `${igUserId}/media`,
@@ -48,6 +48,10 @@ export async function igCreateReelsContainer(
       ...(args.videoUrl ? { video_url: args.videoUrl } : { upload_type: 'resumable' }),
       caption: args.caption,
       share_to_feed: args.shareToFeed === false ? 'false' : 'true',
+      // The cover frame, in ms (Instagram's thumb_offset); left out, Instagram picks one.
+      ...(args.thumbOffsetMs !== null && args.thumbOffsetMs !== undefined
+        ? { thumb_offset: String(args.thumbOffsetMs) }
+        : {}),
     },
     IdSchema,
     { token },

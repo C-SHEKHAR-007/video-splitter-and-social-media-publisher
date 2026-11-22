@@ -5,7 +5,7 @@ import { runInTransaction, type Db } from '../core/db/client.js'
 import { findPost, insertPost, listPosts, updatePostIfVersion } from '../core/db/platform-post-repository.js'
 import { videos, type NewVideo, type PlatformPost, type Video } from '../core/db/schema.js'
 import { updateVideoIfVersion } from '../core/db/video-repository.js'
-import type { PostState } from '../core/domain/platforms.js'
+import { isPostSubmitted, type PostState } from '../core/domain/platforms.js'
 import { isSubmitted, stateAfterActionChange } from '../core/domain/transitions.js'
 import { instagramBlockers } from '../core/media/instagram-spec.js'
 import { checkSpecFor } from '../core/media/publish-target.js'
@@ -156,6 +156,19 @@ export function patchVideo(pub: Publisher, v: Video, patch: VideoPatch, expected
   if (patch.hashtags !== undefined) fb.hashtags = normaliseTags(patch.hashtags)
   if (patch.title !== undefined) fb.title = patch.title?.trim() || null
   if (patch.isAiGenerated !== undefined) fb.isAiGenerated = patch.isAiGenerated
+  if (patch.coverOffsetMs !== undefined) {
+    // Instagram takes the cover when the post is prepared: once it is, the cover can't change.
+    const ig = findPost(pub.db, v.id, 'instagram')
+    if (ig && (isPostSubmitted(ig.state) || ig.containerId))
+      throw new UserError(`#${v.id}’s Instagram post is already prepared; its cover can’t change.`)
+    const lastMs = v.durationS ? Math.max(0, Math.floor(v.durationS * 1000) - 100) : null
+    fb.coverOffsetMs =
+      patch.coverOffsetMs === null
+        ? null
+        : lastMs === null
+          ? patch.coverOffsetMs
+          : Math.min(patch.coverOffsetMs, lastMs)
+  }
   if (patch.publishTarget !== undefined && patch.publishTarget !== v.publishTarget) {
     fb.publishTarget = patch.publishTarget
     fb.targetSource = 'manual'

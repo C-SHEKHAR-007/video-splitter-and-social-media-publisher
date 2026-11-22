@@ -119,6 +119,8 @@ export interface VideoSummary {
   instagram: InstagramPostView | null
   source: VideoSource | null
   instagramReady: boolean
+  /** The Instagram cover frame, ms from the start (null: Instagram picks one). */
+  coverOffsetMs: number | null
   version: number
   createdAt: string
 }
@@ -730,6 +732,14 @@ const VideoPatch = z.object({
   scheduledAt: iso.nullable().optional(),
   publishTarget: z.enum(PUBLISH_TARGETS).optional(),
   isAiGenerated: z.boolean().optional(),
+  /** The Instagram cover frame (ms); null lets Instagram choose. Past the end: the last frame. */
+  coverOffsetMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 3_600_000)
+    .nullable()
+    .optional(),
   instagram: z
     .object({ action: z.enum(ACTIONS).nullable().optional(), scheduledAt: iso.nullable().optional() })
     .optional(),

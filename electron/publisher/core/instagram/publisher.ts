@@ -165,7 +165,11 @@ export async function prepareInstagramPost(deps: InstagramDeps, postId: number):
       videoUrl = stored.url
     }
     const { containerId } = await step(deps, post, 'START', () =>
-      igCreateReelsContainer(deps.client, deps.igUserId, deps.token, { caption, videoUrl }),
+      igCreateReelsContainer(deps.client, deps.igUserId, deps.token, {
+        caption,
+        videoUrl,
+        thumbOffsetMs: video.coverOffsetMs,
+      }),
     )
     updatePost(db, post.id, {
       containerId,
