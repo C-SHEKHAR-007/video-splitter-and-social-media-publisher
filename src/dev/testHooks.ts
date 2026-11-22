@@ -15,6 +15,8 @@ export function installTestHooks(): void {
     __reel: {
       project: () => structuredClone(useEditorStore.getState().project),
       layers: () => structuredClone(useEditorStore.getState().project.layers),
+      updateLayer: (id: string, patch: Record<string, unknown>) =>
+        useEditorStore.getState().updateLayer(id, patch),
       currentFrame: () => usePlaybackStore.getState().currentFrame,
       queue: () => structuredClone(useExportStore.getState().queue),
       safeAreaIntrusions: () => safeAreaIntrusions(useEditorStore.getState().project),

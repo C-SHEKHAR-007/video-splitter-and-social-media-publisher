@@ -21,6 +21,8 @@ class Player {
     const store = usePlaybackStore.getState()
     store.setCurrentFrame(0)
     store.setPlaying(false)
+    // The chosen speed carries over to a new (or re-opened) video.
+    el.playbackRate = store.rate
 
     const onPlay = () => usePlaybackStore.getState().setPlaying(true)
     const onPause = () => usePlaybackStore.getState().setPlaying(false)
@@ -88,6 +90,33 @@ class Player {
 
   stepSeconds(seconds: number): void {
     this.step(Math.round((seconds * this.fps.num) / this.fps.den))
+  }
+
+  /** Playback speed (also kept for the next video). */
+  setRate(rate: number): void {
+    usePlaybackStore.getState().setRate(rate)
+    if (this.el) this.el.playbackRate = rate
+  }
+
+  /** L: play; pressed again while playing, faster (1× → 1.5× → 2×). */
+  playForward(): void {
+    const el = this.el
+    if (!el) return
+    if (el.paused) {
+      if (usePlaybackStore.getState().currentFrame >= this.lastFrame) this.seekFrame(0)
+      void el.play()
+      return
+    }
+    const steps = [1, 1.5, 2]
+    const next = steps.find((r) => r > usePlaybackStore.getState().rate)
+    if (next) this.setRate(next)
+  }
+
+  /** J: back a few seconds, still playing if it was. */
+  skipSeconds(seconds: number): void {
+    this.seekFrame(
+      usePlaybackStore.getState().currentFrame + Math.round((seconds * this.fps.num) / this.fps.den),
+    )
   }
 
   setVolume(volume: number, muted: boolean): void {

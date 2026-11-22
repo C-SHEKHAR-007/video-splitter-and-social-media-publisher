@@ -8,7 +8,7 @@ import { jumpToSplit } from './timelineActions'
 
 export function Transport() {
   const source = useEditorStore((s) => s.project.source)
-  const { currentFrame, playing, muted, toggleMuted } = usePlaybackStore()
+  const { currentFrame, playing, muted, toggleMuted, rate } = usePlaybackStore()
   const current = source ? frameToSeconds(currentFrame, source.fps) : 0
   const disabled = !source
 
@@ -39,6 +39,20 @@ export function Transport() {
         <span className="text-faint">&nbsp;/ {formatTimecode(source?.duration ?? 0)}</span>
         <FrameField frame={currentFrame} max={source ? source.frameCount - 1 : 0} disabled={disabled} />
       </div>
+      <select
+        aria-label="Playback speed"
+        title="Playback speed (L plays faster)"
+        data-testid="playback-rate"
+        value={rate}
+        onChange={(e) => player.setRate(Number(e.target.value))}
+        className="mr-1 h-7 rounded-md border border-line bg-panel px-1 font-mono text-[12px] text-fg"
+      >
+        {[0.25, 0.5, 1, 1.5, 2].map((r) => (
+          <option key={r} value={r}>
+            {r}×
+          </option>
+        ))}
+      </select>
       <IconButton label={muted ? 'Unmute' : 'Mute'} onClick={toggleMuted}>
         {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
       </IconButton>

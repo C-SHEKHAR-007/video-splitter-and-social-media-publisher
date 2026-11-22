@@ -5,6 +5,9 @@ interface PlaybackState {
   playing: boolean
   volume: number
   muted: boolean
+  /** Playback speed (1 = normal). */
+  rate: number
+  setRate: (rate: number) => void
   setCurrentFrame: (frame: number) => void
   setPlaying: (playing: boolean) => void
   setVolume: (volume: number) => void
@@ -17,6 +20,8 @@ export const usePlaybackStore = create<PlaybackState>()((set) => ({
   playing: false,
   volume: 1,
   muted: false,
+  rate: 1,
+  setRate: (rate) => set({ rate }),
   setCurrentFrame: (currentFrame) => set({ currentFrame }),
   setPlaying: (playing) => set({ playing }),
   setVolume: (volume) => set({ volume }),

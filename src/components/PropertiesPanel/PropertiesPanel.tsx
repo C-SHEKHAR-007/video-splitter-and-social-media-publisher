@@ -2,6 +2,7 @@ import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 import { PanelSection } from '../ui/Panel'
 import { LayerProps } from './LayerProps'
+import { MultiLayerProps } from './MultiLayerProps'
 import { BackgroundProps, CanvasProps, SafeAreaProps, VideoProps } from './ProjectProps'
 import { SourceInfo } from './SourceInfo'
 
@@ -17,7 +18,9 @@ export function PropertiesPanel() {
       className="min-h-0 overflow-y-auto border-l border-line bg-panel/85"
       data-testid="properties-panel"
     >
-      {layer ? (
+      {selection.kind === 'layers' ? (
+        <MultiLayerProps ids={selection.ids} />
+      ) : layer ? (
         <LayerProps key={layer.id} layer={layer} />
       ) : selection.kind === 'video' ? (
         <>

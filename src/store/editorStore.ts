@@ -35,6 +35,12 @@ interface EditorState {
   updateLayer: (id: string, patch: LayerPatch) => void
   removeLayer: (id: string) => void
   duplicateLayer: (id: string) => string | null
+  /** Several layers at once (one undo step each). Locked layers aren't moved. */
+  removeLayers: (ids: readonly string[]) => void
+  duplicateLayers: (ids: readonly string[]) => string[]
+  moveLayersBy: (ids: readonly string[], dx: number, dy: number) => void
+  /** Adds pasted layers (new ids) and the image assets they use; returns the new ids. */
+  pasteLayers: (layers: readonly Layer[], assets: readonly ImageAsset[]) => string[]
   /** Moves a layer to a new z-index (0 = bottom). */
   moveLayer: (id: string, toIndex: number) => void
   addAsset: (asset: ImageAsset) => void
@@ -136,6 +142,48 @@ export const useEditorStore = create<EditorState>()(
           s.project.layers.splice(index + 1, 0, copy)
         })
         return copy.id
+      },
+      removeLayers: (ids) =>
+        set((s) => {
+          const gone = new Set(ids)
+          s.project.layers = s.project.layers.filter((l) => !gone.has(l.id))
+          pruneAssets(s.project)
+        }),
+      duplicateLayers: (ids) => {
+        const wanted = new Set(ids)
+        const sources = get().project.layers.filter((l) => wanted.has(l.id))
+        const copies = sources.map((l) => ({
+          ...structuredClone(l),
+          id: createId(),
+          name: `${l.name} copy`,
+          x: l.x + 24,
+          y: l.y + 24,
+        }))
+        set((s) => {
+          // Each copy right above its original, in the same order.
+          sources.forEach((src, i) => {
+            const index = s.project.layers.findIndex((l) => l.id === src.id)
+            s.project.layers.splice(index + 1, 0, copies[i]!)
+          })
+        })
+        return copies.map((c) => c.id)
+      },
+      moveLayersBy: (ids, dx, dy) =>
+        set((s) => {
+          const wanted = new Set(ids)
+          for (const l of s.project.layers)
+            if (wanted.has(l.id) && !l.locked) {
+              l.x = Math.round(l.x + dx)
+              l.y = Math.round(l.y + dy)
+            }
+        }),
+      pasteLayers: (layers, assets) => {
+        const fresh = layers.map((l) => ({ ...structuredClone(l), id: createId() }))
+        set((s) => {
+          for (const a of assets) if (!s.project.assets[a.id]) s.project.assets[a.id] = structuredClone(a)
+          s.project.layers.push(...fresh)
+        })
+        return fresh.map((l) => l.id)
       },
       moveLayer: (id, toIndex) =>
         set((s) => {

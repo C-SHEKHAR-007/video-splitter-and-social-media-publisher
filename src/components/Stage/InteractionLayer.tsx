@@ -8,7 +8,7 @@ import type { Layer } from '@/models/layer'
 import { useEditorStore } from '@/store/editorStore'
 import { useRenderStore } from '@/store/renderStore'
 import { beginTransaction, commitTransaction } from '@/store/transactions'
-import { useUiStore } from '@/store/uiStore'
+import { toggleLayer, useUiStore } from '@/store/uiStore'
 import { SnapGuides } from './Guides'
 
 const SNAP_PX = 6 // on screen
@@ -24,9 +24,10 @@ function snapTargets(
   canvas: Size,
   layout: Layout | null,
   layers: Layer[],
-  moving: string,
+  moving: string | ReadonlySet<string>,
   safe: Rect | null,
 ): SnapTargets {
+  const isMoving = (id: string) => (typeof moving === 'string' ? id === moving : moving.has(id))
   const x = [0, canvas.width / 2, canvas.width]
   const y = [0, canvas.height / 2, canvas.height]
   if (layout && moving !== 'video') {
@@ -42,7 +43,7 @@ function snapTargets(
     y.push(safe.y, safe.y + safe.height)
   }
   for (const other of layers) {
-    if (other.id === moving || !other.visible || other.rotation) continue
+    if (isMoving(other.id) || !other.visible || other.rotation) continue
     const r = layerRect(other, layout, canvas)
     x.push(r.x, r.x + r.width / 2, r.x + r.width)
     y.push(r.y, r.y + r.height / 2, r.y + r.height)
@@ -69,6 +70,8 @@ export function InteractionLayer({ layout, scale }: { layout: Layout | null; sca
   const [guides, setGuides] = useState<{ x: number[]; y: number[] } | null>(null)
 
   const selected = selection.kind === 'layer' ? layers.find((l) => l.id === selection.id) : undefined
+  const groupIds = selection.kind === 'layers' ? selection.ids : []
+  const group = layers.filter((l) => groupIds.includes(l.id) && l.visible)
   const { safeArea: sa } = canvas
   const safe: Rect | null = canvas.safeAreaEnabled
     ? {
@@ -154,6 +157,23 @@ export function InteractionLayer({ layout, scale }: { layout: Layout | null; sca
     })
   }
 
+  /** Several layers move together; snapping uses their bounding box. Locked ones stay. */
+  const startGroupMove = (e: ReactPointerEvent, ids: readonly string[]) => {
+    const moving = layers.filter((l) => ids.includes(l.id) && !l.locked)
+    if (!moving.length) return
+    const starts = moving.map((l) => layerRect(l, layout, canvas))
+    const box = unionRect(starts)
+    const targets = snapTargets(canvas, layout, layers, new Set(ids), safe)
+    const free = moving.some((l) => l.rotation)
+    drag(e, (delta, ev) => {
+      const moved = { ...box, x: box.x + delta.x, y: box.y + delta.y }
+      const to = free ? moved : snapped(moved, targets, ev)
+      const dx = to.x - box.x
+      const dy = to.y - box.y
+      moving.forEach((l, i) => writeRect(l, { ...starts[i]!, x: starts[i]!.x + dx, y: starts[i]!.y + dy }))
+    })
+  }
+
   const videoRect = () => useEditorStore.getState().project.videoFrame
 
   const startVideoMove = (e: ReactPointerEvent) => {
@@ -181,7 +201,12 @@ export function InteractionLayer({ layout, scale }: { layout: Layout | null; sca
     if (e.button !== 0) return
     const p = toDesign(e)
     const hit = hitLayer(p)
-    if (hit) {
+    if (hit && (e.shiftKey || e.ctrlKey || e.metaKey)) {
+      // Shift/Ctrl+click adds the layer to the selection, or takes it out.
+      select(toggleLayer(selection, hit.id))
+    } else if (hit && selection.kind === 'layers' && selection.ids.includes(hit.id)) {
+      startGroupMove(e, selection.ids)
+    } else if (hit) {
       select({ kind: 'layer', id: hit.id })
       startMove(e, hit)
     } else if (hasSource && hitTest(p, videoRect(), 0)) {
@@ -220,6 +245,38 @@ export function InteractionLayer({ layout, scale }: { layout: Layout | null; sca
           handles={CORNERS}
           onMove={startVideoMove}
           onResize={startVideoResize}
+        />
+      )}
+      {group.map((l) => (
+        <div
+          key={l.id}
+          data-testid="multi-selection-box"
+          className="pointer-events-none absolute"
+          style={{
+            ...rectStyle(layerRect(l, layout, canvas)),
+            transform: l.rotation ? `rotate(${l.rotation}deg)` : undefined,
+            outline: `${line}px solid var(--color-accent)`,
+          }}
+        />
+      ))}
+      {group.length > 1 && (
+        <div
+          data-testid="group-box"
+          className="absolute"
+          style={{
+            ...rectStyle(unionRect(group.map((l) => layerRect(l, layout, canvas)))),
+            outline: `${line}px dashed var(--color-accent)`,
+            outlineOffset: line * 3,
+            cursor: group.every((l) => l.locked) ? 'default' : 'move',
+          }}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return
+            if (e.shiftKey || e.ctrlKey || e.metaKey) return
+            // Another layer inside the box: clicking it selects it, as anywhere else.
+            const hit = hitLayer(toDesign(e))
+            if (hit && !groupIds.includes(hit.id)) return
+            startGroupMove(e, groupIds)
+          }}
         />
       )}
       {selected && selected.visible && (
@@ -312,4 +369,15 @@ function SelectionBox(props: {
       )}
     </div>
   )
+}
+
+const rectStyle = (r: Rect) => ({ left: r.x, top: r.y, width: r.width, height: r.height })
+
+/** The box around several rects. */
+function unionRect(rects: readonly Rect[]): Rect {
+  const x = Math.min(...rects.map((r) => r.x))
+  const y = Math.min(...rects.map((r) => r.y))
+  const right = Math.max(...rects.map((r) => r.x + r.width))
+  const bottom = Math.max(...rects.map((r) => r.y + r.height))
+  return { x, y, width: right - x, height: bottom - y }
 }

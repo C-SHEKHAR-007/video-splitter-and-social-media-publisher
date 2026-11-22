@@ -20,7 +20,7 @@ import { importVideo } from '@/services/importVideo'
 import { useDesignLayout } from '@/hooks/useRenderInput'
 import { useEditorStore } from '@/store/editorStore'
 import { useRenderStore } from '@/store/renderStore'
-import { useUiStore } from '@/store/uiStore'
+import { toggleLayer, useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { PanelSection } from '../ui/Panel'
 
@@ -184,6 +184,8 @@ function LayerList({ layers }: { layers: Layer[] }) {
 function LayerRow({ layer, zIndex, count }: { layer: Layer; zIndex: number; count: number }) {
   const { updateLayer, removeLayer, duplicateLayer, moveLayer } = useEditorStore.getState()
   const selected = useUiStore((s) => s.selection.kind === 'layer' && s.selection.id === layer.id)
+  // One of several selected (Shift/Ctrl+click): highlighted, without the single-layer buttons.
+  const inGroup = useUiStore((s) => s.selection.kind === 'layers' && s.selection.ids.includes(layer.id))
   const select = useUiStore((s) => s.select)
   const overflow = useRenderStore((s) => Boolean(s.overflow[layer.id]))
   const [renaming, setRenaming] = useState(false)
@@ -192,9 +194,15 @@ function LayerRow({ layer, zIndex, count }: { layer: Layer; zIndex: number; coun
   return (
     <div
       data-testid="layer-row"
-      data-selected={selected}
-      className={`group flex h-8 items-center gap-1.5 rounded-md px-1.5 ${selected ? 'bg-accent-soft text-fg' : 'hover:bg-raised'}`}
-      onClick={() => select({ kind: 'layer', id: layer.id })}
+      data-selected={selected || inGroup}
+      className={`group flex h-8 items-center gap-1.5 rounded-md px-1.5 ${selected || inGroup ? 'bg-accent-soft text-fg' : 'hover:bg-raised'}`}
+      onClick={(e) =>
+        select(
+          e.shiftKey || e.ctrlKey || e.metaKey
+            ? toggleLayer(useUiStore.getState().selection, layer.id)
+            : { kind: 'layer', id: layer.id },
+        )
+      }
     >
       <span className={overflow ? 'text-warn' : 'text-muted'}>{icon}</span>
       {renaming ? (

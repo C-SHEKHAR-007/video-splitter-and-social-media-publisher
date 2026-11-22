@@ -9,6 +9,7 @@ const GROUPS: { title: string; items: [string, string][] }[] = [
     title: 'Playback',
     items: [
       ['Space', 'Play / pause'],
+      ['J / K / L', 'Back 5 s / pause / play (again: faster)'],
       ['← / →', 'One frame back / forward'],
       ['Shift + ← / →', 'One second back / forward'],
       ['Home / End', 'Start / end'],
@@ -20,15 +21,19 @@ const GROUPS: { title: string; items: [string, string][] }[] = [
       ['S', 'Split at the playhead'],
       ['[ / ]', 'Previous / next split'],
       ['Delete', 'Remove the selected split'],
-      ['Ctrl + wheel', 'Zoom the timeline'],
+      ['Alt + drag a split', 'Snap it to a pause nearby'],
+      ['Ctrl + wheel', 'Zoom the timeline (or the stage)'],
     ],
   },
   {
     title: 'Editing',
     items: [
-      ['Arrows (Shift: 10 px)', 'Nudge the selected video or layer'],
-      ['Delete', 'Delete the selected layer'],
-      ['Ctrl + D', 'Duplicate the layer'],
+      ['Arrows (Shift: 10 px)', 'Nudge the selected video or layer(s)'],
+      ['Shift / Ctrl + click', 'Select several layers'],
+      ['Ctrl + A', 'Select every layer'],
+      ['Ctrl + C / X / V', 'Copy / cut / paste layers (also into another project)'],
+      ['Delete', 'Delete the selected layer(s)'],
+      ['Ctrl + D', 'Duplicate the layer(s)'],
       ['Esc', 'Deselect'],
       ['Ctrl + Z / Ctrl + Shift + Z', 'Undo / redo'],
     ],
@@ -102,7 +107,7 @@ export function ShortcutsOverlay() {
       aria-label="Keyboard shortcuts"
     >
       <div
-        className="w-[720px] animate-dialog-in rounded-xl border border-line/80 bg-panel p-5 shadow-2xl shadow-shade/60"
+        className="max-h-[85vh] w-[720px] max-w-[calc(100vw-32px)] animate-dialog-in overflow-y-auto rounded-xl border border-line/80 bg-panel p-5 shadow-2xl shadow-shade/60"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center">
