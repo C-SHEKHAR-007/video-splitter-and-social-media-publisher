@@ -546,6 +546,26 @@ Learned from Agentry One's design language and applied across Studio and Publish
   from theme tokens.
 - **Tests:** `tests/e2e/quickWins.test.ts`.
 
+### Revision 17: quick wins in Settings and Studio (0.6.3)
+- **Meta app set-up** on the Facebook screen until an app is saved: four steps (create the app, add
+  Facebook Login for Business with the exact redirect address and Copy, the permissions it asks for and
+  Live mode, then App ID and secret entered right there).
+- **Settings:** Meta app / Schedule / Limits / Advanced (folded) sections; help under every field with
+  the default it falls back to; Reset per field (empty = default); validation messages under their field
+  with its label; a timezone list with "Use <this computer's>" (shown only when the clock differs);
+  posting slots as time chips (remove them all for no fixed times).
+- **Caption templates and hashtag sets** can be edited (pencil → Save changes); templates keep hashtags
+  and preview `{n} {part} {total} {name} {label}` on an example; sets count up to 30. After export also
+  fills `{n}` (as the part number).
+- **Studio:** Centre / Middle / Both align buttons for layers; a run of arrow nudges is one undo step
+  (Ctrl+Z closes it first); token buttons insert at the cursor; colours keep their transparency (the
+  picker keeps the alpha, a slider sets it, 8-digit colours show the right swatch); when Export is off,
+  the reason sits by the button.
+- **Hindi text:** letter spacing is not applied to joined scripts (Devanagari, Bengali, Gurmukhi, Arabic:
+  it broke the top line), in preview and export alike; fonts without Hindi letters (all but Poppins and
+  Noto Sans Devanagari) say so under the text.
+- **Tests:** `tests/e2e/settingsStudio.test.ts`, `tests/unit/fontScripts.test.ts`.
+
 ## 1. Goal
 
 Import one landscape video, then:
