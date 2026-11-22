@@ -622,6 +622,38 @@ Learned from Agentry One's design language and applied across Studio and Publish
   - `tests/publisher/app/{catch-up,backups}.test.ts`;
   - `tests/e2e/{handover,dataSafety}.test.ts`.
 
+### Revision 20: notifications and analytics (0.7.1)
+- **Notifications** (`app/notifications.ts`):
+  - `notify` events carry a `target` (a video or a screen). Main keeps each desktop notification
+    referenced until it closes; a click calls `openAt` (`electron/openTarget.ts`), which shows the
+    window and sends the target. While the page isn't listening yet, it is held until the page asks
+    (`publishing:pending-open`).
+  - In the window, a notification's message gets **Show**.
+  - Preferences live in `app.notifications`: problems / each / digest at HH:MM.
+  - `LiveAnnouncer` groups "it's live" for 20 s, naming the episode and merging platforms.
+  - `checkNotifications` runs every scheduler pass:
+    - missed posts, keyed by post and time;
+    - a direct Instagram login ending in 7 / 1 days;
+    - the daily summary at its time (skipped if more than 3 h late).
+  - Each is told once (`app.notified`, kept across restarts).
+  - The tray gets Open calendar and Retry failed (N). Preferences travel in the settings file.
+- **Analytics** (`app/analytics.ts`, replacing `views.analytics`):
+  - Every card covers posts published in the range; each post counts with its latest snapshot.
+  - Totals: views, reach, interactions (`reachOf`, `interactionsOf` across Meta's metric names).
+  - Average views per weekday × hour, with posts per cell.
+  - Best hours: hours with 2+ posts. Three suggested times once 6 posts have views; **Use as posting
+    times** saves `REEL_SLOTS`, with Undo.
+  - Per-series table; top posts with labels open the video panel.
+  - States: not-granted / never-synced / no-data / ok, plus a note when a direct Instagram login can't
+    read numbers.
+  - CSV (`analyticsCsv`): UTF-8 BOM; text that would run as a formula is quoted.
+  - The screen reloads when a sync finishes. The posts-per-day bars got their missing height.
+- **Insights:** a post whose reads fail 3 times is left alone (`app.insightsFailures`). Granting access
+  or pressing Sync now tries everything again.
+- **Tests:**
+  - `tests/publisher/app/{notifications,analytics}.test.ts`;
+  - `tests/e2e/notifyAnalytics.test.ts`.
+
 ### Plan for revisions 19–23: the bigger features (0.7.x)
 
 Each release is planned with its corner cases first, then built, tested end to end and released.

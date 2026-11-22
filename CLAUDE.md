@@ -2,7 +2,7 @@
 
 Local-only Electron app whose core job is **splitting a video into parts**, and (since 0.5.0) **publishing them to Facebook and Instagram**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
-The full spec is `docs/PLAN.md` (v2 plus revisions 3–19 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
+The full spec is `docs/PLAN.md` (v2 plus revisions 3–20 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
 
 ## Commands
 - `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
@@ -79,4 +79,5 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–19 at the top). Read the 
 - [x] Revision 17 (0.6.3): Settings and Studio quick wins (Meta app guide, Settings sections, editable templates, align, one-step nudges, alpha colours, Hindi text)
 - [x] Revision 18 (0.6.4): caption tools (add a line, find and replace, add/remove hashtags, limits, "Number them") and Auto-split into N equal parts / at most N s
 - [x] Revision 19 (0.7.0): update hand-over, catch-up "push the rest back", backups list and restore, settings export/import
-- [ ] Revisions 20–23 (0.7.1–0.7.4): notifications and analytics, Jobs/Activity and search, Studio power tools and long videos, episode covers (plan in PLAN.md)
+- [x] Revision 20 (0.7.1): notifications that help (clickable, grouped "it's live", daily summary, missed posts, tray actions) and analytics that make sense
+- [ ] Revisions 21–23 (0.7.2–0.7.4): Jobs/Activity and search, Studio power tools and long videos, episode covers (plan in PLAN.md)

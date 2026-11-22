@@ -153,7 +153,17 @@ Light or dark: the sun/moon button in the header switches between **Dark** (the 
    needs attention, caption them all, **Schedule** them (for example one a day at 20:00, in episode
    order, after the last planned one) and **Shift times** (everything from episode N a day later).
 4. **Follow** it in Home (attention list, next posts, limits), Jobs, Activity and Analytics. Closing the
-   window while posts are scheduled keeps Reel Studio in the tray (Settings → Background).
+   window while posts are scheduled keeps Reel Studio in the tray (Settings → Background). The tray has
+   **Open calendar** and **Retry failed**.
+   - **Notifications** (Settings → Notifications): problems always (failures, pauses, missed posts, an
+     Instagram login about to end), and optionally every post as it goes live (grouped) or a daily
+     summary. A click opens the video or screen it is about.
+   - **Analytics:**
+     - Every card follows the 7/30/90-day range: posts, views, reach and interactions (each post's
+       latest numbers), top posts (click to open), series, average views by day and hour, and best
+       hours with **Use as posting times**.
+     - **CSV** exports one row per post.
+     - Without numbers, it says why: grant access, first sync pending, or nothing yet.
 
 Safety rules carried over from reel-cli: the same daily limits and gap between uploads, never posting
 twice, the 368 pause (only **Resume publishing** restarts), and the catch-up rule (posts missed while the
