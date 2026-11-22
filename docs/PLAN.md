@@ -654,6 +654,29 @@ Learned from Agentry One's design language and applied across Studio and Publish
   - `tests/publisher/app/{notifications,analytics}.test.ts`;
   - `tests/e2e/notifyAnalytics.test.ts`.
 
+### Revision 21: finding things (0.7.2)
+- **Search** (`app/search.ts`, `Publish/SearchPalette.tsx`): Ctrl+K, `/` or the sidebar box.
+  - Every word must match the episode name, file name, caption, title or a hashtag. An exact episode
+    number ranks first, then name prefixes.
+  - It also lists series by name and screens. Typing is debounced, and an older answer never replaces a
+    newer one.
+  - Arrows and Enter pick a result: a video opens its panel, a series opens on the Series screen
+    (`publishStore.openSeries`; the menu's Series shows the list).
+- **Keys** (`hooks/usePublishShortcuts.ts`):
+  - `G` then H Q C S L A J T F I E goes to a screen; `?` shows Publish's keys (`ShortcutsOverlay` picks
+    them in Publish).
+  - Keys stand down while typing, during IME composition, or with a dialog or panel open.
+- **Jobs** (`app/job-maintenance.ts`):
+  - Titles name the episodes when started for chosen videos ("Validate videos: Kismat · Ep 1–3").
+  - Filters: all / running / failed / mine / background (`listJobs` filter + `before` paging).
+  - **Run again** works only for `RERUNNABLE_JOBS` (backup, insights, reconcile, recheck, validate);
+    never a publish.
+  - Finished jobs older than 30 days are pruned at start and hourly. The newest 200 and running jobs
+    always stay.
+- **Activity:** `activity` filters across the whole log (words, also episode names; who; platform;
+  problems only; date range), 200 matches at a time; items show the episode name.
+- **Tests:** `tests/publisher/app/findJobs.test.ts`, `tests/e2e/findThings.test.ts`.
+
 ### Plan for revisions 19–23: the bigger features (0.7.x)
 
 Each release is planned with its corner cases first, then built, tested end to end and released.

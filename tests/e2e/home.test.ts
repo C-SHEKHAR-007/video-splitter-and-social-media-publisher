@@ -57,6 +57,10 @@ describe('Home', () => {
   it('starting from another video with a project open makes a second project, leaving the first alone', async () => {
     // The open project gets a split (two parts).
     await page.getByTestId('source-frames').filter({ hasText: '899' }).waitFor({ timeout: 30_000 })
+    // Reopened from Home: seek keys only move the playhead once the video has loaded.
+    await page.waitForFunction(
+      () => (document.querySelector<HTMLVideoElement>('[data-testid=preview-video]')?.readyState ?? 0) >= 2,
+    )
     await blurInputs(page)
     for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight')
     await page.keyboard.press('s')
