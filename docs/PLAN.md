@@ -739,6 +739,72 @@ Learned from Agentry One's design language and applied across Studio and Publish
   Instagram choose.
 - **Tests:** `tests/publisher/app/covers.test.ts`, `tests/e2e/covers.test.ts`.
 
+### Revision 24: audit fixes (0.7.5)
+An end-to-end audit of main, the publisher, the export engine, Publish and Studio. Every finding was
+reproduced or reasoned through before it was fixed; each fix has a test where one can be written.
+
+**Export**
+- *Fast split cut one GOP off* when the video stream starts later than the file (MKV/MOV with audio
+  first). The offset (format `start_time` vs the first video pts) is measured, cached (`kf2`), added to
+  the seek, and the copy check now also compares the first frame's hash with the source's. VFR is
+  refused in main too.
+- *Design PNG paths with `%`* were read as image sequences: `-f image2 -pattern_type none`.
+- *Audio that starts late* drifted: `aresample=async=1:first_pts=0` before the trim, and the trim is by
+  duration.
+- *SDR BT.2020* sources are converted to bt709 primaries (zscale), not only re-tagged.
+- A finished part is recorded even when Stop was pressed during it; a retry whose hardware encoder has
+  gone falls back to libx264 (noted in history).
+- File names: at most 255 bytes, no leading dot, no trailing space.
+
+**Publishing**
+- An upload re-reads its row and re-plans just before it starts, so an edit, Skip or Hold made while it
+  waited in the queue is respected.
+- Facebook publish and reconcile share one lane (never both at once for a Page).
+- A 5xx answer to an Instagram publish is "unknown": it reconciles before trying again (never twice).
+- A Facebook upload stopped half done (rate limit) shows as overdue, autopilot resumes it, and
+  catch-up retimes it without restarting it. Catch-up applies all or nothing.
+- An Instagram post that is ready waits for its retry time; a scheduled post without a time is
+  reconciled.
+- Registering an export works out whether Instagram needs a re-encode from the file itself.
+- Restore checks the copy (`quick_check`) before swapping; insights count "unsupported" as a failure;
+  the expiry warning and the daily summary don't repeat or go missing across midnight; analytics' days
+  start at midnight in the Page's timezone; settings import cleans series labels.
+- The scheduler stops cleanly (no tick after stop); the publisher logs unhandled rejections; a host
+  restart never leaves a request waiting forever, and "part done" waits for a publisher that is
+  starting.
+
+**Main**
+- Quitting and update hand-over ask without blocking the app; "Keep working" brings the window back.
+- Files opened from a second launch while the window loads are queued, not lost.
+- Progress messages to a closed window are dropped; text files and settings are written atomically and
+  settings writes are serialised; "Open folder" accepts folders only.
+- Notifications stay clickable (kept until clicked) and bring the window forward.
+- The autostart entry escapes paths with spaces and quotes and is refreshed on each start.
+
+**Publish screen**
+- The video panel merges outside changes by version and by content, and only says so for changes made
+  elsewhere.
+- Undo and "Skip older parts" patch Facebook and Instagram separately.
+- Activity and Jobs "Older" follow the first page they were loaded after.
+- Series schedule shows and picks times in the Publish timezone; Apply waits for the preview.
+- `{name}` and `{label}` fill per video; numbering may start at 0.
+- The calendar counts calendar days (DST safe); toasts pause only for the one hovered; the side panel is
+  a dialog (Publish keys stand down while it is open); catch-up can't be applied twice.
+
+**Studio**
+- Clicking a layer under the video or the selected layer's box selects it.
+- Templates fit their layers when the canvas size differs.
+- Undo prunes the selection of layers that are gone and ends the nudge run.
+- Text styles: one damaged entry no longer loses the others; at most 200.
+- SVG images measure correctly.
+- Keys: buttons are not text fields, so shortcuts work after clicking one.
+- Split drag snaps within its range in fast split; the max-length field is one undo step.
+- K resets J/L speed-ups.
+
+**Tests:** fast split (MKV audio first) in `tests/engine`, Instagram 5xx and catch-up of a stalled
+upload in `tests/publisher`, ffmpeg args, file names, caption names, templates and selection in
+`tests/unit`.
+
 ### Plan for revisions 19–23: the bigger features (0.7.x)
 
 Each release is planned with its corner cases first, then built, tested end to end and released.

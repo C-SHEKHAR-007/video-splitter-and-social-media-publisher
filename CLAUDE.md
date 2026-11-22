@@ -2,7 +2,7 @@
 
 Local-only Electron app whose core job is **splitting a video into parts**, and (since 0.5.0) **publishing them to Facebook and Instagram**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
-The full spec is `docs/PLAN.md` (v2 plus revisions 3–23 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
+The full spec is `docs/PLAN.md` (v2 plus revisions 3–24 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
 
 ## Commands
 - `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
@@ -83,3 +83,4 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–23 at the top). Read the 
 - [x] Revision 21 (0.7.2): finding things (Ctrl+K search, G-keys, readable/filtered jobs with Run again and pruning, Activity search across all history)
 - [x] Revision 22 (0.7.3): Studio power tools (several layers, copy/paste across canvases, text styles, stage zoom, safe-area presets, Alt-snap to pauses, J/K/L, speed) and long videos (zoom-following lazy filmstrip, waveform progress, preview-copy banner)
 - [x] Revision 23 (0.7.4): episode covers (Instagram cover frame per video and in bulk; panel save race fixed)
+- [x] Revision 24 (0.7.5): audit fixes (fast split start offset, safe resend and retime, quit dialogs, Publish and Studio fixes)
