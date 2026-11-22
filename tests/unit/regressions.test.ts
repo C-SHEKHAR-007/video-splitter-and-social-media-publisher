@@ -34,7 +34,7 @@ describe('review fixes', () => {
     }
     const graph = buildFfmpegArgs(job)[buildFfmpegArgs(job).indexOf('-filter_complex') + 1]
     // 300 output frames at 30 fps = exactly 10 s; the fade must finish there, not at 10.01 s.
-    expect(graph).toContain('atrim=duration=10,afade=t=in:d=0.01,afade=t=out:st=9.99:d=0.01')
+    expect(graph).toContain('atrim=end=10,afade=t=in:d=0.01,afade=t=out:st=9.99:d=0.01')
   })
 
   it('names a retried subset exactly as in the full export', () => {

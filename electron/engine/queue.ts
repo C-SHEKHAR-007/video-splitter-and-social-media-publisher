@@ -6,8 +6,10 @@ import { MAX_ATTEMPTS, type ExportBatch, type JobState, type QueueState } from '
 import type { MediaInfo } from '@shared/media'
 import type { RunJob, RunManifest } from '@shared/workspace'
 import { appDir } from './appDirs'
+import { availableEncoders } from './capabilities'
 import { writeAtomic } from './cacheFiles'
 import { analyseKeyframes, buildCopyArgs } from './fastSplit'
+import type { KeyframeInfo } from '@shared/export'
 import { buildFfmpegArgs, jobDuration, type RenderJobInput } from './ffmpegArgs'
 import { probe } from './probe'
 import { runFfmpeg } from './runner'
@@ -82,7 +84,7 @@ export class ExportQueue {
       const dirInfo = await stat(batch.projectDir).catch(() => null)
       if (!dirInfo?.isDirectory()) throw new Error(`Project folder not found: ${batch.projectDir}`)
       const info = await probe(batch.sourcePath)
-      if (batch.mode === 'copy') await assertOnKeyframes(batch.sourcePath, info, batch.jobs)
+      const kf = batch.mode === 'copy' ? await assertOnKeyframes(batch.sourcePath, info, batch.jobs) : null
 
       const runDir = await createRunDir(batch.projectDir)
       try {
@@ -129,7 +131,7 @@ export class ExportQueue {
           message: `Export started: ${manifest.jobs.length} part(s), ${describe(manifest)}`,
           run: runDir,
         })
-        return this.begin(runDir, manifest, info, manifest.jobs)
+        return this.begin(runDir, manifest, info, manifest.jobs, kf?.videoStartOffset)
       } catch (err) {
         await rm(runDir, { recursive: true, force: true }) // nothing was exported; leave no empty run behind
         throw err
@@ -149,26 +151,42 @@ export class ExportQueue {
       if (!existsSync(manifest.sourcePath))
         throw new Error(`The video for this export is missing: ${manifest.sourcePath}`)
       const info = await probe(manifest.sourcePath)
-      if (manifest.mode === 'copy') await assertOnKeyframes(manifest.sourcePath, info, todo)
+      const kf = manifest.mode === 'copy' ? await assertOnKeyframes(manifest.sourcePath, info, todo) : null
       for (const job of todo) {
         if (job.frameFile && !existsSync(join(runDir, '.reel', job.frameFile)))
           throw new Error(`The saved design frame for ${job.label} is missing; export it again instead.`)
         job.status = 'waiting'
         delete job.error
       }
+      // The GPU encoder it used may be gone (driver update, another machine): the CPU one does the
+      // same frames and names, where retrying the missing one would only fail three times per part.
+      let note = ''
+      if (manifest.mode === 'reencode' && manifest.encoder !== 'libx264') {
+        const available = await availableEncoders().catch(() => [] as string[])
+        if (!available.includes(manifest.encoder)) {
+          note = ` (${manifest.encoder} isn't available now: using the CPU encoder)`
+          manifest.encoder = 'libx264'
+        }
+      }
       manifest.status = 'running'
       manifest.finishedAt = null
       await writeManifest(runDir, manifest)
       await appendHistory(projectDirOfRun(runDir), {
         type: 'export-retried',
-        message: `Retrying ${todo.length} part(s): ${todo.map((j) => j.label).join(', ')}`,
+        message: `Retrying ${todo.length} part(s): ${todo.map((j) => j.label).join(', ')}${note}`,
         run: runDir,
       })
-      return this.begin(runDir, manifest, info, todo)
+      return this.begin(runDir, manifest, info, todo, kf?.videoStartOffset)
     })
   }
 
-  private begin(runDir: string, manifest: RunManifest, info: MediaInfo, jobs: RunJob[]): string {
+  private begin(
+    runDir: string,
+    manifest: RunManifest,
+    info: MediaInfo,
+    jobs: RunJob[],
+    videoStartOffset?: number,
+  ): string {
     const runs: Run[] = jobs.map((job) => {
       const outputPath = join(runDir, job.fileName)
       if (manifest.mode === 'copy') {
@@ -179,6 +197,7 @@ export class ExportQueue {
           endFrame: job.endFrame,
           includeAudio: manifest.includeAudio,
           outputPath,
+          videoStartOffset,
         })
         return { job, args, outputPath }
       }
@@ -263,13 +282,14 @@ export class ExportQueue {
             }
           },
         })
-        if (this.stopping) return // quitting: the manifest stays "running" and is marked interrupted on launch
-
+        // A part that finished is recorded even while quitting (it would otherwise be deleted and redone).
         if (result.ok) {
           job.status = 'done'
           this.patchJob(job.id, { status: 'done', progress: 1, etaSeconds: 0 })
           break
         }
+        if (this.stopping) return // quitting: the manifest stays "running" and is marked interrupted on launch
+
         if (result.cancelled) {
           job.status = 'cancelled'
           this.patchJob(job.id, { status: 'cancelled', etaSeconds: null })
@@ -347,8 +367,11 @@ async function assertOnKeyframes(
   sourcePath: string,
   info: MediaInfo,
   jobs: { label: string; startFrame: number; endFrame: number }[],
-): Promise<void> {
+): Promise<KeyframeInfo> {
   // Fast split: every cut must be on a keyframe of a file verified to copy without losing frames.
+  // Variable frame rate: frame numbers don't map to timestamps evenly, so cuts would lose frames.
+  if (info.isVfr)
+    throw new Error('This video has a variable frame rate, so it can only be split by re-encoding.')
   const kf = await analyseKeyframes(sourcePath, info)
   if (!kf.copyable) throw new Error(kf.reason ?? 'This video cannot be split without re-encoding')
   const allowed = new Set([...kf.keyframes, info.frameCount])
@@ -359,6 +382,7 @@ async function assertOnKeyframes(
     throw new Error(
       `Not on a keyframe: ${off.map((j) => j.label).join(', ')}. Snap the cuts to keyframes first.`,
     )
+  return kf
 }
 
 function describe(m: RunManifest): string {

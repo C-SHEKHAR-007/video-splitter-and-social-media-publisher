@@ -14,6 +14,11 @@ export interface KeyframeInfo {
   /** Stream copy verified to keep every frame for this file. */
   copyable: boolean
   reason: string | null
+  /**
+   * Seconds the video stream starts after the file's start (an MKV whose audio starts first): keyframe
+   * numbers count from the video's first frame, and a stream-copy seek must add this.
+   */
+  videoStartOffset?: number
 }
 
 export interface ExportJobSpec {

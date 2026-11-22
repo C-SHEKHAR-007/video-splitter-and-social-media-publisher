@@ -63,7 +63,9 @@ describe('buildFfmpegArgs', () => {
 
   it('fades audio in and out by 10 ms', () => {
     const graph = arg(buildFfmpegArgs(base), '-filter_complex')!
-    expect(graph).toContain('[0:a]atrim=duration=10.01,afade=t=in:d=0.01,afade=t=out:st=10:d=0.01')
+    expect(graph).toContain(
+      '[0:a]aresample=async=1:first_pts=0,atrim=end=10.01,afade=t=in:d=0.01,afade=t=out:st=10:d=0.01',
+    )
   })
 
   it('omits fades when disabled', () => {
@@ -80,7 +82,7 @@ describe('buildFfmpegArgs', () => {
   it('adds a silent track for a source without audio', () => {
     const args = buildFfmpegArgs({ ...base, source: { ...base.source, hasAudio: false } })
     expect(args.join(' ')).toContain('-f lavfi -i anullsrc=r=48000:cl=stereo')
-    expect(arg(args, '-filter_complex')).toContain('[2:a]atrim')
+    expect(arg(args, '-filter_complex')).toContain('[2:a]aresample=async=1:first_pts=0,atrim')
   })
 
   it('resamples the frame count when the export fps differs', () => {
@@ -162,5 +164,14 @@ describe('sourceMatrix', () => {
     expect(sourceMatrix('unknown', 1080)).toBe('bt709')
     expect(sourceMatrix('unknown', 720)).toBe('bt709')
     expect(sourceMatrix('unknown', 480)).toBe('bt601')
+  })
+
+  it('brings a BT.2020 (not HDR) source to BT.709 colours, not just its matrix', () => {
+    const graph = arg(
+      buildFfmpegArgs({ ...base, source: { ...base.source, colorSpace: 'bt2020' } }),
+      '-filter_complex',
+    )!
+    expect(graph).toContain('zscale=pin=bt2020:min=bt2020nc:tin=bt709:rin=tv:p=bt709:m=bt709:t=bt709:r=tv')
+    expect(graph).toContain('in_color_matrix=bt709')
   })
 })

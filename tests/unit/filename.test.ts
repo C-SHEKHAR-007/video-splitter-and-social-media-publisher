@@ -41,4 +41,15 @@ describe('uniqueFilenames', () => {
       'a (3).mp4',
     ])
   })
+
+  it('long names stay within what the file system and main accept; no hidden names', () => {
+    const name = formatFilename('{name}_part_{n:02}', {
+      name: 'अ'.repeat(120) + ' story',
+      n: 3,
+      total: 9,
+      part: 'Part 3',
+    })
+    expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(255 - ' (99)'.length)
+    expect(formatFilename('{name}', { name: '... .x', n: 1, total: 1, part: '' })).toBe('x.mp4')
+  })
 })

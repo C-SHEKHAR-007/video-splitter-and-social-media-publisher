@@ -107,9 +107,15 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
   const duration = seconds(frames, source.fps)
   const outFps = output.fps ?? source.fps
   const outFrames = Math.max(1, Math.round(duration * (outFps.num / outFps.den)))
-  // After tone mapping an HDR source it is BT.709.
-  const matrix = source.hdr ? 'bt709' : sourceMatrix(source.colorSpace, source.height)
-  const toneMap = source.hdr ? `${toneMapFilter(source.hdr)},` : ''
+  // After tone mapping an HDR source it is BT.709. A BT.2020 source that isn't HDR needs its colours
+  // (primaries), not just its matrix, brought to BT.709, or the output tagged BT.709 looks shifted.
+  const sdr2020 = !source.hdr && sourceMatrix(source.colorSpace, source.height) === 'bt2020'
+  const matrix = source.hdr || sdr2020 ? 'bt709' : sourceMatrix(source.colorSpace, source.height)
+  const toneMap = source.hdr
+    ? `${toneMapFilter(source.hdr)},`
+    : sdr2020
+      ? 'zscale=pin=bt2020:min=bt2020nc:tin=bt709:rin=tv:p=bt709:m=bt709:t=bt709:r=tv,format=yuv420p,'
+      : ''
   const withAudio = job.includeAudio
 
   // A zoomed video can extend past the canvas; crop to the visible part before padding (PLAN §7.2).
@@ -131,7 +137,20 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
     `[vid][ov]overlay=0:0:eof_action=repeat:format=yuv420,format=yuv420p[vout]`,
   ]
 
-  const inputs = ['-ss', num(start), '-i', source.path, '-i', job.framePngPath]
+  // The design is one still image: "%d" in a folder name ("Sale 50%done") must not read as a numbered
+  // image sequence.
+  const inputs = [
+    '-ss',
+    num(start),
+    '-i',
+    source.path,
+    '-f',
+    'image2',
+    '-pattern_type',
+    'none',
+    '-i',
+    job.framePngPath,
+  ]
   const filters = [...video]
   const maps = ['-map', '[vout]']
 
@@ -149,7 +168,11 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
       job.audioFades && audioDur > FADE * 2
         ? `,afade=t=in:d=${FADE},afade=t=out:st=${num(audioDur - FADE)}:d=${FADE}`
         : ''
-    filters.push(`${audioIn}atrim=duration=${num(audioDur)}${fades},asetpts=N/SR/TB[aout]`)
+    // Kept on the video's clock: audio that starts after the part does (a source whose sound begins late)
+    // is padded with silence from 0, not pulled forward; then cut by timestamp to the video's length.
+    filters.push(
+      `${audioIn}aresample=async=1:first_pts=0,atrim=end=${num(audioDur)}${fades},asetpts=PTS-STARTPTS[aout]`,
+    )
     maps.push('-map', '[aout]')
   }
 

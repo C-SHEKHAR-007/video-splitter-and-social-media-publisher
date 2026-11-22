@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -90,15 +91,51 @@ describe('keyframes', () => {
 
   it('lists H.264 keyframes and verifies stream copy keeps every frame', async () => {
     const kf = await analyseKeyframes(SRC, await probe(SRC))
-    expect(kf).toEqual({ keyframes: [0, 250, 500, 750], copyable: true, reason: null })
+    expect(kf).toEqual({ keyframes: [0, 250, 500, 750], copyable: true, reason: null, videoStartOffset: 0 })
   })
 
   it('refuses open-GOP HEVC, which would drop frames at the cuts', async () => {
     const path = fixture('hevc_open_gop.mp4')
     const kf = await analyseKeyframes(path, await probe(path))
     expect(kf.copyable).toBe(false)
-    expect(kf.reason).toMatch(/drop frames/)
+    expect(kf.reason).toMatch(/exact frames/)
     expect(kf.keyframes.slice(0, 3)).toEqual([0, 60, 120])
+  })
+
+  it('an MKV whose audio starts first: parts still start on their own keyframe', async () => {
+    // AAC in Matroska starts ~23 ms before the video: keyframes count from the video's first frame, the
+    // copy seek from the file's start (it used to land a keyframe early: part 2 was part 1 again).
+    const dir = mkdtempSync(join(tmpdir(), 'reel-mkv-'))
+    const src = join(dir, 'audio-first.mkv')
+    execFileSync('ffmpeg', [
+      ...['-hide_banner', '-loglevel', 'error', '-y'],
+      ...['-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=30:d=4', '-f', 'lavfi', '-i', 'sine=d=4'],
+      ...['-c:v', 'libx264', '-g', '30', '-keyint_min', '30', '-sc_threshold', '0', '-bf', '0'],
+      ...['-c:a', 'aac', src],
+    ])
+    try {
+      const info = await probe(src)
+      const kf = await analyseKeyframes(src, info)
+      expect(kf.copyable).toBe(true)
+      expect(kf.videoStartOffset).toBeGreaterThan(0.01)
+      const out = join(dir, 'part2.mp4')
+      execFileSync('ffmpeg', [
+        ...buildCopyArgs({
+          sourcePath: src,
+          fps: info.fps,
+          startFrame: 30,
+          endFrame: 60,
+          includeAudio: true,
+          outputPath: out,
+          videoStartOffset: kf.videoStartOffset,
+        }).filter((a) => a !== '-progress' && a !== 'pipe:1'),
+      ])
+      const first = frameRaw(out, 0, { scale: [80, 60], gray: true })
+      expect(mse(first, frameRaw(src, 30, { scale: [80, 60], gray: true }))).toBeLessThan(2)
+      expect(mse(first, frameRaw(src, 0, { scale: [80, 60], gray: true }))).toBeGreaterThan(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('caches the analysis', async () => {
@@ -182,7 +219,7 @@ describe('fast split (stream copy)', () => {
   it('rejects a file that cannot be copied exactly', async () => {
     const path = fixture('hevc_open_gop.mp4')
     await expect(new ExportQueue().submit(batch([[0, 60]], { sourcePath: path }))).rejects.toThrow(
-      /drop frames/,
+      /exact frames/,
     )
   })
 })

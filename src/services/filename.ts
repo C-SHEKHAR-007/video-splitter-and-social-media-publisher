@@ -32,10 +32,10 @@ export function truncateBytes(s: string, maxBytes: number): string {
 }
 
 function sanitize(s: string): string {
-  return truncateBytes(
-    s.replace(UNSAFE, '_').replace(/\s+/g, ' ').trim().replace(/^\.+/, ''),
-    MAX_STEM_BYTES,
-  ).trim()
+  // Leading dots and spaces go last too: "... .x" must not become a hidden ".x".
+  return truncateBytes(s.replace(UNSAFE, '_').replace(/\s+/g, ' ').trim(), MAX_STEM_BYTES)
+    .trim()
+    .replace(/^[.\s]+/, '')
 }
 
 /** "{name}_part_{n:02}" → "Drama_part_03.mp4" (PLAN §5). */

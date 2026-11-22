@@ -34,10 +34,12 @@ const dimension = z
   .refine((n) => n % 2 === 0, 'must be even')
 const outputSize = z.object({ width: dimension, height: dimension })
 // A bare file name: no directories, no traversal.
+// Linux allows 255 bytes per name: the window keeps names to 230 + " (NN).mp4" (filename.ts).
 const fileName = z
   .string()
   .min(5)
-  .max(200)
+  .max(255)
+  .refine((n) => Buffer.byteLength(n, 'utf8') <= 255, 'File name too long')
   .regex(/^[^/\\\0]+\.mp4$/, 'Invalid file name')
   .refine((n) => n !== '..' && !n.startsWith('.'), 'Invalid file name')
 

@@ -18,6 +18,10 @@ export function fastSplitBlockers(project: Project): string[] {
   if (e.outputScale !== 1) reasons.push('The export size must be 100%.')
   if (e.fps !== 'source') reasons.push('The frame rate must be the source frame rate.')
   if (source.hdr) reasons.push('HDR video is converted to standard colour, which needs re-encoding.')
+  if (source.isVfr)
+    reasons.push(
+      'This video has a variable frame rate (common from phones): copying would lose frames at the cuts.',
+    )
   return reasons
 }
 

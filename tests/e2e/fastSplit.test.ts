@@ -127,7 +127,7 @@ describe('fast split (no re-encoding)', () => {
   it('refuses a video that would lose frames when copied (open-GOP HEVC)', async () => {
     await importVideo(h, fixture('hevc_open_gop.mp4'), '299')
     await page.keyboard.press('Control+e')
-    await expect.poll(status, { timeout: 60_000 }).toMatch(/would drop frames at the cuts/)
+    await expect.poll(status, { timeout: 60_000 }).toMatch(/wouldn't cut at the exact frames/)
     expect(await page.getByTestId('export-start').isDisabled()).toBe(true)
   })
 })

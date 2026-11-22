@@ -23,6 +23,17 @@ function run(bin: string, args: string[]): Promise<string> {
   })
 }
 
+/** Pure: the video's first timestamp from the same output (null when there is none). */
+export function firstPts(csv: string): number | null {
+  const pts = csv
+    .split('\n')
+    .map((l) => l.trim().split(','))
+    .filter((r) => r.length >= 2 && r[0] !== '' && r[0] !== 'N/A')
+    .map((r) => Number(r[0]))
+    .filter((n) => Number.isFinite(n))
+  return pts.length ? Math.min(...pts) : null
+}
+
 /** Pure: keyframe frame numbers from `ffprobe -show_entries packet=pts_time,flags -of csv=p=0` output. */
 export function parseKeyframes(csv: string, fps: FpsFraction): number[] {
   const rows = csv
@@ -46,12 +57,17 @@ export function buildCopyArgs(job: {
   endFrame: number
   includeAudio: boolean
   outputPath: string
+  /** `KeyframeInfo.videoStartOffset`: where frame 0 is, from the file's start. */
+  videoStartOffset?: number
 }): string[] {
   const frames = job.endFrame - job.startFrame
   if (frames <= 0) throw new Error('A part must contain at least one frame')
   const sec = (f: number) => Number(((f * job.fps.den) / job.fps.num).toFixed(6))
   // Seeking half a frame past the keyframe makes the demuxer start exactly at that keyframe.
-  const seek = Number((sec(job.startFrame) + (0.5 * job.fps.den) / job.fps.num).toFixed(6))
+  // Frames count from the video's first frame; the seek is from the file's start.
+  const seek = Number(
+    (sec(job.startFrame) + (job.videoStartOffset ?? 0) + (0.5 * job.fps.den) / job.fps.num).toFixed(6),
+  )
   return [
     '-hide_banner',
     '-loglevel',
@@ -82,6 +98,26 @@ export function buildCopyArgs(job: {
   ]
 }
 
+/** The checksum of one decoded video frame: the first of `path`, or frame `n` (presentation order). */
+async function frameHash(path: string, n = 0): Promise<string> {
+  const out = await run(binaryPath('ffmpeg'), [
+    '-v',
+    'error',
+    '-i',
+    path,
+    '-map',
+    '0:v:0',
+    ...(n > 0 ? ['-vf', `select=eq(n\\,${n})`] : []),
+    '-frames:v',
+    '1',
+    '-f',
+    'framemd5',
+    '-',
+  ])
+  const line = out.split('\n').find((l) => l.trim() && !l.startsWith('#'))
+  return line?.split(',').pop()?.trim() ?? ''
+}
+
 async function countFrames(path: string): Promise<number> {
   const out = await run(binaryPath('ffprobe'), [
     '-v',
@@ -104,7 +140,7 @@ async function countFrames(path: string): Promise<number> {
  */
 export async function analyseKeyframes(path: string, info: MediaInfo): Promise<KeyframeInfo> {
   const { mtimeMs, size } = await stat(path)
-  const key = createHash('sha1').update(`${path}|${mtimeMs}|${size}|kf1`).digest('hex')
+  const key = createHash('sha1').update(`${path}|${mtimeMs}|${size}|kf2`).digest('hex')
   const cache = join(await appDir('analysis'), `${key}.keyframes.json`)
   try {
     return JSON.parse(await readFile(cache, 'utf8')) as KeyframeInfo
@@ -124,6 +160,23 @@ export async function analyseKeyframes(path: string, info: MediaInfo): Promise<K
     path,
   ])
   const keyframes = parseKeyframes(csv, info.fps).filter((f) => f < info.frameCount)
+  // Where the video starts within the file (seeks are from the file's start).
+  const formatStart = Number(
+    (
+      await run(binaryPath('ffprobe'), [
+        '-v',
+        'error',
+        '-show_entries',
+        'format=start_time',
+        '-of',
+        'csv=p=0',
+        path,
+      ])
+    ).trim(),
+  )
+  const first = firstPts(csv)
+  const videoStartOffset =
+    first !== null && Number.isFinite(formatStart) ? Math.max(0, Number((first - formatStart).toFixed(6))) : 0
   let result: KeyframeInfo
 
   if (keyframes.length < 2) {
@@ -148,6 +201,7 @@ export async function analyseKeyframes(path: string, info: MediaInfo): Promise<K
           endFrame: end,
           includeAudio: false,
           outputPath: out,
+          videoStartOffset,
         }),
         {
           durationSec: 1,
@@ -155,14 +209,16 @@ export async function analyseKeyframes(path: string, info: MediaInfo): Promise<K
         },
       )
       const decoded = r.ok ? await countFrames(out) : -1
-      result =
-        decoded === end - start
-          ? { keyframes, copyable: true, reason: null }
-          : {
-              keyframes,
-              copyable: false,
-              reason: `Copying this ${info.videoCodec.toUpperCase()} video without re-encoding would drop frames at the cuts (it uses open GOPs). Use re-encode.`,
-            }
+      // It must also start on the right frame (a seek landing a keyframe early copies the wrong part
+      // with the right number of frames).
+      const sameStart = decoded === end - start && (await frameHash(out)) === (await frameHash(path, start))
+      result = sameStart
+        ? { keyframes, copyable: true, reason: null, videoStartOffset }
+        : {
+            keyframes,
+            copyable: false,
+            reason: `Copying this ${info.videoCodec.toUpperCase()} video without re-encoding wouldn't cut at the exact frames (open GOPs, or timestamps that don't line up). Use re-encode.`,
+          }
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
