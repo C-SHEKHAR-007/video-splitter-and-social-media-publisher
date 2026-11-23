@@ -663,6 +663,8 @@ export interface AnalyticsView {
   }>
   /** not-granted: analytics access not given; never-synced; no-data: synced, no numbers for this range. */
   insights: 'not-granted' | 'never-synced' | 'no-data' | 'ok'
+  /** Platforms whose numbers Meta refused at the last sync for want of permission. */
+  accessMissing: Array<'facebook' | 'instagram'>
   /** False with a direct Instagram login (it has no insights permission). */
   instagramInsights: boolean
   insightsAvailable: boolean

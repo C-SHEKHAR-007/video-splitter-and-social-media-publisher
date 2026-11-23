@@ -87,6 +87,7 @@ export class LoginController {
           this.pub.settings.set('app.analyticsGranted', 'true')
           // Reads that failed for want of access are tried again.
           this.pub.settings.set('app.insightsFailures', null)
+          this.pub.settings.set('app.insightsNoAccess', null)
         }
         if (opts.withAnalytics && analyticsDeclined) note += ' Analytics access was not granted.'
         this.pub.audit('you', 'facebook-connected', `Connected to Page "${result.page.name}".${note}`)

@@ -12,9 +12,9 @@ import type { JobContext } from './jobs.js'
  * A metric Meta no longer knows fails the whole request (#100), so a failed batch is retried one
  * metric at a time and the names that work are kept.
  */
+// post_impressions_unique is gone for Reels (#100 on v26, checked 2026-11-23).
 export const FB_REEL_METRICS = [
   'blue_reels_play_count',
-  'post_impressions_unique',
   'post_video_avg_time_watched',
   'post_video_social_actions',
 ]
@@ -54,12 +54,39 @@ const DAY = 86_400_000
 /** Failed reads of one post's insights before it is left alone. */
 const MAX_FAILURES = 3
 
+type Platform = 'facebook' | 'instagram'
+
+/**
+ * Meta says the token may not read insights at all (read_insights / instagram_manage_insights
+ * missing): no use asking for the other posts.
+ */
+export function isAccessError(err: unknown): boolean {
+  return (
+    err instanceof FacebookApiError &&
+    (err.details.code === 200 || (err.details.code === 10 && /permission/i.test(err.message)))
+  )
+}
+
+const isUnknownMetric = (err: unknown) =>
+  err instanceof FacebookApiError && err.details.code === 100 && err.details.subcode !== 33
+
+/**
+ * One post's numbers. `unknown` collects the metric names Meta no longer knows, so the rest of the run
+ * doesn't ask for them again. No numbers at all is a failure, so the post isn't read again every run.
+ */
 async function readMetrics(
   client: GraphClient,
   path: string,
   token: string,
-  metrics: string[],
+  wanted: string[],
+  unknown: Set<string>,
 ): Promise<Record<string, number>> {
+  const metrics = wanted.filter((m) => !unknown.has(m))
+  if (!metrics.length) throw new Error('Meta knows none of the metrics asked for')
+  const some = (out: Record<string, number>) => {
+    if (!Object.keys(out).length) throw new Error('Meta returned no numbers for this post')
+    return out
+  }
   const parse = (res: z.infer<typeof InsightsSchema>) => {
     const out: Record<string, number> = {}
     for (const m of res.data) {
@@ -75,25 +102,26 @@ async function readMetrics(
     return out
   }
   try {
-    return parse(await client.get(path, { metric: metrics.join(',') }, InsightsSchema, { token }))
+    return some(parse(await client.get(path, { metric: metrics.join(',') }, InsightsSchema, { token })))
   } catch (err) {
     // 100/33: the post itself is gone (deleted on Meta) — a failure, not a metric Meta renamed.
-    if (
-      !(err instanceof FacebookApiError) ||
-      err.details.code !== 100 ||
-      err.details.subcode === 33 ||
-      metrics.length === 1
-    )
+    if (!isUnknownMetric(err)) throw err
+    if (metrics.length === 1) {
+      unknown.add(metrics[0]!)
       throw err
+    }
     const out: Record<string, number> = {}
     for (const m of metrics) {
       try {
         Object.assign(out, parse(await client.get(path, { metric: m }, InsightsSchema, { token })))
-      } catch {
-        // this metric isn't available for this post
+      } catch (one) {
+        // Meta answers #100 for a whole batch when a permission is missing: the single read says so.
+        if (isAccessError(one)) throw one
+        if (isUnknownMetric(one)) unknown.add(m)
+        // otherwise this metric isn't available for this post
       }
     }
-    return out
+    return some(out)
   }
 }
 
@@ -110,7 +138,7 @@ export async function syncInsights(
   pub: Publisher,
   ctx: JobContext,
   opts: { retryFailed?: boolean } = {},
-): Promise<{ posts: number; failed: number }> {
+): Promise<{ posts: number; failed: number; noAccess: Platform[] }> {
   const page = pub.requirePage()
   const client = pub.client()
   const now = pub.now().getTime()
@@ -130,6 +158,14 @@ export async function syncInsights(
   } catch {
     failures = {}
   }
+  // A platform that said "no permission" waits for access to be granted again (Sync now tries anyway).
+  let noAccess = new Set<Platform>()
+  try {
+    if (!opts.retryFailed)
+      noAccess = new Set(JSON.parse(pub.settings.get('app.insightsNoAccess') ?? '[]') as Platform[])
+  } catch {
+    noAccess = new Set()
+  }
   const due = (videoId: number, platform: string, publishedAt: string) => {
     if ((failures[`${videoId}:${platform}`] ?? 0) >= MAX_FAILURES) return false
     const last = lastSnapshot.get(`${videoId}:${platform}`) ?? 0
@@ -146,7 +182,9 @@ export async function syncInsights(
       (v) => v.fbVideoId && v.publishedAt && v.publishedAt >= since && due(v.id, 'facebook', v.publishedAt),
     )
   // Instagram insights come through the Page token; a direct Instagram login has no insights permission.
-  const ig = (instagramMode(pub) === 'direct' ? [] : listPosts(pub.db, 'instagram')).filter(
+  const ig = (
+    instagramMode(pub) === 'direct' || noAccess.has('instagram') ? [] : listPosts(pub.db, 'instagram')
+  ).filter(
     (p) =>
       p.state === 'PUBLISHED' &&
       p.mediaId &&
@@ -158,6 +196,16 @@ export async function syncInsights(
   let done = 0
   let failed = 0
   const capturedAt = pub.now().toISOString()
+  const unknown = new Map<string[], Set<string>>()
+  const unknownFor = (list: string[]) => unknown.get(list) ?? unknown.set(list, new Set()).get(list)!
+  const lost = (platform: Platform, err: unknown) => {
+    noAccess.add(platform)
+    const name = platform === 'facebook' ? 'Facebook' : 'Instagram'
+    ctx.log(
+      'warn',
+      `${name} doesn't let Reel Studio read the numbers: ${(err as Error).message}. Grant access again in Analytics.`,
+    )
+  }
   const save = (videoId: number, platform: string, metrics: Record<string, number>) => {
     const views = viewsOf(metrics)
     pub.db
@@ -171,7 +219,7 @@ export async function syncInsights(
       .run()
   }
   for (const v of fb) {
-    if (ctx.signal.aborted) break
+    if (ctx.signal.aborted || noAccess.has('facebook')) break
     ctx.progress({ done, total, current: v.filename, phase: 'Facebook' })
     try {
       const metrics = await readMetrics(
@@ -179,10 +227,15 @@ export async function syncInsights(
         `${v.fbVideoId}/video_insights`,
         page.token,
         v.publishTarget === 'REEL' ? FB_REEL_METRICS : FB_VIDEO_METRICS,
+        unknownFor(v.publishTarget === 'REEL' ? FB_REEL_METRICS : FB_VIDEO_METRICS),
       )
-      if (Object.keys(metrics).length) save(v.id, 'facebook', metrics)
+      save(v.id, 'facebook', metrics)
       delete failures[`${v.id}:facebook`]
     } catch (err) {
+      if (isAccessError(err)) {
+        lost('facebook', err)
+        break
+      }
       failed += 1
       failures[`${v.id}:facebook`] = (failures[`${v.id}:facebook`] ?? 0) + 1
       ctx.log('warn', `Facebook insights for #${v.id}: ${(err as Error).message}`, v.id)
@@ -191,13 +244,23 @@ export async function syncInsights(
     await pub.sleep(200) // paced: insights calls count against the app's rate limit
   }
   for (const p of ig) {
-    if (ctx.signal.aborted) break
+    if (ctx.signal.aborted || noAccess.has('instagram')) break
     ctx.progress({ done, total, current: `#${p.videoId}`, phase: 'Instagram' })
     try {
-      const metrics = await readMetrics(client, `${p.mediaId}/insights`, page.token, IG_REEL_METRICS)
-      if (Object.keys(metrics).length) save(p.videoId, 'instagram', metrics)
+      const metrics = await readMetrics(
+        client,
+        `${p.mediaId}/insights`,
+        page.token,
+        IG_REEL_METRICS,
+        unknownFor(IG_REEL_METRICS),
+      )
+      save(p.videoId, 'instagram', metrics)
       delete failures[`${p.videoId}:instagram`]
     } catch (err) {
+      if (isAccessError(err)) {
+        lost('instagram', err)
+        break
+      }
       failed += 1
       failures[`${p.videoId}:instagram`] = (failures[`${p.videoId}:instagram`] ?? 0) + 1
       ctx.log('warn', `Instagram insights for #${p.videoId}: ${(err as Error).message}`, p.videoId)
@@ -207,6 +270,10 @@ export async function syncInsights(
   }
   ctx.progress({ done, total })
   pub.settings.set('app.insightsFailures', Object.keys(failures).length ? JSON.stringify(failures) : null)
+  pub.settings.set('app.insightsNoAccess', noAccess.size ? JSON.stringify([...noAccess]) : null)
+  // Without Facebook's permission nothing can be read: the background sync stops until access is
+  // granted again (Analytics says so and offers the login).
+  if (noAccess.has('facebook')) pub.settings.set('app.analyticsGranted', null)
   pub.settings.set('app.lastInsightsSync', capturedAt)
-  return { posts: done, failed }
+  return { posts: done, failed, noAccess: [...noAccess] }
 }

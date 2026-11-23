@@ -242,10 +242,31 @@ export function AnalyticsScreen() {
 
 const number = (n: number | null) => (n === null ? '—' : n.toLocaleString())
 
-/** Why numbers are missing, and the one thing to do about it. */
-function AccessNote({ data, onSync }: { data: AnalyticsView; onSync: () => void }) {
+/** One more Facebook login, only for reading the numbers (Instagram's too when it is linked). */
+function GrantAccess({ again = false }: { again?: boolean }) {
   const accounts = usePublishQuery('accounts', {}, { live: 'settings' }).data
   const notify = useUiStore((s) => s.notify)
+  return (
+    <Button
+      data-testid="analytics-grant"
+      disabled={!accounts?.facebook.connected}
+      title={accounts?.facebook.connected ? undefined : 'Connect Facebook first'}
+      onClick={() =>
+        void pub('connectFacebook', {
+          withInstagram: accounts?.instagram.connected ?? false,
+          withAnalytics: true,
+        })
+          .then(() => notify('Finish the login in your browser.'))
+          .catch((err: unknown) => notify(errorText(err), 'warn'))
+      }
+    >
+      {again ? 'Grant access again' : 'Grant access'}
+    </Button>
+  )
+}
+
+/** Why numbers are missing, and the one thing to do about it. */
+function AccessNote({ data, onSync }: { data: AnalyticsView; onSync: () => void }) {
   const box = 'flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-muted'
   const igNote = !data.instagramInsights && (
     <p className="text-[12px] text-faint">
@@ -253,6 +274,16 @@ function AccessNote({ data, onSync }: { data: AnalyticsView; onSync: () => void 
       them.
     </p>
   )
+  if (data.insights === 'not-granted' && data.accessMissing.includes('facebook'))
+    return (
+      <div className={box} data-testid="analytics-access">
+        <span className="flex-1">
+          Facebook no longer lets Reel Studio read the numbers: the access was removed, or a later login
+          didn’t include it. Syncing has stopped until you grant it again.
+        </span>
+        <GrantAccess again />
+      </div>
+    )
   if (data.insights === 'not-granted')
     return (
       <div className={box} data-testid="analytics-access">
@@ -260,23 +291,19 @@ function AccessNote({ data, onSync }: { data: AnalyticsView; onSync: () => void 
           Views, reach and engagement need analytics access: one more Facebook login, only for reading the
           numbers. Everything else here comes from your own data.
         </span>
-        <Button
-          data-testid="analytics-grant"
-          disabled={!accounts?.facebook.connected}
-          title={accounts?.facebook.connected ? undefined : 'Connect Facebook first'}
-          onClick={() =>
-            void pub('connectFacebook', {
-              withInstagram: accounts?.instagram.connected ?? false,
-              withAnalytics: true,
-            })
-              .then(() => notify('Finish the login in your browser.'))
-              .catch((err: unknown) => notify(errorText(err), 'warn'))
-          }
-        >
-          Grant access
-        </Button>
+        <GrantAccess />
       </div>
     )
+  const igMissing = data.accessMissing.includes('instagram') && (
+    <div className={box} data-testid="analytics-access-instagram">
+      <span className="flex-1">
+        Instagram doesn’t let Reel Studio read its numbers yet (the Instagram insights permission is missing).
+        Facebook numbers still sync.
+      </span>
+      <GrantAccess again />
+    </div>
+  )
+  if (igMissing && data.insights !== 'never-synced') return igMissing
   if (data.insights === 'never-synced')
     return (
       <div className={box} data-testid="analytics-access">

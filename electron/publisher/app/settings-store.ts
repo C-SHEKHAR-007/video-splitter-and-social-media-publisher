@@ -35,6 +35,8 @@ export type InternalKey =
   | 'app.notified'
   // Insights that keep failing (a post deleted on Meta): skipped after 3 failures.
   | 'app.insightsFailures'
+  // Platforms whose insights Meta refused for want of permission (JSON list); cleared by a new grant.
+  | 'app.insightsNoAccess'
 
 const SHOWN = new Set<string>(PUBLISHING_SETTING_KEYS)
 

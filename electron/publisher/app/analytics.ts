@@ -257,6 +257,12 @@ export function analytics(pub: Publisher, days: number): AnalyticsView {
 
   const granted = pub.settings.get('app.analyticsGranted') === 'true'
   const lastSync = pub.settings.get('app.lastInsightsSync') ?? null
+  let accessMissing: AnalyticsView['accessMissing'] = []
+  try {
+    accessMissing = JSON.parse(pub.settings.get('app.insightsNoAccess') ?? '[]') as typeof accessMissing
+  } catch {
+    accessMissing = []
+  }
   const insights: AnalyticsView['insights'] = !granted
     ? 'not-granted'
     : !lastSync
@@ -301,6 +307,7 @@ export function analytics(pub: Publisher, days: number): AnalyticsView {
     topPosts,
     series,
     insights,
+    accessMissing,
     instagramInsights: instagramMode(pub) !== 'direct',
     insightsAvailable: withViews.length > 0,
     lastInsightsSync: lastSync,

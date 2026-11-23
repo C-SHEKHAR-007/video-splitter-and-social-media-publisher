@@ -160,10 +160,101 @@ describe('analytics', () => {
       const id = startInsights(ctx.pub, by)
       await ctx.pub.jobs.wait(id)
       sql('DELETE FROM post_metrics') // make every post due again
-      return ctx.pub.jobs.get(id)!.result as { posts: number; failed: number }
+      return ctx.pub.jobs.get(id)!.result as { posts: number; failed: number; noAccess: string[] }
     }
     for (let i = 0; i < 3; i++) expect((await run('scheduler')).failed).toBe(1)
-    expect(await run('scheduler')).toEqual({ posts: 1, failed: 0 })
+    expect(await run('scheduler')).toMatchObject({ posts: 1, failed: 0 })
     expect((await run('you')).failed).toBe(1)
+  })
+  // What Meta really answers (2026-11-23): a token without read_insights gets #100 for a batch and #200
+  // for one metric; Instagram says #10 "does not have permission".
+  const metaError = (message: string, code: number) =>
+    new Response(JSON.stringify({ error: { message, code, type: 'OAuthException' } }), {
+      status: code === 200 ? 403 : 400,
+      headers: { 'content-type': 'application/json' },
+    })
+  /** Mock Meta with `answer` in front of the insights calls; counts those calls. */
+  async function withInsights(answer: (path: string, metric: string) => Response | undefined) {
+    const meta = createMockMeta({ latencyMs: 0 })
+    const calls: string[] = []
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (/\/(video_insights|insights)$/.test(url.pathname) && !url.pathname.includes('/me/')) {
+        const metric = url.searchParams.get('metric') ?? ''
+        calls.push(`${url.pathname.split('/').slice(-2).join('/')}?${metric}`)
+        const r = answer(url.pathname, metric)
+        if (r) return r
+      }
+      return meta.fetch(input, init)
+    }
+    const vs = await library(['a.mp4', 'b.mp4', 'c.mp4'], { fetch, openUrl: meta.openUrl })
+    await ctx.connect()
+    ctx.pub.settings.set('app.analyticsGranted', 'true')
+    vs.forEach((v, i) => publish(v.id, 1, 9 + i))
+    return { vs, calls }
+  }
+  const sync = async (by: 'scheduler' | 'you' = 'scheduler') => {
+    const { startInsights } = await import('../../../electron/publisher/app/tasks.js')
+    const id = startInsights(ctx.pub, by)
+    await ctx.pub.jobs.wait(id)
+    return ctx.pub.jobs.get(id)!.result as { posts: number; failed: number; noAccess: string[] }
+  }
+
+  it('Facebook access gone: asks once, stops the sync, and Analytics offers to grant it again', async () => {
+    const { calls } = await withInsights((_path, metric) =>
+      metric.includes(',')
+        ? metaError('(#100) The value must be a valid insights metric', 100)
+        : metaError('(#200) read_insights permission missing', 200),
+    )
+    expect(await sync()).toMatchObject({ failed: 0, noAccess: ['facebook'] })
+    // One post: the batch, then single metrics until the first says "permission" — not every post.
+    expect(new Set(calls.map((c) => c.split('/')[0])).size).toBe(1)
+    expect(ctx.pub.settings.get('app.analyticsGranted')).toBeUndefined()
+    const view = await ctx.call('analytics', { days: 30 })
+    expect(view).toMatchObject({ insights: 'not-granted', accessMissing: ['facebook'] })
+    expect(ctx.pub.settings.get('app.insightsFailures')).toBeUndefined() // not blamed on the posts
+  })
+
+  it('no numbers is a failure (left alone after three), and a metric Meta dropped is asked once a run', async () => {
+    const { calls } = await withInsights((path, metric) => {
+      if (path.includes('fb-1/')) return new Response(JSON.stringify({ data: [] }), { status: 200 })
+      if (metric.includes('blue_reels_play_count') && metric.includes(','))
+        return metaError('(#100) The value must be a valid insights metric', 100)
+      if (metric === 'post_video_social_actions')
+        return metaError('(#100) The value must be a valid insights metric', 100)
+      return undefined
+    })
+    const first = await sync()
+    expect(first).toMatchObject({ posts: 3, failed: 1, noAccess: [] })
+    expect(calls.filter((c) => c.endsWith('?post_video_social_actions'))).toHaveLength(1)
+    const saved = ctx.pub.handle.sqlite.prepare('SELECT DISTINCT video_id FROM post_metrics').all()
+    expect(saved).toHaveLength(2)
+    for (let i = 0; i < 2; i++) {
+      sql('DELETE FROM post_metrics')
+      expect((await sync()).failed).toBe(1)
+    }
+    sql('DELETE FROM post_metrics')
+    expect(await sync()).toMatchObject({ posts: 2, failed: 0 })
+  })
+  it('Instagram alone refused: Facebook keeps syncing, Instagram waits for a new grant', async () => {
+    const { vs, calls } = await withInsights((path) =>
+      path.endsWith('/insights') && !path.endsWith('video_insights')
+        ? metaError('(#10) Application does not have permission for this action', 10)
+        : undefined,
+    )
+    for (const v of vs)
+      sql(
+        "INSERT INTO platform_posts (video_id, platform, state, media_id, published_at) VALUES (?, 'instagram', 'PUBLISHED', ?, ?)",
+        v.id,
+        `ig-${v.id}`,
+        new Date().toISOString(),
+      )
+    expect(await sync()).toMatchObject({ posts: 3, failed: 0, noAccess: ['instagram'] }) // one Instagram try, not counted
+    expect(ctx.pub.settings.get('app.analyticsGranted')).toBe('true')
+    expect((await ctx.call('analytics', { days: 30 })).accessMissing).toEqual(['instagram'])
+    sql('DELETE FROM post_metrics')
+    const before = calls.filter((c) => c.includes('ig-')).length
+    expect(await sync()).toMatchObject({ posts: 3, noAccess: ['instagram'] })
+    expect(calls.filter((c) => c.includes('ig-')).length).toBe(before)
   })
 })
