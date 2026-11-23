@@ -764,6 +764,12 @@ nothing was ever saved.
     names. `total_video_impressions_unique` is gone too.
   - `catch-up.test.ts` used a fixed 20:00 posting time and failed in the evening; its times are now a
     few hours from the moment the tests run.
+- **0.7.8, logging in to a business Page:** "Grant analytics access" failed with "this account has no
+  role on them". The Page belongs to a business portfolio, so `/me/accounts` is empty, and the fallback
+  read of the shared Page asked for `tasks`, which exists only on `/me/accounts` (#100 "nonexisting
+  field"). It was swallowed, so every in-app login to such a Page failed (the Page had been connected
+  through reel-cli's token). The fallback now reads `id,name,access_token` and takes the Page token as
+  leave to post. Mock Meta now refuses `tasks` on a Page, as Meta does.
 - **Tests:** `tests/publisher/app/analytics.test.ts` (Facebook gone, Instagram alone, empty answers,
   dropped metric).
 
