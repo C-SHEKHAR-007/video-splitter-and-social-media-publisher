@@ -125,15 +125,11 @@ export function createMockMeta(
                 ],
         },
       }
+    // Like Meta: `tasks` exists only on /me/accounts, never on the Page itself.
+    if (path === MOCK_PAGE.id && p.fields?.split(',').includes('tasks'))
+      return err('(#100) Tried accessing nonexisting field (tasks)')
     if (path === MOCK_PAGE.id && p.fields?.includes('access_token'))
-      return {
-        body: {
-          id: MOCK_PAGE.id,
-          name: MOCK_PAGE.name,
-          access_token: MOCK_PAGE.token,
-          tasks: ['CREATE_CONTENT'],
-        },
-      }
+      return { body: { id: MOCK_PAGE.id, name: MOCK_PAGE.name, access_token: MOCK_PAGE.token } }
     if (path === MOCK_PAGE.id)
       return {
         body: {

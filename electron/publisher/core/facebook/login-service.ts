@@ -121,21 +121,16 @@ export async function pagesForLogin(
   const direct: FacebookPage[] = []
   for (const id of shared) {
     try {
-      direct.push(
-        await client.get(
-          id,
-          { fields: 'id,name,access_token,tasks' },
-          z
-            .object({
-              id: z.string(),
-              name: z.string(),
-              access_token: z.string(),
-              tasks: z.array(z.string()).default([]),
-            })
-            .loose(),
-          { token: userToken },
-        ),
+      // `tasks` exists only on /me/accounts: asking a Page for it fails (#100). Facebook hands out a
+      // Page token only to someone with a role on the Page, and pages_manage_posts was granted for it,
+      // so the token is taken as leave to post (Verify and the first publish confirm it).
+      const page = await client.get(
+        id,
+        { fields: 'id,name,access_token' },
+        z.object({ id: z.string(), name: z.string(), access_token: z.string() }).loose(),
+        { token: userToken },
       )
+      direct.push({ ...page, tasks: ['CREATE_CONTENT'] })
     } catch {
       // shared but not readable with this login (no role on it): left out
     }
