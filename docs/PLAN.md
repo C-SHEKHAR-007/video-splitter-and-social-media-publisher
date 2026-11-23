@@ -739,6 +739,27 @@ Learned from Agentry One's design language and applied across Studio and Publish
   Instagram choose.
 - **Tests:** `tests/publisher/app/covers.test.ts`, `tests/e2e/covers.test.ts`.
 
+### Revision 25: insights that stop when access is gone (0.7.6)
+Found on the real Page (2026-11-23): every open started "Sync insights" over all ~110 posts, and
+nothing was ever saved.
+- **Cause:** the Page token had neither `read_insights` nor `instagram_manage_insights` (the Page was
+  reconnected through a login without them), but `app.analyticsGranted` stayed true. Meta answers a
+  batch with "#100 not a valid metric" and only a single metric with "#200 permission missing"; the
+  per-metric fallback swallowed that, so each post came back empty, nothing was saved, and every post
+  looked never synced (about 300 Graph calls a run). Instagram answered "#10 no permission" per post.
+- **Now:**
+  - A permission answer (#200, or #10 that says "permission") stops that platform for the run; it isn't
+    counted against the posts. It is remembered in `app.insightsNoAccess`.
+  - Facebook refused: `analyticsGranted` is cleared, the background sync stops, and Analytics says
+    the access is gone, with **Grant access again**.
+  - Instagram refused: Facebook keeps syncing; Instagram waits, with its own note and button.
+  - A new analytics grant clears both; **Sync now** tries everything again.
+  - No numbers at all counts as a failure (left alone after three), so a post isn't re-read every run.
+  - A metric Meta no longer knows is asked once a run, not for every post. `post_impressions_unique` is
+    gone for Reels (checked on v26).
+- **Tests:** `tests/publisher/app/analytics.test.ts` (Facebook gone, Instagram alone, empty answers,
+  dropped metric).
+
 ### Revision 24: audit fixes (0.7.5)
 An end-to-end audit of main, the publisher, the export engine, Publish and Studio. Every finding was
 reproduced or reasoned through before it was fixed; each fix has a test where one can be written.
