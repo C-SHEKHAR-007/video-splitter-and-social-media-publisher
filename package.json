@@ -1,6 +1,6 @@
 {
   "name": "reel-studio",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "private": true,
   "description": "Split videos into parts, with a free canvas, video placement and overlays",
   "main": "out/main/index.js",
