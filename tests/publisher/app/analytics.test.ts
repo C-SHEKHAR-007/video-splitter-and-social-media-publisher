@@ -201,10 +201,13 @@ describe('analytics', () => {
   }
 
   it('Facebook access gone: asks once, stops the sync, and Analytics offers to grant it again', async () => {
+    let refused = true
     const { calls } = await withInsights((_path, metric) =>
-      metric.includes(',')
-        ? metaError('(#100) The value must be a valid insights metric', 100)
-        : metaError('(#200) read_insights permission missing', 200),
+      !refused
+        ? undefined
+        : metric.includes(',')
+          ? metaError('(#100) The value must be a valid insights metric', 100)
+          : metaError('(#200) read_insights permission missing', 200),
     )
     expect(await sync()).toMatchObject({ failed: 0, noAccess: ['facebook'] })
     // One post: the batch, then single metrics until the first says "permission" — not every post.
@@ -213,6 +216,13 @@ describe('analytics', () => {
     const view = await ctx.call('analytics', { days: 30 })
     expect(view).toMatchObject({ insights: 'not-granted', accessMissing: ['facebook'] })
     expect(ctx.pub.settings.get('app.insightsFailures')).toBeUndefined() // not blamed on the posts
+
+    // Granted again outside the app (the token it has gains the permission): Sync now reads the numbers,
+    // and the app counts access as granted again, so the background sync resumes.
+    refused = false
+    expect(await sync('you')).toMatchObject({ posts: 3, failed: 0, noAccess: [] })
+    expect(ctx.pub.settings.get('app.analyticsGranted')).toBe('true')
+    expect(await ctx.call('analytics', { days: 30 })).toMatchObject({ insights: 'ok', accessMissing: [] })
   })
 
   it('no numbers is a failure (left alone after three), and a metric Meta dropped is asked once a run', async () => {
@@ -256,5 +266,18 @@ describe('analytics', () => {
     const before = calls.filter((c) => c.includes('ig-')).length
     expect(await sync()).toMatchObject({ posts: 3, noAccess: ['instagram'] })
     expect(calls.filter((c) => c.includes('ig-')).length).toBe(before)
+  })
+  it('a Page video Facebook turned into a Reel is read with the Reel metrics', async () => {
+    const { vs } = await withInsights((_path, metric) =>
+      metric.startsWith('total_video')
+        ? new Response(JSON.stringify({ data: [] }), { status: 200 })
+        : undefined,
+    )
+    sql("UPDATE videos SET publish_target = 'VIDEO' WHERE id = ?", vs[0]!.id)
+    expect(await sync()).toMatchObject({ posts: 3, failed: 0 })
+    const row = ctx.pub.handle.sqlite
+      .prepare("SELECT metrics FROM post_metrics WHERE video_id = ? AND platform = 'facebook'")
+      .get(vs[0]!.id) as { metrics: string }
+    expect(JSON.parse(row.metrics)).toHaveProperty('blue_reels_play_count')
   })
 })

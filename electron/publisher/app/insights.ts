@@ -18,11 +18,8 @@ export const FB_REEL_METRICS = [
   'post_video_avg_time_watched',
   'post_video_social_actions',
 ]
-export const FB_VIDEO_METRICS = [
-  'total_video_views',
-  'total_video_impressions_unique',
-  'total_video_avg_time_watched',
-]
+// total_video_impressions_unique is gone too (#100 on v26, checked 2026-11-23).
+export const FB_VIDEO_METRICS = ['total_video_views', 'total_video_avg_time_watched']
 export const IG_REEL_METRICS = [
   'views',
   'reach',
@@ -195,6 +192,7 @@ export async function syncInsights(
   const total = fb.length + ig.length
   let done = 0
   let failed = 0
+  let readSome = false
   const capturedAt = pub.now().toISOString()
   const unknown = new Map<string[], Set<string>>()
   const unknownFor = (list: string[]) => unknown.get(list) ?? unknown.set(list, new Set()).get(list)!
@@ -222,14 +220,19 @@ export async function syncInsights(
     if (ctx.signal.aborted || noAccess.has('facebook')) break
     ctx.progress({ done, total, current: v.filename, phase: 'Facebook' })
     try {
-      const metrics = await readMetrics(
-        client,
-        `${v.fbVideoId}/video_insights`,
-        page.token,
-        v.publishTarget === 'REEL' ? FB_REEL_METRICS : FB_VIDEO_METRICS,
-        unknownFor(v.publishTarget === 'REEL' ? FB_REEL_METRICS : FB_VIDEO_METRICS),
-      )
+      const read = (list: string[]) =>
+        readMetrics(client, `${v.fbVideoId}/video_insights`, page.token, list, unknownFor(list))
+      // Facebook makes a vertical Page video a Reel: its numbers are then under the Reel names.
+      const metrics =
+        v.publishTarget === 'REEL'
+          ? await read(FB_REEL_METRICS)
+          : await read(FB_VIDEO_METRICS).catch((err: unknown) => {
+              if (isAccessError(err)) throw err
+              return read(FB_REEL_METRICS)
+            })
       save(v.id, 'facebook', metrics)
+      readSome = true
+      noAccess.delete('facebook')
       delete failures[`${v.id}:facebook`]
     } catch (err) {
       if (isAccessError(err)) {
@@ -255,6 +258,7 @@ export async function syncInsights(
         unknownFor(IG_REEL_METRICS),
       )
       save(p.videoId, 'instagram', metrics)
+      readSome = true
       delete failures[`${p.videoId}:instagram`]
     } catch (err) {
       if (isAccessError(err)) {
@@ -274,6 +278,9 @@ export async function syncInsights(
   // Without Facebook's permission nothing can be read: the background sync stops until access is
   // granted again (Analytics says so and offers the login).
   if (noAccess.has('facebook')) pub.settings.set('app.analyticsGranted', null)
+  // Numbers came back, so the access is there, however it was granted (also outside the app, which
+  // updates the token it already has): the background sync runs again.
+  else if (readSome) pub.settings.set('app.analyticsGranted', 'true')
   pub.settings.set('app.lastInsightsSync', capturedAt)
   return { posts: done, failed, noAccess: [...noAccess] }
 }
