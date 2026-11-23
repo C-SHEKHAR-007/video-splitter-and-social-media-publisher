@@ -16,13 +16,12 @@ describe('catch-up: push the rest back', () => {
   })
 
   const TZ = 'Asia/Kolkata'
-  const at8 = (dayOffset: number) =>
-    DateTime.now()
-      .setZone(TZ)
-      .set({ hour: 20, minute: 0, second: 0, millisecond: 0 })
-      .plus({ days: dayOffset })
-  /** Days needed for the post two days ago at 20:00 to be at least 10 minutes ahead. */
-  const expectedDays = () => (at8(0).toMillis() > Date.now() + 10 * 60_000 ? 2 : 3)
+  // The daily posting time, a few hours from now: today's slot is always ahead, whatever the hour the
+  // tests run (a fixed 20:00 failed in the evening).
+  const base = DateTime.now().setZone(TZ).startOf('hour').plus({ hours: 3 })
+  const slot = (dayOffset: number) => base.plus({ days: dayOffset })
+  /** Days needed for the post two days ago to be at least 10 minutes ahead. */
+  const expectedDays = () => (slot(0).toMillis() > Date.now() + 10 * 60_000 ? 2 : 3)
 
   async function library(n: number) {
     ctx = makeService({ probe: async () => mediaInfo({ durationS: 40 }) })
@@ -54,14 +53,14 @@ describe('catch-up: push the rest back', () => {
 
   it('Instagram: keeps order and spacing; failed and skipped posts stay', async () => {
     const ids = await library(5)
-    // One a day at 20:00: episodes 1 and 2 missed, 3 and 4 still ahead, 5 skipped.
+    // One a day: episodes 1 and 2 missed, 3 and 4 still ahead, 5 skipped.
     for (const [i, id] of ids.entries())
       await ctx.call('bulkUpdate', {
         ids: [id],
         patch: {
           instagram: {
             action: 'SCHEDULE',
-            scheduledAt: at8(i + 1)
+            scheduledAt: slot(i + 1)
               .toUTC()
               .toISO()!,
           },
@@ -70,7 +69,7 @@ describe('catch-up: push the rest back', () => {
     for (const [i, id] of ids.entries())
       sql(
         'UPDATE platform_posts SET scheduled_at = ? WHERE video_id = ?',
-        at8(i - 2)
+        slot(i - 2)
           .toUTC()
           .toISO(),
         id,
@@ -89,12 +88,12 @@ describe('catch-up: push the rest back', () => {
       'Kismat · Ep 4',
     ])
     // Nothing saved by a preview.
-    expect(findPost(ctx.pub.db, ids[0]!, 'instagram')?.scheduledAt).toBe(at8(-2).toUTC().toISO())
+    expect(findPost(ctx.pub.db, ids[0]!, 'instagram')?.scheduledAt).toBe(slot(-2).toUTC().toISO())
 
     await ctx.call('catchUp', { action: 'push-back', ids: [ids[0]!, ids[1]!], apply: true })
     for (let i = 0; i < 4; i++)
       expect(findPost(ctx.pub.db, ids[i]!, 'instagram')?.scheduledAt).toBe(
-        at8(i - 2 + days)
+        slot(i - 2 + days)
           .toUTC()
           .toISO(),
       )
@@ -107,7 +106,7 @@ describe('catch-up: push the rest back', () => {
     for (const [i, id] of ids.entries())
       sql(
         "UPDATE videos SET action = 'SCHEDULE', state = 'READY', scheduled_at = ? WHERE id = ?",
-        at8(i - 1)
+        slot(i - 1)
           .toUTC()
           .toISO(),
         id,
@@ -131,7 +130,7 @@ describe('catch-up: push the rest back', () => {
     })
     expect(r.applied).toBe(true)
     const rows = (await ctx.call('listVideos', {})).items.sort((a, b) => a.filename.localeCompare(b.filename))
-    expect(rows[2]!.scheduledAt).toBe(at8(1).toUTC().toISO())
+    expect(rows[2]!.scheduledAt).toBe(slot(1).toUTC().toISO())
     expect(Date.parse(rows[0]!.scheduledAt!)).toBeGreaterThan(Date.now())
     expect(Date.parse(rows[1]!.scheduledAt!) - Date.parse(rows[0]!.scheduledAt!)).toBe(86_400_000)
   })
