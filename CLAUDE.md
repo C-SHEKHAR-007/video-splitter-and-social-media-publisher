@@ -84,4 +84,4 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–25 at the top). Read the 
 - [x] Revision 22 (0.7.3): Studio power tools (several layers, copy/paste across canvases, text styles, stage zoom, safe-area presets, Alt-snap to pauses, J/K/L, speed) and long videos (zoom-following lazy filmstrip, waveform progress, preview-copy banner)
 - [x] Revision 23 (0.7.4): episode covers (Instagram cover frame per video and in bulk; panel save race fixed)
 - [x] Revision 24 (0.7.5): audit fixes (fast split start offset, safe resend and retime, quit dialogs, Publish and Studio fixes)
-- [x] Revision 25 (0.7.6): insights stop when Meta access is gone (Grant access again), no re-reading every post
+- [x] Revision 25 (0.7.6–0.7.7): insights stop when Meta access is gone (Grant access again), no re-reading every post; a successful read counts as granted

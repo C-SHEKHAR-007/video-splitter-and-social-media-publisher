@@ -757,6 +757,13 @@ nothing was ever saved.
   - No numbers at all counts as a failure (left alone after three), so a post isn't re-read every run.
   - A metric Meta no longer knows is asked once a run, not for every post. `post_impressions_unique` is
     gone for Reels (checked on v26).
+- **0.7.7, after the real grant:** the permissions were added to the Meta app and reached the existing
+  token without a login through the app, so `analyticsGranted` stayed off (banner, no background sync)
+  while Sync now read 117 posts. A sync that reads numbers now sets `analyticsGranted` itself.
+  - A Page video Facebook turned into a Reel has empty Page-video metrics: it is read with the Reel
+    names. `total_video_impressions_unique` is gone too.
+  - `catch-up.test.ts` used a fixed 20:00 posting time and failed in the evening; its times are now a
+    few hours from the moment the tests run.
 - **Tests:** `tests/publisher/app/analytics.test.ts` (Facebook gone, Instagram alone, empty answers,
   dropped metric).
 
