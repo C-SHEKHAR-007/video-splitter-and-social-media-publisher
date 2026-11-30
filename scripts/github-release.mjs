@@ -14,7 +14,7 @@ const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const tag = `v${version}`
 const dir = join(process.env.RELEASES_DIR || join(homedir(), 'Releases'), 'reel-studio', version)
 const notesFile = join(root, 'docs', 'releases', `${tag}.md`)
-const files = [`reel-studio_${version}_amd64.deb`, `Reel Studio-${version}.AppImage`, 'SHA256SUMS']
+const files = [`reel-studio_${version}_amd64.deb`, `reel-studio-${version}.AppImage`, 'SHA256SUMS']
 
 const run = (cmd, args, opts = {}) =>
   (execFileSync(cmd, args, { cwd: root, encoding: 'utf8', ...opts }) ?? '').trim()
@@ -31,7 +31,7 @@ if (!existsSync(notesFile)) fail(`Missing release notes: docs/releases/${tag}.md
 // 2. The files are the ones that were archived.
 const sums = readFileSync(join(dir, 'SHA256SUMS'), 'utf8')
 for (const line of sums.trim().split('\n')) {
-  // "<hash>  <name>": the AppImage's name has a space in it.
+  // "<hash>  <name>" (a name may contain spaces).
   const [, hash, name] =
     /^([0-9a-f]{64}) {2}(.+)$/.exec(line) ?? fail(`Unreadable line in SHA256SUMS: ${line}`)
   const actual = createHash('sha256')

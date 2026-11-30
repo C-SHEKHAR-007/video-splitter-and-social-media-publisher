@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-const files = [`reel-studio_${version}_amd64.deb`, `Reel Studio-${version}.AppImage`].map((f) =>
+const files = [`reel-studio_${version}_amd64.deb`, `reel-studio-${version}.AppImage`].map((f) =>
   join(root, 'dist', f),
 )
 const dest = join(process.env.RELEASES_DIR || join(homedir(), 'Releases'), 'reel-studio', version)

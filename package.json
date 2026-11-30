@@ -118,6 +118,9 @@
         "mimeType": "application/x-reel-studio-project"
       }
     ],
+    "appImage": {
+      "artifactName": "${name}-${version}.${ext}"
+    },
     "deb": {
       "depends": [
         "ffmpeg",
