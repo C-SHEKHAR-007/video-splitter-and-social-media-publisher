@@ -12,20 +12,34 @@ a publish plan.
 - Spec and build log: [`docs/PLAN.md`](docs/PLAN.md) (§0 lists every design decision and the fixes)
 - Rules for contributors and Claude: [`CLAUDE.md`](CLAUDE.md)
 
-## Install (Ubuntu)
+## Download
+
+Get the latest version from **[Releases](https://github.com/C-SHEKHAR-007/video-splitter-and-social-media-publisher/releases/latest)**
+(64-bit Linux: Ubuntu 22.04+, Debian 12+, Linux Mint 21+).
 
 ```bash
-npm install && npm run dist                        # builds dist/reel-studio_<version>_amd64.deb and an AppImage
-sudo apt install ./dist/reel-studio_0.5.0_amd64.deb   # pulls in ffmpeg and libsecret; sets up the sandbox (AppArmor on 24.04+)
+sudo apt install ./reel-studio_<version>_amd64.deb   # also installs ffmpeg and libsecret
 ```
 
-**Releases.** `dist/` is rewritten by every build, so released installers are kept outside it:
+On other distributions, use the AppImage (`chmod +x`, then run it) and install `ffmpeg` yourself. Each
+release lists its SHA-256 checksums.
 
-1. Bump `version` in `package.json`.
+## Build from source (Ubuntu)
+
+```bash
+npm install && npm run dist                              # builds dist/reel-studio_<version>_amd64.deb and an AppImage
+sudo apt install ./dist/reel-studio_<version>_amd64.deb  # pulls in ffmpeg and libsecret; sets up the sandbox (AppArmor on 24.04+)
+```
+
+**Making a release.** `dist/` is rewritten by every build, so released installers are kept outside it:
+
+1. Bump `version` in `package.json` and write the notes in `docs/releases/v<version>.md`.
 2. Run `npm run release`. It builds, then copies the `.deb` and AppImage to
    `~/Releases/reel-studio/<version>/` with a `SHA256SUMS` file, and never overwrites an archived version.
-3. Tag the release commit: `git tag -a v<version> -m "Reel Studio <version>"`. Tags `v0.2.0`–`v0.4.0`
-   mark the earlier releases.
+3. Commit, tag the release commit `v<version>`, and push both: `git push origin main v<version>`.
+4. Run `npm run release:github` (needs `gh auth login`). It checks that the tag is pushed and the files
+   match their checksums, then publishes the GitHub Release with the installers, `SHA256SUMS` and the
+   notes. It never replaces a published release.
 
 Then start **Reel Studio** from the app grid. Double-clicking a `.reelproj` file opens it.
 

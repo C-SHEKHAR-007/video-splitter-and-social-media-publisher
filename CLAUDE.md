@@ -17,6 +17,7 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–25 at the top). Read the 
 - `npm run build`: production build into `out/`
 - `npm run dist`: `.deb` + AppImage into `dist/` · `npm run test:packaged`: smoke-test the packaged `app.asar`
 - `npm run release`: dist, then archive the installers to `~/Releases/reel-studio/<version>/` (refuses to overwrite). Tag each release `v<version>` on its release commit.
+- `npm run release:github`: publish the archived release as a GitHub Release (`gh`; notes from `docs/releases/v<version>.md`). Push `main` and the tag first; it never replaces a published release.
 
 ## Layout
 - `electron/`: main process (Node) and preload. `electron/engine/` is framework-free Node (probe, ffmpeg args, runner, queue).
@@ -85,3 +86,4 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–25 at the top). Read the 
 - [x] Revision 23 (0.7.4): episode covers (Instagram cover frame per video and in bulk; panel save race fixed)
 - [x] Revision 24 (0.7.5): audit fixes (fast split start offset, safe resend and retime, quit dialogs, Publish and Studio fixes)
 - [x] Revision 25 (0.7.6–0.7.7): insights stop when Meta access is gone (Grant access again), no re-reading every post; a successful read counts as granted; in-app login to a business-portfolio Page (0.7.8)
+- [x] 1.0.0: first public release (GitHub Releases with `.deb`, AppImage and checksums; `npm run release:github`)

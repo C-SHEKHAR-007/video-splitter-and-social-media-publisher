@@ -739,6 +739,21 @@ Learned from Agentry One's design language and applied across Studio and Publish
   Instagram choose.
 - **Tests:** `tests/publisher/app/covers.test.ts`, `tests/e2e/covers.test.ts`.
 
+### 1.0.0: first public release
+The code is public on GitHub (`C-SHEKHAR-007/video-splitter-and-social-media-publisher`), and the
+installers are published as GitHub Releases so anyone can download them.
+- **Release assets:** the `.deb`, the AppImage and `SHA256SUMS`; notes from `docs/releases/v<version>.md`
+  with the checksums added under them.
+- **`npm run release:github`** (`scripts/github-release.mjs`, uses `gh`) publishes the archived release.
+  It refuses when the files don't match `SHA256SUMS`, the tag isn't on HEAD or isn't pushed, or the
+  release already exists.
+- **Package metadata:** the homepage is the repository (it was a placeholder in the `.deb`), plus
+  `repository` and `bugs`. README: a Download section.
+- **Who it runs for:** the newest glibc any bundled binary needs is 2.34 (better-sqlite3's prebuilt
+  module), so Ubuntu 22.04+, Debian 12+, Linux Mint 21+. Ubuntu 20.04 is too old.
+- **Checked before publishing:** no secret is in the repository, its history or the packaged app (the
+  only Azure-looking text is the connection-string example).
+
 ### Revision 25: insights that stop when access is gone (0.7.6)
 Found on the real Page (2026-11-23): every open started "Sync insights" over all ~110 posts, and
 nothing was ever saved.
