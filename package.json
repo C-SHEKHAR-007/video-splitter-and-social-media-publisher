@@ -2,7 +2,7 @@
   "name": "reel-studio",
   "version": "0.7.8",
   "private": true,
-  "description": "Split videos into parts, with a free canvas, video placement and overlays",
+  "description": "Split videos into parts with a free canvas and overlays, and publish them to Facebook and Instagram",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "node scripts/electron-vite.mjs dev",
@@ -19,6 +19,7 @@
     "fixtures": "bash scripts/make-fixtures.sh",
     "dist": "node scripts/electron-vite.mjs build && electron-builder --linux AppImage deb",
     "release": "npm run dist && node scripts/archive-release.mjs",
+    "release:github": "node scripts/github-release.mjs",
     "dist:dir": "node scripts/electron-vite.mjs build && electron-builder --linux dir",
     "test:packaged": "npm run dist:dir && vitest run --project packaged"
   },
@@ -74,7 +75,14 @@
     "name": "Chandra Shekhar Chaudhary",
     "email": "chandrashekharchaudhary10@gmail.com"
   },
-  "homepage": "https://github.com/reel-studio",
+  "homepage": "https://github.com/C-SHEKHAR-007/video-splitter-and-social-media-publisher",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/C-SHEKHAR-007/video-splitter-and-social-media-publisher.git"
+  },
+  "bugs": {
+    "url": "https://github.com/C-SHEKHAR-007/video-splitter-and-social-media-publisher/issues"
+  },
   "license": "UNLICENSED",
   "build": {
     "appId": "app.reelstudio.desktop",
