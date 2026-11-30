@@ -1,6 +1,6 @@
 {
   "name": "reel-studio",
-  "version": "0.7.8",
+  "version": "1.0.0",
   "private": true,
   "description": "Split videos into parts with a free canvas and overlays, and publish them to Facebook and Instagram",
   "main": "out/main/index.js",
@@ -107,8 +107,8 @@
       ],
       "category": "AudioVideo;Video;AudioVideoEditing",
       "icon": "build/icons",
-      "synopsis": "Split videos into parts, with a free canvas and overlays",
-      "description": "Local-only editor: choose any canvas size, place and size the video freely, add text, emoji and images anywhere, set split points, and export every part as an MP4 with ffmpeg.",
+      "synopsis": "Split videos into parts and publish them to Facebook and Instagram",
+      "description": "Desktop app for splitting a video into parts: choose any canvas size, place and size the video freely, add text, emoji and images anywhere, set split points, and export every part as an MP4 with ffmpeg. It can also publish the parts to a Facebook Page and Instagram on a schedule.",
       "syncDesktopName": true
     },
     "fileAssociations": [
