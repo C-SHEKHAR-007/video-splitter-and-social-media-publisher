@@ -1,6 +1,6 @@
 {
   "name": "reel-studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Split videos into parts with a free canvas and overlays, and publish them to Facebook and Instagram",
   "main": "out/main/index.js",
