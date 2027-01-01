@@ -18,6 +18,7 @@ import type {
   VideoDetail,
   VideoFilter,
   VideoPage,
+  VideoSort,
   VideoState,
   VideoSummary,
 } from '@shared/publishing'
@@ -37,23 +38,61 @@ import {
   type PlatformPost,
   type Video,
 } from '../core/db/schema.js'
-import { VIDEO_STATES } from '../core/domain/states.js'
+import { isLostPost, VIDEO_STATES } from '../core/domain/states.js'
 import { isInstagramPaused, storedInstagramAccount } from '../core/instagram/connect-service.js'
 import { runInstagramCycle } from '../core/instagram/cycle.js'
 import { quotaFreesAt, quotaUsed, uploadsFreeAt, uploadsUsed } from '../core/scheduling/quota.js'
 import { MIN_SCHEDULE_LEAD_MS } from '../core/scheduling/windows.js'
+import { rejectedLogin } from './access.js'
 import type { Publisher } from './context.js'
 import { directToken, instagramMode, instagramReady } from './instagram-direct.js'
 import { isSubmitted } from '../core/domain/transitions.js'
 import { episodeLabels, episodePlace } from './series-labels.js'
 import { videoStorage } from './video-storage.js'
+import { systemTimezone } from '../core/utils/timezone.js'
 
 /** A Facebook video still "processing" this long after upload needs a look (P16). */
 const STUCK_PROCESSING_MS = 2 * 3_600_000
+/** An Instagram post sent this long ago without an answer is worth telling. */
+const UNSURE_MS = 3_600_000
+/** A post Facebook has scheduled is marked "not confirmed" this long after its time. */
+const UNCONFIRMED_MS = 3_600_000
+/** Live and skipped posts the Instagram screen lists under its queue. */
+const RECENT_POSTS = 30
 
 // ---------------------------------------------------------------------------------------------- videos
 
-export function postView(p: PlatformPost | undefined): InstagramPostView | null {
+/** Videos (ids) whose time passed on each platform without the post going live. */
+export interface OverdueIds {
+  facebook: ReadonlySet<number>
+  instagram: ReadonlySet<number>
+}
+
+/**
+ * The same posts Home calls missed, plus Facebook posts still not confirmed live well after their time.
+ * Every list and the calendar mark them, so a missed post never reads as simply planned.
+ */
+export function overdueIds(pub: Publisher): OverdueIds {
+  const unconfirmed = new Date(pub.now().getTime() - UNCONFIRMED_MS).toISOString()
+  return {
+    facebook: new Set([
+      ...overdueFacebook(pub).map((v) => v.id),
+      ...pub.db
+        .select({ id: videos.id })
+        .from(videos)
+        .where(and(eq(videos.state, 'SCHEDULED'), lt(videos.scheduledAt, unconfirmed)))
+        .all()
+        .map((v) => v.id),
+    ]),
+    instagram: new Set(overdueInstagram(pub).map((p) => p.videoId)),
+  }
+}
+
+/** Still to settle: sent again, or said to be deleted (skipped, which settles it for good). */
+const isLost = (row: { state: string; lastErrorCode: string | null }) =>
+  row.state === 'FAILED' && isLostPost(row)
+
+export function postView(p: PlatformPost | undefined, overdue: OverdueIds): InstagramPostView | null {
   if (!p) return null
   return {
     id: p.id,
@@ -64,10 +103,12 @@ export function postView(p: PlatformPost | undefined): InstagramPostView | null 
     publishedAt: p.publishedAt,
     lastError: p.lastError,
     version: p.version,
+    overdue: overdue.instagram.has(p.videoId),
+    lost: isLost(p),
   }
 }
 
-export function toSummary(v: Video, ig: PlatformPost | undefined): VideoSummary {
+export function toSummary(v: Video, ig: PlatformPost | undefined, overdue: OverdueIds): VideoSummary {
   return {
     id: v.id,
     filename: v.filename,
@@ -88,7 +129,7 @@ export function toSummary(v: Video, ig: PlatformPost | undefined): VideoSummary 
     lastError: v.lastError,
     fbPermalink: v.fbPermalink ? absoluteFbLink(v.fbPermalink) : null,
     publishedAt: v.publishedAt,
-    instagram: postView(ig),
+    instagram: postView(ig, overdue),
     source:
       v.sourceProject && v.sourceRun
         ? {
@@ -103,10 +144,13 @@ export function toSummary(v: Video, ig: PlatformPost | undefined): VideoSummary 
     coverOffsetMs: v.coverOffsetMs,
     version: v.version,
     createdAt: v.createdAt,
+    overdue: overdue.facebook.has(v.id),
+    lost: isLost(v),
   }
 }
 
-function absoluteFbLink(link: string): string {
+/** Meta gives Reel links without the host ("/reel/123/"). */
+export function absoluteFbLink(link: string): string {
   return link.startsWith('http') ? link : `https://www.facebook.com${link.startsWith('/') ? '' : '/'}${link}`
 }
 
@@ -118,18 +162,39 @@ export function summaries(pub: Publisher, ids: number[]): VideoSummary[] {
   if (!ids.length) return []
   const rows = pub.db.select().from(videos).where(inArray(videos.id, ids)).all()
   const ig = postsByVideo(pub)
-  return rows.map((v) => toSummary(v, ig.get(v.id)))
+  const overdue = overdueIds(pub)
+  return rows.map((v) => toSummary(v, ig.get(v.id), overdue))
 }
 
-export function listVideos(pub: Publisher, filter: VideoFilter = {}, cursor = 0, limit = 100): VideoPage {
+const byText = (a: string | null, b: string | null) => (a ?? '').localeCompare(b ?? '')
+
+const SORTS: Record<VideoSort, (a: Video, b: Video) => number> = {
+  newest: (a, b) => b.id - a.id,
+  // "Post now" goes out before any time; a video without a time comes last.
+  time: (a, b) => {
+    const rank = (v: Video) => (v.action === 'POST_NOW' ? 0 : v.scheduledAt ? 1 : 2)
+    return rank(a) - rank(b) || byText(a.scheduledAt, b.scheduledAt) || a.id - b.id
+  },
+  published: (a, b) => byText(b.publishedAt, a.publishedAt) || b.id - a.id,
+}
+
+/** An Instagram post that is still to come: a time or "post now", or already on its way. */
+const igToCome = (p: PlatformPost) =>
+  ['UPLOADING', 'UPLOADED', 'PUBLISHING'].includes(p.state) ||
+  (['NEW', 'READY', 'HELD'].includes(p.state) && (p.action === 'SCHEDULE' || p.action === 'POST_NOW'))
+
+export function listVideos(
+  pub: Publisher,
+  filter: VideoFilter = {},
+  cursor = 0,
+  limit = 100,
+  sort: VideoSort = 'newest',
+): VideoPage {
   const ig = postsByVideo(pub)
   const q = filter.q?.trim().toLowerCase()
   const only = filter.ids ? new Set(filter.ids) : null
-  const rows = pub.db
-    .select()
-    .from(videos)
-    .orderBy(desc(videos.id))
-    .all()
+  const all = pub.db.select().from(videos).all()
+  const rows = all
     .filter((v) => {
       const p = ig.get(v.id)
       if (only && !only.has(v.id)) return false
@@ -149,9 +214,9 @@ export function listVideos(pub: Publisher, filter: VideoFilter = {}, cursor = 0,
       if (filter.to && (!v.scheduledAt || v.scheduledAt > filter.to)) return false
       switch (filter.instagram) {
         case 'none':
-          return !p || p.state === 'SKIPPED'
+          return !p || (!igToCome(p) && p.state !== 'PUBLISHED' && p.state !== 'FAILED')
         case 'planned':
-          return Boolean(p && !['PUBLISHED', 'FAILED', 'SKIPPED'].includes(p.state))
+          return Boolean(p && igToCome(p))
         case 'published':
           return p?.state === 'PUBLISHED'
         case 'failed':
@@ -160,11 +225,14 @@ export function listVideos(pub: Publisher, filter: VideoFilter = {}, cursor = 0,
           return true
       }
     })
+    .sort(SORTS[sort])
   const page = rows.slice(cursor, cursor + limit)
+  const overdue = overdueIds(pub)
   return {
-    items: page.map((v) => toSummary(v, ig.get(v.id))),
+    items: page.map((v) => toSummary(v, ig.get(v.id), overdue)),
     nextCursor: cursor + limit < rows.length ? cursor + limit : null,
     total: rows.length,
+    projects: [...new Set(all.flatMap((v) => (v.sourceProject ? [v.sourceProject] : [])))].sort(),
   }
 }
 
@@ -187,7 +255,7 @@ export function videoDetail(pub: Publisher, id: number): VideoDetail | null {
     .limit(50)
     .all()
   return {
-    ...toSummary(v, ig),
+    ...toSummary(v, ig, overdueIds(pub)),
     reelMaxDurationS: pub.config().publishing.reelMaxDurationS,
     episode: episodePlace(pub, pub.db.select().from(videos).all(), v.id),
     specIssues: (v.specIssues ?? []).map((i) => ({
@@ -323,7 +391,10 @@ export function pendingFacebook(pub: Publisher): Video[] {
     .all()
     .filter(
       (v) =>
-        v.state === 'READY' &&
+        // An upload cut off by a quit, a crash or a rate limit isn't on Facebook either, until it is sent.
+        (v.state === 'READY' ||
+          (v.state === 'UPLOADING' &&
+            (!v.lockExpiresAt || Date.parse(v.lockExpiresAt) < pub.now().getTime()))) &&
         (v.action === 'POST_NOW' ||
           (v.action === 'SCHEDULE' && v.scheduledAt !== null && Date.parse(v.scheduledAt) >= cutoff)),
     )
@@ -474,14 +545,23 @@ function attention(
 
   // Instagram on its own direct login doesn't need Facebook: then Facebook set-up is only a suggestion.
   const fbOptional = instagramMode(pub) === 'direct'
-  if (!config.facebook.appId || !config.facebook.appSecret)
+  // The logins are there, only out of reach: no reason to connect again.
+  if (pub.keyringLocked())
+    out.push({
+      kind: 'token',
+      severity: 'error',
+      title: 'Your system keyring is locked',
+      detail:
+        'The logins for Facebook and Instagram are kept in it, so nothing can be posted. Unlock it (the “Passwords and Keys” app); Reel Studio tries again by itself.',
+    })
+  else if (!config.facebook.appId || !config.facebook.appSecret)
     out.push({
       kind: 'setup',
       severity: fbOptional ? 'info' : 'warn',
       title: fbOptional ? 'Facebook is not set up (optional)' : 'Publishing is not set up',
       detail: 'Add your Meta app ID and secret in Settings → Publishing, or import from reel-cli.',
     })
-  else if (!pub.page()) {
+  else if (!pub.page() && !pub.keyringLocked()) {
     const pageId = getAppState(db, 'page_id')
     out.push(
       pageId
@@ -499,6 +579,23 @@ function attention(
           },
     )
   }
+  const fbRejected = rejectedLogin(pub, 'facebook')
+  if (fbRejected)
+    out.push({
+      kind: 'token',
+      severity: 'error',
+      title: 'Facebook refused the login',
+      detail: `Nothing goes to Facebook until you connect again (${fbRejected.message}).`,
+    })
+  const igRejected = rejectedLogin(pub, 'instagram')
+  // Linked through the Page with the same dead login: connecting Facebook again fixes both.
+  if (igRejected && igRejected.token !== fbRejected?.token)
+    out.push({
+      kind: 'instagram-login',
+      severity: 'error',
+      title: 'Instagram refused the login',
+      detail: `Instagram posts wait until you connect again (${igRejected.message}).`,
+    })
   const igMode = instagramMode(pub)
   if (igMode === 'direct') {
     const expires = Date.parse(getAppState(db, 'instagram_token_expires') ?? '')
@@ -643,7 +740,45 @@ function attention(
       videoIds: ids(fbPending),
     })
   }
-  const failed = all.filter((v) => v.state === 'FAILED')
+  const fbLost = all.filter((v) => v.state === 'FAILED' && isLostPost(v))
+  if (fbLost.length)
+    out.push({
+      kind: 'facebook-lost',
+      severity: 'warn',
+      title:
+        fbLost.length === 1
+          ? '1 post is no longer on Facebook'
+          : `${fbLost.length} posts are no longer on Facebook`,
+      detail:
+        'They may have been deleted there. Say they were deleted to settle them, or check your Page before sending one again.',
+      count: fbLost.length,
+      videoIds: ids(fbLost),
+    })
+  const igLost = posts.filter((p) => p.state === 'FAILED' && isLostPost(p))
+  if (igLost.length)
+    out.push({
+      kind: 'instagram-lost',
+      severity: 'warn',
+      title: `${igLost.length} Instagram post(s) may or may not be live`,
+      detail:
+        'Instagram never confirmed them and no longer has the upload. Check your account: settle them as deleted, or send one again.',
+      count: igLost.length,
+      videoIds: igLost.map((p) => p.videoId),
+    })
+  const igUnsure = posts.filter(
+    (p) => p.state === 'PUBLISHING' && p.publishSentAt && now - Date.parse(p.publishSentAt) > UNSURE_MS,
+  )
+  if (igUnsure.length)
+    out.push({
+      kind: 'instagram-unsure',
+      severity: 'warn',
+      title: `${igUnsure.length} Instagram post(s) still not confirmed`,
+      detail:
+        'They were sent, but Instagram hasn’t said whether they are live. Reel Studio keeps checking and never sends them twice.',
+      count: igUnsure.length,
+      videoIds: igUnsure.map((p) => p.videoId),
+    })
+  const failed = all.filter((v) => v.state === 'FAILED' && !isLostPost(v))
   if (failed.length)
     out.push({
       kind: 'failed',
@@ -653,7 +788,7 @@ function attention(
       count: failed.length,
       videoIds: ids(failed),
     })
-  const igFailed = posts.filter((p) => p.state === 'FAILED')
+  const igFailed = posts.filter((p) => p.state === 'FAILED' && !isLostPost(p))
   if (igFailed.length)
     out.push({
       kind: 'instagram-failed',
@@ -749,9 +884,11 @@ export function calendar(pub: Publisher, from: string, to: string): CalendarEntr
   const all = pub.db.select().from(videos).all()
   const byId = new Map(all.map((v) => [v.id, v]))
   const labels = episodeLabels(pub, all)
+  const overdue = overdueIds(pub)
   for (const v of all) {
     const at = v.state === 'PUBLISHED' ? (v.publishedAt ?? v.scheduledAt) : v.scheduledAt
-    if (!inRange(at) || v.state === 'SKIPPED') continue
+    // A time left on a video that isn't planned any more isn't a post.
+    if (!inRange(at) || v.state === 'SKIPPED' || (v.state === 'NEW' && !v.action)) continue
     out.push({
       videoId: v.id,
       filename: v.filename,
@@ -760,12 +897,14 @@ export function calendar(pub: Publisher, from: string, to: string): CalendarEntr
       at,
       state: v.state,
       target: v.publishTarget,
-      movable: ['NEW', 'READY', 'HELD', 'FAILED'].includes(v.state),
+      // One Facebook lost may be live already: moving it isn't a retry (Retry asks first).
+      movable: ['NEW', 'READY', 'HELD', 'FAILED'].includes(v.state) && !isLost(v),
+      overdue: overdue.facebook.has(v.id),
     })
   }
   for (const p of listPosts(pub.db, 'instagram')) {
     const at = p.state === 'PUBLISHED' ? (p.publishedAt ?? p.scheduledAt) : p.scheduledAt
-    if (!inRange(at) || p.state === 'SKIPPED') continue
+    if (!inRange(at) || p.state === 'SKIPPED' || (p.state === 'NEW' && !p.action)) continue
     const v = byId.get(p.videoId)
     out.push({
       videoId: p.videoId,
@@ -775,7 +914,8 @@ export function calendar(pub: Publisher, from: string, to: string): CalendarEntr
       at,
       state: p.state,
       target: v?.publishTarget ?? 'REEL',
-      movable: ['NEW', 'READY', 'HELD', 'FAILED', 'UPLOADED'].includes(p.state),
+      movable: ['NEW', 'READY', 'HELD', 'FAILED', 'UPLOADED'].includes(p.state) && !isLost(p),
+      overdue: overdue.instagram.has(p.videoId),
     })
   }
   return out.sort((a, b) => a.at.localeCompare(b.at))
@@ -802,8 +942,9 @@ export async function instagramStatus(pub: Publisher): Promise<InstagramStatus> 
     },
     queue: [],
     overdue: [],
+    recent: [],
   }
-  const overdueIds = new Set(overdueInstagram(pub).map((p) => p.id))
+  const overduePosts = new Set(overdueInstagram(pub).map((p) => p.id))
   const videosById = new Map(
     db
       .select()
@@ -812,6 +953,7 @@ export async function instagramStatus(pub: Publisher): Promise<InstagramStatus> 
       .map((v) => [v.id, v]),
   )
   const posts = listPosts(db, 'instagram').filter((p) => p.state !== 'NEW')
+  const doneAt = new Map<number, string>()
   let plan = new Map<
     number,
     { next: InstagramQueueItem['next']; reason: string | null; until: string | null }
@@ -839,6 +981,7 @@ export async function instagramStatus(pub: Publisher): Promise<InstagramStatus> 
       state: p.state,
       action: p.action,
       dueAt: p.scheduledAt,
+      lost: isLost(p),
       next:
         p.state === 'PUBLISHED'
           ? 'done'
@@ -847,15 +990,22 @@ export async function instagramStatus(pub: Publisher): Promise<InstagramStatus> 
             : p.state === 'SKIPPED'
               ? 'skipped'
               : (planned?.next ?? 'wait'),
-      reason: overdueIds.has(p.id)
+      reason: overduePosts.has(p.id)
         ? 'missed its time while the app was closed'
         : (planned?.reason ?? p.lastError),
-      until: overdueIds.has(p.id) ? null : (planned?.until ?? null),
+      until: overduePosts.has(p.id) ? null : (planned?.until ?? null),
     }
-    if (overdueIds.has(p.id)) base.overdue.push(item)
-    else base.queue.push(item)
+    if (overduePosts.has(p.id)) base.overdue.push(item)
+    else if (p.state === 'PUBLISHED' || p.state === 'SKIPPED') {
+      // Done with: not in the queue, or hundreds of live posts would bury the next one.
+      base.recent.push(item)
+      doneAt.set(p.videoId, p.publishedAt ?? p.updatedAt)
+    } else base.queue.push(item)
   }
-  base.queue.sort((a, b) => (a.dueAt ?? '').localeCompare(b.dueAt ?? ''))
+  base.queue.sort((a, b) => byText(a.dueAt, b.dueAt))
+  base.recent = base.recent
+    .sort((a, b) => byText(doneAt.get(b.videoId) ?? null, doneAt.get(a.videoId) ?? null))
+    .slice(0, RECENT_POSTS)
   return base
 }
 
@@ -894,15 +1044,6 @@ export function projectPublishing(pub: Publisher, project: string): ProjectPubli
         facebook: v.state,
         instagram: ig.get(v.id)?.state ?? null,
       })),
-  }
-}
-
-/** The computer's timezone (the window shows times in it). */
-export function systemTimezone(): string | null {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || null
-  } catch {
-    return null
   }
 }
 

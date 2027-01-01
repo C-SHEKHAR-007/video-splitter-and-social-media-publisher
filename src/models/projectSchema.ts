@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DEFAULT_EXPORT_SETTINGS } from './export'
 
 const color = z.string().regex(/^#([0-9a-f]{6}|[0-9a-f]{8})$/i)
 const finite = z.number().finite()
@@ -117,7 +118,8 @@ const exportSettingsSchema = z.object({
   encoder: z.enum(['libx264', 'h264_vaapi', 'h264_nvenc']),
   includeAudio: z.boolean(),
   audioFades: z.boolean(),
-  filenamePattern: z.string().min(1),
+  // Left empty: the default (projects saved that way used to be refused as damaged).
+  filenamePattern: z.string().transform((p) => (p.trim() ? p : DEFAULT_EXPORT_SETTINGS.filenamePattern)),
   outputDir: z.string().nullable(),
   maxPartSeconds: z.number().positive().nullable(),
 })

@@ -33,9 +33,11 @@ import { useWorkspaceStore } from '@/store/workspaceStore'
 import { openProject } from '@/services/project/projectActions'
 import { Button } from '../ui/Button'
 import { TimeInput } from './dialogs'
+import { LostActions } from './LostActions'
 import { SidePanel } from './Modal'
 import { Badge, Card, ErrorNote, PlatformMark, Spinner, StateBadge } from './ui'
-import { inputClass, when } from './format'
+import { inputClass, pastTime, when } from './format'
+import { retryOne } from './retry'
 
 const SUBMITTED = ['UPLOADING', 'FINISHING', 'PROCESSING', 'SCHEDULED', 'PUBLISHED', 'DRAFT']
 const IG_LOCKED = ['UPLOADING', 'PUBLISHING', 'PUBLISHED']
@@ -194,6 +196,10 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
         action: draft.igAction,
         scheduledAt: draft.igAction === 'SCHEDULE' ? draft.igAt : null,
       }
+    const past =
+      (patch.scheduledAt && pastTime('Facebook', patch.scheduledAt)) ||
+      (patch.instagram?.scheduledAt && pastTime('Instagram', patch.instagram.scheduledAt))
+    if (past) return setSaveError(past)
     setSaving(true)
     setSaveError(null)
     try {
@@ -493,7 +499,7 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
                 <PlatformMark platform="facebook" /> Facebook
               </span>
             }
-            action={<StateBadge state={v.state} />}
+            action={<StateBadge state={v.state} overdue={v.overdue} />}
           >
             {!fbLocked && (
               <div className="mb-2 flex items-center gap-2 text-[12px]">
@@ -526,20 +532,28 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
             <PostFacts
               lines={[
                 v.publishedAt ? `Live since ${when(v.publishedAt)}` : null,
-                v.state === 'SCHEDULED' ? `Goes live ${when(v.scheduledAt)} (scheduled on Facebook)` : null,
+                v.state === 'SCHEDULED'
+                  ? v.overdue
+                    ? `Was due ${when(v.scheduledAt)}; Facebook hasn’t confirmed it is live (Check with Facebook)`
+                    : `Goes live ${when(v.scheduledAt)} (scheduled on Facebook)`
+                  : v.overdue
+                    ? `Missed its time (${when(v.scheduledAt)}): it was not posted. Pick a new time, or decide on Home.`
+                    : null,
                 v.lastError ? `Last error: ${v.lastError}` : null,
               ]}
               link={v.fbPermalink}
             />
-            {(v.state === 'FAILED' || v.state === 'DRAFT') && (
+            {v.lost && (
+              <div className="mt-2">
+                <LostActions id={v.id} platform="facebook" />
+              </div>
+            )}
+            {((v.state === 'FAILED' && !v.lost) || v.state === 'DRAFT') && (
               <Button
                 className="mt-2"
                 icon={<RotateCcw size={13} />}
                 onClick={() =>
-                  void act(
-                    pub('retry', { ids: [v.id], drafts: v.state === 'DRAFT' }),
-                    'Reset: it can be published again',
-                  )
+                  void retryOne('facebook', { id: v.id, lost: v.lost, draft: v.state === 'DRAFT' })
                 }
               >
                 Retry
@@ -553,7 +567,9 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
                 <PlatformMark platform="instagram" /> Instagram
               </span>
             }
-            action={v.instagram ? <StateBadge state={v.instagram.state} /> : null}
+            action={
+              v.instagram ? <StateBadge state={v.instagram.state} overdue={v.instagram.overdue} /> : null
+            }
           >
             {igPossible ? (
               <>
@@ -579,19 +595,25 @@ function VideoEditor({ v, onClose }: { v: VideoDetail; onClose: () => void }) {
                 />
                 <PostFacts
                   lines={[
+                    v.instagram?.overdue
+                      ? `Missed its time (${when(v.instagram.scheduledAt)}): it was not posted. Pick a new time, or decide on Home.`
+                      : null,
                     v.instagram?.publishedAt ? `Live since ${when(v.instagram.publishedAt)}` : null,
                     v.instagram?.lastError ? `Last error: ${v.instagram.lastError}` : null,
                     v.instagramReady ? 'Made in Reel Studio: no re-encode needed.' : null,
                   ]}
                   link={v.instagram?.permalink ?? null}
                 />
-                {v.instagram?.state === 'FAILED' && (
+                {v.instagram?.lost && (
+                  <div className="mt-2">
+                    <LostActions id={v.id} platform="instagram" />
+                  </div>
+                )}
+                {v.instagram?.state === 'FAILED' && !v.instagram.lost && (
                   <Button
                     className="mt-2"
                     icon={<RotateCcw size={13} />}
-                    onClick={() =>
-                      void act(pub('instagramRetry', { ids: [v.id] }), 'Reset: Instagram tries again')
-                    }
+                    onClick={() => void retryOne('instagram', { id: v.id, lost: v.instagram?.lost ?? false })}
                   >
                     Retry
                   </Button>

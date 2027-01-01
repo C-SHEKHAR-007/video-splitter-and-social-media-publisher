@@ -1,4 +1,5 @@
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -76,6 +77,19 @@ describe('workspace', () => {
 
     const history = await projectHistory(dir)
     expect(history.events.map((e) => e.type)).toEqual(['source-imported', 'source-imported', 'created'])
+  })
+
+  it('takes names up to the longest a disk allows (Hindi letters are 3 bytes, emoji 4)', async () => {
+    const src = join(home, `${'ह'.repeat(83)}.mp4`)
+    copyFileSync(fixture('sd_4x3.mp4'), src)
+    const { dir } = await createProject('😀'.repeat(80))
+    await createProject('😀'.repeat(80))
+    for (const n of [1, 2]) {
+      const copy = await copySource(dir, src)
+      expect(copy.ok, copy.error).toBe(true)
+      expect(copy.path!.endsWith(n === 1 ? 'ह.mp4' : 'ह (2).mp4')).toBe(true)
+    }
+    expect(readdirSync(join(dir, 'source'))).toHaveLength(2)
   })
 
   it('cancels a copy without leaving a partial file', async () => {

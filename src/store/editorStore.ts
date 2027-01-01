@@ -2,7 +2,7 @@ import { create, useStore } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { temporal, type TemporalState } from 'zundo'
 import { presetSize, type CanvasPreset } from '@/models/canvasPresets'
-import type { Insets, Size } from '@/models/geometry'
+import type { Insets, Rect, Size } from '@/models/geometry'
 import { fitVideo, withAspect, type VideoFitMode } from '@/layout/videoFit'
 import type { ExportSettings } from '@/models/export'
 import type { ImageAsset, Layer } from '@/models/layer'
@@ -19,7 +19,7 @@ import type { PartMeta } from '@/models/timeline'
 import { checkSplit, minPartFrames, remapMeta, splitDragRange, type SplitCheck } from '@/services/parts'
 import { createId } from '@/utils/ids'
 import { layersSelection, selectedLayerIds, useUiStore } from './uiStore'
-import { adaptLayers } from '@/layout/adaptLayers'
+import { adaptLayers, refitLayers } from '@/layout/adaptLayers'
 import { layerRect } from '@/layout/anchors'
 import { computeLayout } from '@/layout/computeLayout'
 
@@ -53,7 +53,7 @@ interface EditorState {
   setVideoFrame: (frame: Partial<VideoFrame>) => void
   /** Places the video by a fit mode (fit / fill / 1:1 pixels), centred. */
   fitVideoFrame: (mode: VideoFitMode) => void
-  /** Changes the output frame; the video is re-fitted into it. */
+  /** Changes the output frame; the video is re-fitted into it and the layers keep their relative places. */
   setCanvasSize: (preset: CanvasPreset, custom?: Size) => void
   setSafeAreaEnabled: (enabled: boolean) => void
   setSafeArea: (insets: Partial<Insets>) => void
@@ -78,6 +78,22 @@ function pruneAssets(p: Project): void {
   for (const id of Object.keys(p.assets)) if (!used.has(id)) delete p.assets[id]
 }
 
+/** Where each layer is on the canvas (absolute, canvas px). */
+function layerRects(p: Project): Rect[] {
+  const layout = computeLayout(p, p.canvas.width, p.canvas.height)
+  return p.layers.map((l) => layerRect(l, layout, p.canvas))
+}
+
+/** Gives the canvas a size: the video is fitted into it, and the layers go where they were on the old one. */
+function resizeCanvas(p: Project, rects: Rect[], size: Size): void {
+  const from = { width: p.canvas.width, height: p.canvas.height }
+  p.canvas.width = size.width
+  p.canvas.height = size.height
+  if (p.source) p.videoFrame = fitVideo(p.source, size, 'fit')
+  if (from.width !== size.width || from.height !== size.height)
+    p.layers = refitLayers(p.layers, rects, from, size, computeLayout(p, size.width, size.height))
+}
+
 /** The project document. Every change here is undoable (PLAN §11). */
 export const useEditorStore = create<EditorState>()(
   temporal(
@@ -99,14 +115,17 @@ export const useEditorStore = create<EditorState>()(
         }),
       setSource: (source) =>
         set((s) => {
+          const before = layerRects(s.project)
           s.project.source = source
           s.project.splits = []
           s.project.partMeta = {}
           if (s.project.name === 'Untitled') s.project.name = fileStem(source.path)
           // "Original" canvases adopt the video's size; then the video is fitted into the canvas.
-          if (s.project.canvas.preset === 'original')
-            Object.assign(s.project.canvas, presetSize('original', source, s.project.canvas))
-          s.project.videoFrame = fitVideo(source, s.project.canvas, 'fit')
+          const size =
+            s.project.canvas.preset === 'original'
+              ? presetSize('original', source, s.project.canvas)
+              : s.project.canvas
+          resizeCanvas(s.project, before, { width: size.width, height: size.height })
         }),
       relinkSource: (source) =>
         set((s) => {
@@ -221,10 +240,9 @@ export const useEditorStore = create<EditorState>()(
       setCanvasSize: (preset, custom) =>
         set((s) => {
           const size = presetSize(preset, s.project.source, custom ?? s.project.canvas)
+          const before = layerRects(s.project)
           s.project.canvas.preset = preset
-          s.project.canvas.width = size.width
-          s.project.canvas.height = size.height
-          if (s.project.source) s.project.videoFrame = fitVideo(s.project.source, size, 'fit')
+          resizeCanvas(s.project, before, size)
         }),
       setSafeAreaEnabled: (enabled) =>
         set((s) => {
@@ -268,7 +286,9 @@ export const useEditorStore = create<EditorState>()(
       },
       setSplits: (frames) =>
         set((s) => {
-          s.project.splits = [...new Set(frames)].sort((a, b) => a - b)
+          // Never outside the video: a split past its end gives a part of negative length.
+          const end = s.project.source?.frameCount ?? Infinity
+          s.project.splits = [...new Set(frames)].filter((f) => f > 0 && f < end).sort((a, b) => a - b)
           s.project.partMeta = remapMeta(s.project.partMeta, s.project.splits)
         }),
       setPartMeta: (startFrame, patch) =>
@@ -357,21 +377,26 @@ export function useEditorHistory<T>(selector: (s: EditorHistory) => T): T {
   return useStore(useEditorStore.temporal, selector)
 }
 
-let beforeHistoryStep: (() => void) | null = null
-/** What must close before an undo or redo (a run of arrow nudges still open; transactions.ts sets it). */
-export function setBeforeHistoryStep(fn: (() => void) | null): void {
+let beforeHistoryStep: (() => (() => void) | void) | null = null
+/**
+ * What must close before an undo or redo (an edit still open: arrow nudges, a focused colour field;
+ * transactions.ts sets it). What it returns runs after the step.
+ */
+export function setBeforeHistoryStep(fn: (() => (() => void) | void) | null): void {
   beforeHistoryStep = fn
 }
 
-// From every Undo / Redo (keys, toolbar buttons): an open nudge run closes first, so the step undone is
-// the one just made.
+// From every Undo / Redo (keys, toolbar buttons): an open edit closes first, so the step undone is the
+// one just made.
 export const undo = () => {
-  beforeHistoryStep?.()
+  const after = beforeHistoryStep?.()
   useEditorStore.temporal.getState().undo()
+  after?.()
 }
 export const redo = () => {
-  beforeHistoryStep?.()
+  const after = beforeHistoryStep?.()
   useEditorStore.temporal.getState().redo()
+  after?.()
 }
 
 function fileStem(path: string): string {

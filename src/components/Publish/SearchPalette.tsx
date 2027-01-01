@@ -33,7 +33,9 @@ type Item =
 
 export function SearchPalette({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('')
-  const [results, setResults] = useState<SearchResults>(EMPTY)
+  // With the query they answer: Enter never opens a result of an earlier one.
+  const [results, setResults] = useState<{ q: string; r: SearchResults }>({ q: '', r: EMPTY })
+  const [enterFor, setEnterFor] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [active, setActive] = useState(0)
   const seq = useRef(0)
@@ -51,7 +53,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
       pub('search', { q: query })
         .then((r) => {
           if (n === seq.current) {
-            setResults(r)
+            setResults({ q: query, r })
             setError(null)
           }
         })
@@ -61,7 +63,8 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
   }, [q])
 
   // Results belong to a query; with none, only screens show.
-  const shown = q.trim() ? results : EMPTY
+  const shown = q.trim() ? results.r : EMPTY
+  const fresh = results.q === q.trim()
   const items = useMemo<Item[]>(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
     const screens = SCREENS.filter(
@@ -92,6 +95,16 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
     else openVideo(it.video.id)
   }
 
+  // Enter pressed before the answer was in: opens the first result once it is.
+  const chooseRef = useRef(choose)
+  useEffect(() => {
+    chooseRef.current = choose
+  })
+  useEffect(() => {
+    if (enterFor === null || !fresh) return
+    if (enterFor === results.q) chooseRef.current(items[0])
+  }, [enterFor, fresh, results.q, items])
+
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
@@ -101,7 +114,8 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
       setActive(Math.max(0, current - 1))
     } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       e.preventDefault()
-      choose(items[current])
+      if (fresh || !q.trim() || items[current]?.kind === 'screen') choose(items[current])
+      else setEnterFor(q.trim())
     } else if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
@@ -133,6 +147,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
               value={q}
               onChange={(e) => {
                 setQ(e.target.value)
+                setEnterFor(null)
                 setActive(0)
               }}
               onKeyDown={onKey}

@@ -1,7 +1,7 @@
 import { computeLayout } from '@/layout/computeLayout'
 import type { Project } from '@/models/project'
 import { ensureFonts } from './fonts'
-import { loadAssets } from './images'
+import { loadAllAssets } from './images'
 import { drawExportFrame } from './overlayRenderer'
 import { resolveTokens, type TokenContext } from './tokens'
 
@@ -27,7 +27,7 @@ export async function rasterizeFrame(
   if (!designLayout || !outLayout) throw new Error('Import a video first')
 
   await ensureFonts(project, [tokens])
-  const images = await loadAssets(project.assets)
+  const images = await loadAllAssets(project.assets)
   const canvas = new OffscreenCanvas(outWidth, outHeight)
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('2D canvas unavailable')

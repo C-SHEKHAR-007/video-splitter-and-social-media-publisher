@@ -15,10 +15,12 @@ import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { CatchUpDialog } from './CatchUpDialog'
 import { InstagramConnection } from './InstagramConnection'
+import { LostActions } from './LostActions'
 import { Modal } from './Modal'
 import { PostActions, TimeCell } from './PostControls'
 import { Badge, Card, ErrorNote, FileName, Meter, PageHeader, Spinner, StateBadge } from './ui'
 import { inputClass, relative, when } from './format'
+import { retryMany } from './retry'
 import { STATE_LABEL } from './labels'
 
 const NEXT_LABEL: Record<string, string> = {
@@ -67,10 +69,7 @@ export function InstagramScreen() {
             >
               Auto-schedule
             </Button>
-            <Button
-              icon={<RotateCcw size={14} />}
-              onClick={() => run(pub('instagramRetry', {}), 'Failed posts reset')}
-            >
+            <Button icon={<RotateCcw size={14} />} onClick={() => void retryMany('instagram')}>
               Retry failed
             </Button>
             <Button
@@ -177,11 +176,11 @@ export function InstagramScreen() {
 
       {data.overdue.length > 0 && (
         <Card
-          title="Missed while the app was closed"
+          title="Missed their time"
           className="mb-4 border-warn/40"
           action={<Button onClick={() => setCatchUp(true)}>Decide</Button>}
         >
-          <List items={data.overdue} open={open} />
+          <List items={data.overdue} open={open} overdue />
         </Card>
       )}
       <Card title="Queue">
@@ -196,6 +195,11 @@ export function InstagramScreen() {
           <p className="text-muted">No Instagram posts planned.</p>
         )}
       </Card>
+      {data.recent.length > 0 && (
+        <Card title="Latest live and skipped" className="mt-4" testId="ig-recent">
+          <List items={data.recent} open={open} editable />
+        </Card>
+      )}
       {catchUp && (
         <CatchUpDialog ids={data.overdue.map((o) => o.videoId)} onClose={() => setCatchUp(false)} />
       )}
@@ -210,19 +214,21 @@ function List({
   items,
   open,
   editable = false,
+  overdue = false,
 }: {
   items: InstagramQueueItem[]
   open: (id: number) => void
   /** Time, Post now and Skip right in the row. */
   editable?: boolean
+  overdue?: boolean
 }) {
   return (
     <ul className="divide-y divide-line">
       {items.map((i) => {
-        const changeable = editable && IG_CHANGEABLE.includes(i.state)
+        const changeable = editable && IG_CHANGEABLE.includes(i.state) && !i.lost
         return (
           <li key={i.videoId} className="group flex items-center gap-3 py-2" data-testid="ig-queue-item">
-            <StateBadge state={i.state} />
+            <StateBadge state={i.state} overdue={overdue} />
             <button
               type="button"
               className="flex min-w-0 flex-1 text-left hover:underline"
@@ -242,7 +248,8 @@ function List({
               <span className="text-fg">{NEXT_LABEL[i.next] ?? i.next}</span>
               {reasonText(i) ? <span className="text-faint"> · {reasonText(i)}</span> : null}
             </span>
-            {editable && (
+            {editable && i.lost && <LostActions id={i.videoId} platform="instagram" />}
+            {editable && !i.lost && (
               <span className="flex w-[168px] shrink-0 justify-end opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
                 {changeable && (
                   <PostActions

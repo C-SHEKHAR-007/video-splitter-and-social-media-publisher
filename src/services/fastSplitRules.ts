@@ -1,3 +1,4 @@
+import { normalizeCanvasSize } from '@/models/canvasPresets'
 import type { Project } from '@/models/project'
 
 /**
@@ -8,9 +9,14 @@ export function fastSplitBlockers(project: Project): string[] {
   const { source, canvas, videoFrame: v, layers, export: e } = project
   if (!source) return ['Import a video first.']
   const reasons: string[] = []
-  if (canvas.width !== source.width || canvas.height !== source.height)
+  // "Original" can't be exactly the video's size when that is odd (853 × 479) or over the largest canvas: the
+  // nearest canvas counts as untouched, with the video within a pixel or two of its edges.
+  const own = normalizeCanvasSize(source)
+  const slack = own.width === source.width && own.height === source.height ? 0 : 2
+  const near = (a: number, b: number) => Math.abs(a - b) <= slack
+  if (canvas.width !== own.width || canvas.height !== own.height)
     reasons.push(`The canvas must be the video's own size (Original, ${source.width} × ${source.height}).`)
-  if (v.x !== 0 || v.y !== 0 || v.width !== canvas.width || v.height !== canvas.height)
+  if (!near(v.x, 0) || !near(v.y, 0) || !near(v.width, canvas.width) || !near(v.height, canvas.height))
     reasons.push('The video must fill the canvas exactly (Video → Fit on an Original canvas).')
   const visible = layers.filter((l) => l.visible)
   if (visible.length)

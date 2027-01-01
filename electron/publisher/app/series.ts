@@ -20,7 +20,7 @@ import type { Publisher } from './context.js'
 import { instagramMaxSeconds, instagramMode } from './instagram-direct.js'
 import { getVideoRow, IG_EDITABLE, normaliseTags, patchVideo } from './operations.js'
 import { seriesMember, seriesSettings } from './series-labels.js'
-import { toSummary } from './views.js'
+import { overdueIds, toSummary, type OverdueIds } from './views.js'
 
 /*
  * Series: the parts of one story, grouped from the library (shared/series.ts), with what each
@@ -32,24 +32,31 @@ import { toSummary } from './views.js'
 interface Member extends SeriesMember {
   video: Video
   ig: PlatformPost | undefined
+  /** Its time passed on that platform and it isn't live. */
+  missed: { facebook: boolean; instagram: boolean }
 }
 
 /** Slots closer than this aren't offered (Meta wants 10 min; a little more is kinder). */
 const LEAD_MS = MIN_SCHEDULE_LEAD_MS + 5 * 60_000
 
-function members(pub: Publisher): Member[] {
+function members(pub: Publisher, overdue: OverdueIds = overdueIds(pub)): Member[] {
   const ig = new Map(listPosts(pub.db, 'instagram').map((p) => [p.videoId, p]))
   return pub.db
     .select()
     .from(videos)
     .all()
-    .map((v) => ({ ...seriesMember(v), video: v, ig: ig.get(v.id) }))
+    .map((v) => ({
+      ...seriesMember(v),
+      video: v,
+      ig: ig.get(v.id),
+      missed: { facebook: overdue.facebook.has(v.id), instagram: overdue.instagram.has(v.id) },
+    }))
 }
 
 const settingsOf = seriesSettings
 
-function findSeries(pub: Publisher, key: string) {
-  const s = groupSeries(members(pub)).series.find((x) => x.key === key)
+function findSeries(pub: Publisher, key: string, overdue?: OverdueIds) {
+  const s = groupSeries(members(pub, overdue)).series.find((x) => x.key === key)
   if (!s) throw new UserError('That series is no longer in the library.')
   return s
 }
@@ -58,9 +65,10 @@ const fbPlanned = (v: Video) => v.action === 'SCHEDULE' || v.action === 'POST_NO
 const igPlanned = (p: PlatformPost | undefined) => p?.action === 'SCHEDULE' || p?.action === 'POST_NOW'
 
 function facebookCounts(list: Member[]): SeriesPlatformCounts {
-  const c = { published: 0, scheduled: 0, unplanned: 0, failed: 0, skipped: 0 }
-  for (const { video: v } of list) {
+  const c = { published: 0, scheduled: 0, missed: 0, unplanned: 0, failed: 0, skipped: 0 }
+  for (const { video: v, missed } of list) {
     if (v.state === 'PUBLISHED') c.published++
+    else if (missed.facebook) c.missed++
     else if (v.state === 'FAILED') c.failed++
     else if (v.state === 'SKIPPED' || v.action === 'SKIP') c.skipped++
     else if (isSubmitted(v.state) || fbPlanned(v)) c.scheduled++
@@ -70,9 +78,10 @@ function facebookCounts(list: Member[]): SeriesPlatformCounts {
 }
 
 function instagramCounts(list: Member[]): SeriesPlatformCounts {
-  const c = { published: 0, scheduled: 0, unplanned: 0, failed: 0, skipped: 0 }
-  for (const { ig } of list) {
+  const c = { published: 0, scheduled: 0, missed: 0, unplanned: 0, failed: 0, skipped: 0 }
+  for (const { ig, missed } of list) {
     if (ig?.state === 'PUBLISHED') c.published++
+    else if (missed.instagram) c.missed++
     else if (ig?.state === 'FAILED') c.failed++
     else if (ig?.state === 'SKIPPED' || ig?.action === 'SKIP') c.skipped++
     else if (ig && (igPlanned(ig) || ['UPLOADING', 'UPLOADED', 'PUBLISHING'].includes(ig.state)))
@@ -90,6 +99,16 @@ const ep = (m: Member) => {
 function issuesOf(list: Member[], instagram: boolean): SeriesIssue[] {
   const out: SeriesIssue[] = []
   const pending = list.filter((m) => m.video.state !== 'PUBLISHED')
+
+  const missed = list.filter((m) => m.missed.facebook || (instagram && m.missed.instagram))
+  if (missed.length)
+    out.push({
+      kind: 'missed',
+      text: `${missed.map(ep).slice(0, 3).join(', ')}${missed.length > 3 ? ` and ${missed.length - 3} more` : ''} missed ${
+        missed.length === 1 ? 'its' : 'their'
+      } time: decide on Home`,
+      videoIds: missed.map((m) => m.id),
+    })
 
   // A gap: an episode with no time while a later one is planned (it would be missed or go out of order).
   const lastPlanned = list.map((m) => fbPlanned(m.video) || isSubmitted(m.video.state)).lastIndexOf(true)
@@ -197,10 +216,11 @@ export function listSeries(pub: Publisher): SeriesSummary[] {
 }
 
 export function seriesDetail(pub: Publisher, key: string): SeriesDetail {
-  const s = findSeries(pub, key)
+  const overdue = overdueIds(pub)
+  const s = findSeries(pub, key, overdue)
   return {
     series: summarize(pub, s),
-    episodes: s.members.map((m) => ({ episode: episodeOf(m), video: toSummary(m.video, m.ig) })),
+    episodes: s.members.map((m) => ({ episode: episodeOf(m), video: toSummary(m.video, m.ig, overdue) })),
   }
 }
 
@@ -275,15 +295,22 @@ export function seriesSchedule(
   }
 
   // Times that stay (episodes not being planned now, in the whole series) set the floor: new times
-  // come after the latest of them, so the episode order holds.
+  // come after the latest of them, so the episode order holds. Each platform has its own order: times on
+  // one that isn't being planned don't hold the other back.
   const planning = new Set(list.map((m) => m.id))
   let floor = now + LEAD_MS
   for (const m of s.members) {
     const keepsFb = !planning.has(m.id) || !fbWants(m)
     const keepsIg = !planning.has(m.id) || !igWants(m)
-    if (keepsFb && m.video.scheduledAt && m.video.action === 'SCHEDULE' && m.video.state !== 'PUBLISHED')
+    if (
+      p.facebook &&
+      keepsFb &&
+      m.video.scheduledAt &&
+      m.video.action === 'SCHEDULE' &&
+      m.video.state !== 'PUBLISHED'
+    )
       floor = Math.max(floor, Date.parse(m.video.scheduledAt))
-    if (keepsIg && m.ig?.scheduledAt && m.ig.action === 'SCHEDULE' && m.ig.state !== 'PUBLISHED')
+    if (igOn && keepsIg && m.ig?.scheduledAt && m.ig.action === 'SCHEDULE' && m.ig.state !== 'PUBLISHED')
       floor = Math.max(floor, Date.parse(m.ig.scheduledAt) - p.instagramOffsetMinutes * 60_000)
   }
   const slots = slotTimes({

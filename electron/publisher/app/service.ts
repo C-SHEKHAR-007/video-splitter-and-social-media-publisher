@@ -22,6 +22,7 @@ import { insertPost, listPosts, updatePost } from '../core/db/platform-post-repo
 import { instagramBlockers } from '../core/media/instagram-spec.js'
 import { recheckVideos } from '../core/media/recheck-service.js'
 import { updateVideoIfVersion } from '../core/db/video-repository.js'
+import { isLostPost } from '../core/domain/states.js'
 import { stateAfterActionChange } from '../core/domain/transitions.js'
 import { captionTemplates, hashtagSets, videos } from '../core/db/schema.js'
 import { runChecks } from '../core/doctor/checks.js'
@@ -33,6 +34,7 @@ import {
   storedInstagramAccount,
 } from '../core/instagram/connect-service.js'
 import { planInstagramFromFacebook } from '../core/instagram/plan-service.js'
+import { POST_RESET, resetPostsForRetry } from '../core/instagram/retry.js'
 import { mediaBinaries } from '../core/media/binaries.js'
 import { resetForRetry, runPublish } from '../core/publisher/publish-service.js'
 import {
@@ -54,6 +56,7 @@ import {
   instagramReady,
   saveDirectSettings,
 } from './instagram-direct.js'
+import { planPostNow, setPostNow } from './post-now.js'
 import { listSeries, saveSeries, seriesDetail, seriesSchedule, shiftTimes } from './series.js'
 import { checkStorage, storageUsage } from './video-storage.js'
 import { LoginController } from './login.js'
@@ -186,7 +189,7 @@ export class PublishingService {
 
   /**
    * Catch-up for Facebook posts that missed their time without being sent to Facebook: move them to the
-   * next free slots (suggested), post them spaced out (one every gap, from 10 minutes), or skip them.
+   * next free slots (suggested), post them spaced out (one every gap, from 30 minutes), or skip them.
    */
   private catchUpFacebook(p: PublishingParams<'catchUp'>): PublishingResults['catchUp'] {
     const { pub } = this
@@ -197,13 +200,17 @@ export class PublishingService {
       const plan = buildSchedulePlan(
         pub.db,
         // A half-done upload is retimed too; it keeps its state and resumes.
-        { ...scheduleOptions(pub, { ids: overdue.map((v) => v.id), reset: true }), alsoStates: ['UPLOADING'] },
+        {
+          ...scheduleOptions(pub, { ids: overdue.map((v) => v.id), reset: true }),
+          alsoStates: ['UPLOADING'],
+        },
       )
       const at = new Map(plan.rows.map((r) => [r.id, r.at.toISOString()]))
       for (const v of overdue) changes.push({ videoId: v.id, at: at.get(v.id) ?? null })
     } else {
       const gap = Math.max(pub.config().publishing.minUploadGapSeconds * 1000, 15 * 60_000)
-      const start = pub.now().getTime() + 15 * 60_000
+      // Facebook wants the whole upload in 10 minutes before the time: half an hour leaves room for it.
+      const start = pub.now().getTime() + 30 * 60_000
       overdue.forEach((v, i) => changes.push({ videoId: v.id, at: new Date(start + i * gap).toISOString() }))
     }
     if (p.apply) {
@@ -253,6 +260,7 @@ export class PublishingService {
       facebook: {
         appConfigured: Boolean(c.appId && c.appSecret),
         connected: Boolean(page),
+        keyringLocked: pub.keyringLocked(),
         pageId: page?.pageId ?? getAppState(pub.db, 'page_id') ?? null,
         pageName: page?.pageName ?? getAppState(pub.db, 'page_name') ?? null,
         tokenStore: pub.store.kind,
@@ -281,7 +289,7 @@ export class PublishingService {
       overview: () => views.overview(pub, this.scheduler.state()),
       health: async () =>
         runChecks({ config: pub.config(), handle: pub.handle, tokenStore: pub.store, ...mediaBinaries() }),
-      listVideos: (p) => views.listVideos(pub, p.filter, p.cursor, p.limit),
+      listVideos: (p) => views.listVideos(pub, p.filter, p.cursor, p.limit, p.sort),
       getVideo: (p) => views.videoDetail(pub, p.id),
       updateVideo: (p) => {
         const v = getVideoRow(pub, p.id)
@@ -369,14 +377,15 @@ export class PublishingService {
         }
       },
       publishPreview: async (p) => {
-        const deps = pub.publisherDeps({ now: 0, scheduled: 0 })
-        const report = await runPublish(deps, {
-          config: pub.config(),
-          ids: p.ids,
-          draft: p.draft,
-          dryRun: true,
-        })
         const page = pub.requirePage()
+        const report = p.postNow
+          ? { items: await planPostNow(pub, p.ids ?? []), pendingReconcile: [] }
+          : await runPublish(pub.publisherDeps({ now: 0, scheduled: 0 }), {
+              config: pub.config(),
+              ids: p.ids,
+              draft: p.draft,
+              dryRun: true,
+            })
         const items: PublishPlanItem[] = report.items.map((i) => ({
           videoId: i.video.id,
           filename: i.video.filename,
@@ -407,6 +416,8 @@ export class PublishingService {
         pub.requirePage()
         if (isPublishingPaused(pub.db))
           throw new UserError('Facebook publishing is paused. Review the Page, then Resume publishing.')
+        // Confirmed: only now does the plan change, in the same step as the run that sends it.
+        if (p.postNow) setPostNow(pub, p.ids ?? [], p.idempotencyKey)
         return {
           jobId: startPublish(pub, {
             ids: p.ids,
@@ -419,10 +430,22 @@ export class PublishingService {
       },
       reconcile: () => ({ jobId: startReconcile(pub, 'you') }),
       retry: (p) => {
-        const rows = resetForRetry(pub.db, { ids: p.ids, includeDrafts: p.drafts })
+        // A post Facebook no longer has may be live already: never retried in bulk, only when asked for.
+        const lost = pub.db
+          .select()
+          .from(videos)
+          .where(eq(videos.state, 'FAILED'))
+          .all()
+          .filter((v) => isLostPost(v) && (!p.ids || p.ids.includes(v.id)))
+          .map((v) => v.id)
+        const rows = resetForRetry(pub.db, {
+          ids: p.ids,
+          includeDrafts: p.drafts,
+          confirmLost: p.confirmLost,
+        })
         if (rows.length) pub.audit('you', 'retry', `Reset ${rows.length} video(s) for publishing`)
         changed(rows.map((r) => r.id))
-        return { reset: rows.length }
+        return { reset: rows.length, lost: p.confirmLost ? 0 : lost.length }
       },
       resumePublishing: () => {
         if (!isPublishingPaused(pub.db)) return { resumed: false }
@@ -430,6 +453,7 @@ export class PublishingService {
         setAppState(pub.db, 'publishing_paused', 'false')
         deleteAppState(pub.db, 'paused_reason')
         pub.audit('you', 'resumed', `Facebook publishing resumed${reason ? ` (was paused: ${reason})` : ''}`)
+        pub.emit({ type: 'settings' })
         changed([])
         return { resumed: true }
       },
@@ -479,11 +503,13 @@ export class PublishingService {
             : instagramBlockers(v.mediaInfo, v.fileSize, igMax).join('; ') ||
               (post && !['NEW', 'READY', 'HELD', 'FAILED'].includes(post.state)
                 ? 'already on Instagram'
-                : post?.action === 'SKIP' && !p.ids
-                  ? 'skipped'
-                  : post?.scheduledAt && !p.reset
-                    ? 'already has an Instagram time'
-                    : '')
+                : post && isLostPost(post)
+                  ? 'it may be live on Instagram already: check, then Retry it'
+                  : post?.action === 'SKIP' && !p.ids
+                    ? 'skipped'
+                    : post?.scheduledAt && !p.reset
+                      ? 'already has an Instagram time'
+                      : '')
           if (why) {
             if (p.ids) skipped.push({ videoId: v.id, filename: v.filename, reason: why })
             continue
@@ -506,7 +532,9 @@ export class PublishingService {
               lastError: null,
             }
             const post = posts.get(r.videoId)
-            if (post) updatePost(pub.db, post.id, values)
+            // A failed one starts over: what is left of its last try must not hold it back.
+            if (post)
+              updatePost(pub.db, post.id, { ...(post.state === 'FAILED' ? POST_RESET : {}), ...values })
             else insertPost(pub.db, { videoId: r.videoId, platform: 'instagram', ...values })
           }
           if (rows.length) {
@@ -535,31 +563,22 @@ export class PublishingService {
         return { jobId: startInstagramCycle(pub, { ids, startedBy: 'you' }) }
       },
       instagramRetry: (p) => {
-        const failed = listPosts(pub.db, 'instagram').filter(
-          (x) => x.state === 'FAILED' && (!p.ids || p.ids.includes(x.videoId)),
+        const lost = listPosts(pub.db, 'instagram').filter(
+          (x) => x.state === 'FAILED' && isLostPost(x) && (!p.ids || p.ids.includes(x.videoId)),
         )
-        for (const x of failed)
-          updatePost(pub.db, x.id, {
-            state: 'READY',
-            containerId: null,
-            containerCreatedAt: null,
-            retryCount: 0,
-            nextAttemptAt: null,
-            lastError: null,
-            lastErrorCode: null,
-            lockedBy: null,
-            lockExpiresAt: null,
-          })
+        const failed = resetPostsForRetry(pub.db, { ids: p.ids, confirmLost: p.confirmLost })
         if (failed.length)
           pub.audit('you', 'retry', `Reset ${failed.length} Instagram post(s)`, { platform: 'instagram' })
         changed(failed.map((x) => x.videoId))
-        return { reset: failed.length }
+        return { reset: failed.length, lost: p.confirmLost ? 0 : lost.length }
       },
       instagramResume: () => {
         if (!isInstagramPaused(pub.db)) return { resumed: false }
         setAppState(pub.db, 'instagram_paused', 'false')
         deleteAppState(pub.db, 'instagram_paused_reason')
         pub.audit('you', 'resumed', 'Instagram publishing resumed', { platform: 'instagram' })
+        // The Instagram screen's "paused" banner follows settings events.
+        pub.emit({ type: 'settings' })
         changed([])
         return { resumed: true }
       },
@@ -683,6 +702,7 @@ export class PublishingService {
         // An Instagram account linked through the Page goes with it; a direct login stays connected.
         if (instagramMode(pub) === 'page') disconnectInstagram(pub)
         pub.audit('you', 'disconnected', 'Disconnected the Facebook Page')
+        pub.emit({ type: 'settings' })
         changed([])
         return this.accounts()
       },

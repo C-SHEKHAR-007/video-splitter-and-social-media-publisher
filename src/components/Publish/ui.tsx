@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { JobStatus, PostState, SocialPlatform, VideoState } from '@shared/publishing'
 import { useCountUp } from '../Home/effects'
+import { overdueLabel } from './format'
 import { STATE_LABEL } from './labels'
 
 export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
@@ -153,14 +154,18 @@ const STATE_TONE: Record<string, Tone> = {
 export function StateBadge({
   state,
   platform,
+  overdue = false,
 }: {
   state: VideoState | PostState
   platform?: SocialPlatform
+  /** Its time passed without going live: says so instead of the state. */
+  overdue?: boolean
 }) {
+  const late = overdue ? overdueLabel(state) : null
   return (
-    <Badge tone={STATE_TONE[state] ?? 'muted'}>
+    <Badge tone={late ? 'warn' : (STATE_TONE[state] ?? 'muted')} title={late?.title}>
       {platform && <PlatformMark platform={platform} size={12} />}
-      {STATE_LABEL[state] ?? state}
+      {late?.label ?? STATE_LABEL[state] ?? state}
     </Badge>
   )
 }

@@ -7,7 +7,7 @@ import { videos, type Video } from '../db/schema.js'
 import { buildDescription, DESCRIPTION_SOFT_LIMIT } from '../content/description.js'
 import { MAX_HASHTAGS, parseHashtags } from '../content/hashtags.js'
 import { isSubmitted } from '../domain/transitions.js'
-import type { VideoState } from '../domain/states.js'
+import { isLostPost, type VideoState } from '../domain/states.js'
 import { checkSpecFor, TARGET_LABEL } from '../media/publish-target.js'
 import { looksUnchanged, sha256File } from '../scanner/file-identity.js'
 import { quotaUsed, uploadsUsed } from '../scheduling/quota.js'
@@ -72,7 +72,11 @@ export async function validateVideo(v: Video, opts: ValidateOptions): Promise<Vi
     warnings.push('skipped; will not be published')
     return result
   }
-  if (v.state === 'FAILED') errors.push('failed earlier; Retry it first')
+  if (isLostPost(v))
+    errors.push(
+      'this post is no longer on Facebook and may have been live; it is only sent again when you confirm it',
+    )
+  else if (v.state === 'FAILED') errors.push('failed earlier; Retry it first')
   if (!v.action) errors.push('no action set (POST_NOW or SCHEDULE)')
 
   await checkFile(v, opts, errors)

@@ -56,12 +56,26 @@ export async function copyVideoIn(projectDir: string, path: string): Promise<str
   }
 }
 
-/** Writes the project into its workspace folder (continuous save). No-op without a folder. */
-export async function saveToWorkspace(): Promise<boolean> {
+let lastSave: Promise<unknown> = Promise.resolve()
+
+/**
+ * Writes the project into its workspace folder (continuous save). No-op without a folder. One write at a
+ * time, so an older one can't finish last and undo a newer one.
+ */
+export function saveToWorkspace(): Promise<boolean> {
+  const save = lastSave.then(writeProject)
+  lastSave = save.catch(() => {})
+  return save
+}
+
+async function writeProject(): Promise<boolean> {
   const { projectDir, filePath } = useDocumentStore.getState()
   if (!projectDir || !filePath) return false
   const project = useEditorStore.getState().project
   await platform.writeText(filePath, serializeProject(project))
-  useDocumentStore.getState().markSaved(filePath, project)
+  useDocumentStore.setState({ saveError: null })
+  // Another project may have been opened while this one was written: its own state stays.
+  if (useDocumentStore.getState().filePath === filePath)
+    useDocumentStore.getState().markSaved(filePath, project)
   return true
 }

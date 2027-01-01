@@ -1,12 +1,19 @@
 import { readFile, stat } from 'node:fs/promises'
 import { setAppState } from '../db/app-state.js'
 import type { Db } from '../db/client.js'
-import { findPostById, updatePost } from '../db/platform-post-repository.js'
+import { findPostById, listPosts, updatePost } from '../db/platform-post-repository.js'
 import type { PlatformPost, Video } from '../db/schema.js'
 import { findVideoById } from '../db/video-repository.js'
-import type { AttemptStep } from '../domain/states.js'
+import {
+  isLostPost,
+  LOST_AFTER_MS,
+  LOST_POST_CODE,
+  OFFLINE_CODE,
+  OFFLINE_RETRY_MS,
+  type AttemptStep,
+} from '../domain/states.js'
 import { buildDescription } from '../content/description.js'
-import { describeError, wasAnswered } from '../facebook/errors.js'
+import { describeError, isGone, isNoAccess, isOffline, wasAnswered } from '../facebook/errors.js'
 import type { GraphClient } from '../facebook/graph-client.js'
 import { INSTAGRAM_REEL_SPEC, instagramBlockers } from '../media/instagram-spec.js'
 import { normalizeForInstagram, type NormalizeResult } from '../media/normalize.js'
@@ -21,6 +28,8 @@ import {
   igPublish,
   igRecentMedia,
   igUpload,
+  type ContainerStatus,
+  type IgMediaSummary,
 } from './ig-api.js'
 import { claimPost, releasePost } from './lease.js'
 
@@ -93,16 +102,27 @@ async function releaseHosted(deps: InstagramDeps, post: PlatformPost): Promise<v
 }
 
 export type InstagramResult =
-  'prepared' | 'processing' | 'published' | 'held' | 'skipped' | 'failed' | 'unknown' | 'requeued'
+  | 'prepared'
+  | 'processing'
+  | 'published'
+  | 'held'
+  | 'skipped'
+  | 'failed'
+  | 'unknown'
+  | 'requeued'
+  /** Instagram no longer has the upload and can't say whether it was posted: never sent again by itself. */
+  | 'lost'
 
 export interface InstagramOutcome {
   postId: number
   result: InstagramResult
   message?: string
-  stop?: 'fatal' | 'pause' | 'rate_limit'
+  stop?: 'fatal' | 'pause' | 'rate_limit' | 'offline'
 }
 
 const PLATFORM = 'instagram'
+const LOST_MESSAGE =
+  'Instagram no longer has this upload, so Reel Studio can’t tell whether it was posted. Check your Instagram before sending it again.'
 const DEFAULT_BACKOFF = [5_000, 15_000, 45_000]
 
 class IgStepFailure extends Error {
@@ -127,6 +147,7 @@ export async function prepareInstagramPost(deps: InstagramDeps, postId: number):
   }
   try {
     const post = mustPost(db, postId)
+    if (isLostPost(post)) return keepLost(deps, post)
     const video = findVideoById(db, post.videoId)
     if (!video?.mediaInfo) return fail(deps, post, 'video or its metadata is missing; rescan the folder')
     if (!video.caption?.trim()) return skip(deps, post, 'caption is empty')
@@ -135,14 +156,18 @@ export async function prepareInstagramPost(deps: InstagramDeps, postId: number):
 
     // A container from an earlier attempt: reuse it if Instagram still has it, otherwise start over.
     if (post.containerId) {
-      const { status } = await step(deps, post, 'RECONCILE', () =>
-        igContainerStatus(deps.client, post.containerId as string, deps.token),
-      )
+      const { status, detail } = await containerStatus(deps, post, 'RECONCILE')
+      if (publishMayHaveLanded(post) && (status === 'GONE' || status === 'UNKNOWN'))
+        return leaveToReconcile(deps, post)
       if (status !== 'IN_PROGRESS') await releaseHosted(deps, post)
       if (status === 'FINISHED') return markUploaded(deps, post)
-      if (status === 'IN_PROGRESS') return await waitForProcessing(deps, post.id, post.containerId)
       if (status === 'PUBLISHED') return await reconcilePublished(deps, post)
-      updatePost(db, post.id, { containerId: null, containerCreatedAt: null }) // ERROR / EXPIRED / unknown
+      // Instagram refused the video itself: uploading the same file again would end the same way.
+      if (status === 'ERROR') return fail(deps, post, processingError(detail))
+      // Still working on it; without all its bytes (the upload was cut off) it never would be done.
+      if (status === 'IN_PROGRESS' && post.uploadPath)
+        return await waitForProcessing(deps, post.id, post.containerId)
+      updatePost(db, post.id, { containerId: null, containerCreatedAt: null, uploadPath: null })
     }
 
     // Parts Reel Studio exported with its Meta profile already meet Instagram's specs: no re-encode.
@@ -174,7 +199,8 @@ export async function prepareInstagramPost(deps: InstagramDeps, postId: number):
     updatePost(db, post.id, {
       containerId,
       containerCreatedAt: toIso(deps.now()),
-      uploadPath: normalized.path,
+      // By link there is nothing more to send; bytes count only once all of them arrived.
+      uploadPath: videoUrl ? normalized.path : null,
       state: 'UPLOADING',
       lastError: null,
       lastErrorCode: null,
@@ -188,6 +214,7 @@ export async function prepareInstagramPost(deps: InstagramDeps, postId: number):
         () => igUpload(deps.client, containerId, deps.token, data, 0, size),
         `${size} bytes`,
       )
+      updatePost(db, post.id, { uploadPath: normalized.path })
     }
     const outcome = await waitForProcessing(deps, post.id, containerId)
     // Instagram has copied it (or given up): the storage copy is no longer needed.
@@ -212,22 +239,11 @@ export async function publishInstagramPost(deps: InstagramDeps, postId: number):
   try {
     const post = mustPost(db, postId)
     const containerId = post.containerId as string
-    const { status } = await step(deps, post, 'VERIFY', () =>
-      igContainerStatus(deps.client, containerId, deps.token),
-    )
-    if (status === 'EXPIRED' || status === 'ERROR') {
-      updatePost(db, post.id, {
-        state: 'READY',
-        containerId: null,
-        containerCreatedAt: null,
-        lastError: `container ${status.toLowerCase()}; will re-upload`,
-      })
-      return {
-        postId,
-        result: 'requeued',
-        message: `container ${status.toLowerCase()}; re-uploading next cycle`,
-      }
-    }
+    const { status, detail } = await containerStatus(deps, post, 'VERIFY')
+    if (publishMayHaveLanded(post) && (status === 'GONE' || status === 'UNKNOWN'))
+      return leaveToReconcile(deps, post)
+    if (status === 'ERROR') return fail(deps, post, processingError(detail))
+    if (status === 'EXPIRED' || status === 'GONE') return requeue(deps, post)
     if (status === 'PUBLISHED') return await reconcilePublished(deps, post)
 
     for (let attempt = 0; ; attempt++) {
@@ -300,38 +316,40 @@ export async function reconcileInstagramPost(deps: InstagramDeps, postId: number
       updatePost(db, post.id, { state: 'READY' })
       return { postId, result: 'requeued' }
     }
-    const containerId = post.containerId
-    const { status } = await step(deps, post, 'RECONCILE', () =>
-      igContainerStatus(deps.client, containerId, deps.token),
-    )
+    const { status, detail } = await containerStatus(deps, post, 'RECONCILE')
+    if (status === 'GONE')
+      return publishMayHaveLanded(post) ? await reconcileMissing(deps, post) : requeue(deps, post)
+    if (post.missingSince) updatePost(db, post.id, { missingSince: null })
     if (status === 'PUBLISHED') return await reconcilePublished(deps, post)
     if (status === 'FINISHED') {
       // Publish never landed (or prepare finished meanwhile): safe to publish again later.
       updatePost(db, post.id, { state: 'UPLOADED', lastError: null })
       return { postId, result: 'prepared' }
     }
-    if (status === 'IN_PROGRESS') return { postId, result: 'processing' }
+    if (status === 'IN_PROGRESS') {
+      checkAgainIn(deps, postId, CHECK_AGAIN_MS)
+      return { postId, result: 'processing' }
+    }
     if (status === 'UNKNOWN') {
+      checkAgainIn(deps, postId, CHECK_AGAIN_MS)
       // An answer we can't read: never re-upload on a guess (it may be live). Checked again next cycle.
-      updatePost(db, post.id, { lastError: 'Instagram gave an unclear status; it is checked again' })
+      noteOnce(deps, post, 'Instagram gave an unclear status; it is checked again', null)
       return { postId, result: 'unknown', message: 'unclear container status' }
     }
-    updatePost(db, post.id, {
-      state: 'READY',
-      containerId: null,
-      containerCreatedAt: null,
-      lastError: `container ${status.toLowerCase()}; will re-upload`,
-    })
-    return { postId, result: 'requeued' }
+    if (status === 'ERROR') return fail(deps, post, processingError(detail))
+    return requeue(deps, post)
   } catch (err) {
     // Reading the status failed: keep the state, try again next cycle.
-    const { code, message } = describeError(err)
-    updatePost(db, postId, { lastError: `could not check Instagram status: ${message}`, lastErrorCode: code })
+    const original = err instanceof IgStepFailure ? err.original : err
+    const { code, message } = describeError(original)
+    checkAgainIn(deps, postId, CHECK_AGAIN_MS)
+    noteOnce(deps, mustPost(db, postId), `could not check Instagram status: ${message}`, code)
     return {
       postId,
       result: 'unknown',
       message,
-      stop: classifyInstagramError(err) === 'fatal' ? 'fatal' : undefined,
+      stop:
+        classifyInstagramError(original) === 'fatal' ? 'fatal' : isOffline(original) ? 'offline' : undefined,
     }
   } finally {
     releasePost(db, postId, deps.owner)
@@ -339,6 +357,116 @@ export async function reconcileInstagramPost(deps: InstagramDeps, postId: number
 }
 
 // ---------- helpers ----------
+
+/** The container's status; GONE when Instagram says it doesn't exist. */
+async function containerStatus(
+  deps: InstagramDeps,
+  post: PlatformPost,
+  name: AttemptStep,
+): Promise<{ status: ContainerStatus | 'GONE'; detail: string | undefined }> {
+  try {
+    return await step(deps, post, name, () =>
+      igContainerStatus(deps.client, post.containerId as string, deps.token),
+    )
+  } catch (err) {
+    if (err instanceof IgStepFailure && isGone(err.original)) return { status: 'GONE', detail: undefined }
+    throw err
+  }
+}
+
+/** Publish was sent for this very container: it may be live, whatever the container says now. */
+function publishMayHaveLanded(post: PlatformPost): boolean {
+  return Boolean(
+    post.publishSentAt && (!post.containerCreatedAt || post.publishSentAt >= post.containerCreatedAt),
+  )
+}
+
+/** Never uploaded again on a guess: reconcile finds out whether it is live. */
+function leaveToReconcile(deps: InstagramDeps, post: PlatformPost): InstagramOutcome {
+  updatePost(deps.db, post.id, { state: 'PUBLISHING' })
+  return { postId: post.id, result: 'unknown', message: 'checking whether Instagram already posted it' }
+}
+
+/** The prepared upload is no longer there and was never published: prepared again next cycle. */
+function requeue(deps: InstagramDeps, post: PlatformPost): InstagramOutcome {
+  const message = 'the prepared upload expired on Instagram; uploading it again'
+  updatePost(deps.db, post.id, {
+    state: 'READY',
+    containerId: null,
+    containerCreatedAt: null,
+    uploadPath: null,
+    missingSince: null,
+    lastError: message,
+    lastErrorCode: null,
+  })
+  return { postId: post.id, result: 'requeued', message }
+}
+
+const processingError = (detail: string | undefined) =>
+  `Instagram could not process the video${detail ? `: ${detail}` : ''}`
+
+/** A PUBLISHING post is checked again after this long, not every cycle. */
+const CHECK_AGAIN_MS = 2 * 60_000
+const CHECK_MISSING_MS = 10 * 60_000
+
+function checkAgainIn(deps: InstagramDeps, postId: number, ms: number): void {
+  updatePost(deps.db, postId, { nextAttemptAt: toIso(new Date(deps.now().getTime() + ms)) })
+}
+
+/** Notes a check's answer; the same answer again is nothing new. */
+function noteOnce(deps: InstagramDeps, post: PlatformPost, lastError: string, code: string | null): void {
+  if (post.lastError !== lastError) updatePost(deps.db, post.id, { lastError, lastErrorCode: code })
+}
+
+function keepLost(deps: InstagramDeps, post: PlatformPost): InstagramOutcome {
+  updatePost(deps.db, post.id, { state: 'FAILED' })
+  return { postId: post.id, result: 'skipped', message: LOST_MESSAGE }
+}
+
+/**
+ * Publish was sent, no answer came, and now the container is gone. After an hour of the same answer the
+ * post is looked for in the account's media; not found, it counts as lost (see LOST_POST_CODE).
+ */
+async function reconcileMissing(deps: InstagramDeps, post: PlatformPost): Promise<InstagramOutcome> {
+  const now = deps.now()
+  const checking = 'Instagram no longer has the upload; checking whether it was posted'
+  const wait = (): InstagramOutcome => {
+    checkAgainIn(deps, post.id, CHECK_MISSING_MS)
+    noteOnce(deps, mustPost(deps.db, post.id), checking, null)
+    return { postId: post.id, result: 'unknown', message: checking }
+  }
+  if (!post.missingSince) {
+    updatePost(deps.db, post.id, { missingSince: toIso(now) })
+    return wait()
+  }
+  if (now.getTime() - Date.parse(post.missingSince) < LOST_AFTER_MS) return wait()
+  let found: IgMediaSummary[] = []
+  try {
+    found = await postedMedia(deps, post)
+  } catch (err) {
+    // Only an answer counts as "not there"; a passing problem is tried again.
+    if (classifyInstagramError(err) !== 'permanent' && !isNoAccess(err)) throw err
+  }
+  if (found.length === 1) return markPublished(deps, post, found[0])
+  updatePost(deps.db, post.id, { state: 'FAILED', lastError: LOST_MESSAGE, lastErrorCode: LOST_POST_CODE })
+  return { postId: post.id, result: 'lost', message: LOST_MESSAGE }
+}
+
+/** The account's media that can be this post: its caption, since it was sent, not another post's. */
+async function postedMedia(deps: InstagramDeps, post: PlatformPost): Promise<IgMediaSummary[]> {
+  const video = findVideoById(deps.db, post.videoId)
+  const caption = buildDescription(video?.caption, video?.hashtags).trim()
+  const since = Date.parse(post.publishSentAt ?? post.containerCreatedAt ?? '1970-01-01') - 10 * 60_000
+  const linked = new Set(
+    listPosts(deps.db, PLATFORM).flatMap((p) => (p.id !== post.id && p.mediaId ? [p.mediaId] : [])),
+  )
+  return (await igRecentMedia(deps.client, deps.igUserId, deps.token, 50)).filter(
+    (m) =>
+      !linked.has(m.id) &&
+      m.caption?.trim() === caption &&
+      (!m.timestamp || Date.parse(m.timestamp.replace(/([+-]\d{2})(\d{2})$/, '$1:$2')) >= since),
+  )
+}
 
 async function waitForProcessing(
   deps: InstagramDeps,
@@ -352,12 +480,8 @@ async function waitForProcessing(
       igContainerStatus(deps.client, containerId, deps.token),
     )
     if (status === 'FINISHED') return markUploaded(deps, post)
-    if (status === 'ERROR')
-      return fail(deps, post, `Instagram could not process the video${detail ? `: ${detail}` : ''}`)
-    if (status === 'EXPIRED') {
-      updatePost(deps.db, postId, { state: 'READY', containerId: null, containerCreatedAt: null })
-      return { postId, result: 'requeued', message: 'container expired; re-uploading next cycle' }
-    }
+    if (status === 'ERROR') return fail(deps, post, processingError(detail))
+    if (status === 'EXPIRED') return requeue(deps, post)
     if (deps.now().getTime() >= deadline) {
       return { postId, result: 'processing', message: 'uploaded; Instagram is still processing it' }
     }
@@ -370,26 +494,28 @@ function markUploaded(deps: InstagramDeps, post: PlatformPost): InstagramOutcome
   return { postId: post.id, result: 'prepared' }
 }
 
-/** The container says PUBLISHED: find the media (by caption, after publish_sent_at) and record it. */
+/** The container says PUBLISHED: find the media and record it. */
 async function reconcilePublished(deps: InstagramDeps, post: PlatformPost): Promise<InstagramOutcome> {
-  const video = findVideoById(deps.db, post.videoId)
-  const caption = buildDescription(video?.caption, video?.hashtags)
-  const since = Date.parse(post.publishSentAt ?? post.containerCreatedAt ?? '1970-01-01') - 10 * 60_000
-  let match: { id: string; permalink: string | undefined } | undefined
+  let match: IgMediaSummary | undefined
   try {
-    match = (await igRecentMedia(deps.client, deps.igUserId, deps.token)).find(
-      (m) =>
-        m.caption?.trim() === caption.trim() &&
-        (!m.timestamp || Date.parse(m.timestamp.replace(/([+-]\d{2})(\d{2})$/, '$1:$2')) >= since),
-    )
+    match = (await postedMedia(deps, post))[0]
   } catch {
     // published for sure; ids are a nice-to-have
   }
+  return markPublished(deps, post, match)
+}
+
+function markPublished(
+  deps: InstagramDeps,
+  post: PlatformPost,
+  match: IgMediaSummary | undefined,
+): InstagramOutcome {
   updatePost(deps.db, post.id, {
     state: 'PUBLISHED',
     mediaId: match?.id ?? null,
     permalink: match?.permalink ?? null,
     publishedAt: toIso(deps.now()),
+    missingSince: null,
     lastError: null,
     lastErrorCode: null,
   })
@@ -437,6 +563,16 @@ function handleFailure(deps: InstagramDeps, postId: number, err: unknown): Insta
   const { code, message } = describeError(failure.original)
   const where = `${failure.step}: ${message}`
   const post = findPostById(deps.db, postId)
+  if (isOffline(failure.original)) {
+    // Nobody answered: the post waits as it is and is tried again. (A publish call without an answer
+    // never ends up here: it stays PUBLISHING and is reconciled.)
+    updatePost(deps.db, postId, {
+      nextAttemptAt: toIso(new Date(deps.now().getTime() + OFFLINE_RETRY_MS)),
+      lastError: `${where}; tried again by itself`,
+      lastErrorCode: OFFLINE_CODE,
+    })
+    return { postId, result: 'skipped', message: where, stop: 'offline' }
+  }
   switch (failure.cls) {
     case 'fatal':
       updatePost(deps.db, postId, { lastError: where, lastErrorCode: code })

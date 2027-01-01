@@ -46,6 +46,12 @@ export function askConfirm(opts: {
   })
 }
 
+/** What a key answers while a question is open. Enter on a button is that button's own click. */
+export function keyAnswer(key: string, onButton: boolean): ConfirmAnswer | null {
+  if (key === 'Escape') return 'cancel'
+  return key === 'Enter' && !onButton ? 'ok' : null
+}
+
 export function answerConfirm(answer: boolean | ConfirmAnswer): void {
   const req = useConfirmStore.getState().request
   useConfirmStore.setState({ request: null })

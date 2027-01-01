@@ -53,6 +53,8 @@ export interface Platform {
   pickEngineBinary(kind: 'ffmpeg' | 'ffprobe'): Promise<EngineStatus>
   /** Project files the app was asked to open (command line, file manager), now and later. */
   onOpenFiles(cb: (paths: string[]) => void): () => void
+  /** The window is about to close: it stays until `save` settles (for a few seconds at most). */
+  onSaveBeforeClose(save: () => Promise<void>): () => void
   /** Keyframes of the source and whether it can be split without re-encoding (cached). */
   keyframes(path: string): Promise<KeyframeInfo>
   /**

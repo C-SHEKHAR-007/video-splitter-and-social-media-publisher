@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { PublishingResults } from '@shared/publishing'
-import { errorText, pub } from '@/store/publishStore'
+import { errorText, pub, usePublishStore } from '@/store/publishStore'
 import { Button } from '../ui/Button'
 import { Segmented } from '../ui/controls'
 import { Modal } from './Modal'
@@ -9,6 +9,10 @@ import { when } from './format'
 import { notifyUndo, snapshotPlans } from './undo'
 
 type Choice = 'reschedule' | 'push-back' | 'post-spaced' | 'skip'
+
+/** Facebook posts have to be uploaded ahead of their time. */
+const FACEBOOK_SPACED =
+  'Plans them from 30 minutes from now, one at a time with at least 15 minutes between them.'
 
 const EXPLAIN: Record<Choice, string> = {
   reschedule:
@@ -34,6 +38,7 @@ export function CatchUpDialog({
   onClose: () => void
   platform?: 'facebook' | 'instagram'
 }) {
+  const autopilot = usePublishStore((s) => s.scheduler?.autopilot ?? false)
   const name = platform === 'facebook' ? 'Facebook' : 'Instagram'
   const [choice, setChoice] = useState<Choice>('reschedule')
   const [preview, setPreview] = useState<PublishingResults['catchUp'] | null>(null)
@@ -42,7 +47,10 @@ export function CatchUpDialog({
   const key = ids.join(',')
   useEffect(() => {
     pub('catchUp', { action: choice, ids: key.split(',').map(Number), apply: false, platform })
-      .then(setPreview)
+      .then((p) => {
+        setPreview(p)
+        setError(null)
+      })
       .catch((err: unknown) => setError(errorText(err)))
   }, [choice, key, platform])
 
@@ -110,7 +118,14 @@ export function CatchUpDialog({
         ]}
       />
       <p className="mt-2 text-[12px] text-muted" data-testid="catch-up-explain">
-        {EXPLAIN[choice]}
+        {platform === 'facebook' && choice === 'post-spaced' ? FACEBOOK_SPACED : EXPLAIN[choice]}
+        {platform === 'facebook' && choice !== 'skip' && !autopilot && (
+          <span className="text-warn">
+            {' '}
+            Autopilot is off: then press Send to Facebook, or they stay in Reel Studio and miss their time
+            again.
+          </span>
+        )}
       </p>
       <div className="mt-3">
         {error && <ErrorNote>{error}</ErrorNote>}

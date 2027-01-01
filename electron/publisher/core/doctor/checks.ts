@@ -74,6 +74,12 @@ function checkDatabase(handle: DbHandle): CheckResult {
 }
 
 function checkKeychain(store: TokenStore): CheckResult {
+  if (store.locked?.())
+    return {
+      name: 'keychain',
+      status: 'fail',
+      detail: 'the system keyring is locked or not ready; unlock it (it is tried again by itself)',
+    }
   if (store.kind === 'keychain')
     return { name: 'keychain', status: 'ok', detail: 'tokens kept in the system keyring' }
   if (store.kind === 'file') {

@@ -1,4 +1,4 @@
-import type { ExportBatch, ExportJobSpec } from '@shared/export'
+import type { Encoder, ExportBatch, ExportJobSpec } from '@shared/export'
 import { computeLayout, outputSize } from '@/layout/computeLayout'
 import type { Project } from '@/models/project'
 import type { Part } from '@/models/timeline'
@@ -13,6 +13,14 @@ export { outputSize, planJobs, tokensFor, type PlannedJob }
 export interface BuiltBatch {
   batch: ExportBatch
   overflow: { part: Part; layerIds: string[] }[]
+}
+
+/**
+ * The encoder an export really uses: the saved one, or the CPU's where that isn't available (another PC, a
+ * graphics driver update).
+ */
+export function usableEncoder(saved: Encoder, available: readonly Encoder[]): Encoder {
+  return available.includes(saved) ? saved : 'libx264'
 }
 
 /** Rasterizes every needed frame PNG and assembles the batch for main (PLAN §7.4 step 2). */
@@ -57,6 +65,7 @@ export async function buildBatch(
     opts.onProgress?.(i + 1, jobs.length)
   }
 
+  const encoder = usableEncoder(settings.encoder, await platform.encoders())
   const fps = settings.fps === 'source' ? null : { num: settings.fps, den: 1 }
   return {
     overflow,
@@ -67,7 +76,7 @@ export async function buildBatch(
       output: { width, height, fps },
       videoRect: layout.video,
       quality: settings.quality,
-      encoder: settings.encoder,
+      encoder,
       mode: settings.mode,
       includeAudio: settings.includeAudio,
       audioFades: settings.audioFades,

@@ -69,6 +69,6 @@ export function interpretStatus(s: VideoStatus): RemoteState {
   return { ...base, outcome: 'processing' }
 }
 
-function absolutePermalink(p: string): string {
+export function absolutePermalink(p: string): string {
   return p.startsWith('http') ? p : `https://www.facebook.com${p.startsWith('/') ? '' : '/'}${p}`
 }

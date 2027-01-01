@@ -1,12 +1,15 @@
 // The publisher process (Electron utilityProcess): the publishing engine, its jobs and its scheduler,
 // away from the window and the export queue. Main starts it, talks to it over parentPort, and
 // restarts it if it crashes.
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { MainRequests, MainToPublisher, PublisherToMain } from '@shared/publishing'
 import { MOCK_PUBLISHING_DIR } from './core/config/paths.js'
 import { FileTokenStore } from './core/facebook/token-store.js'
 import { createMockMeta } from './app/mock-meta.js'
 import { PublishingService, type ServiceOptions } from './app/service.js'
+import { WorkspaceOpener } from './app/workspace-opener.js'
+import { setMediaBinaries } from './core/media/binaries.js'
 
 // A stray failure (work finishing after the data closed for a restore or quit) is logged; it must not
 // take the publisher down mid-reply.
@@ -20,11 +23,13 @@ const meta = mock ? createMockMeta() : null
 const clockOffsetMs = mock ? Number(process.env['REEL_MOCK_CLOCK_OFFSET_MS'] ?? 0) || 0 : 0
 
 let service: PublishingService | null = null
-/** Why the publishing data could not be opened (shown instead of "starting" forever). */
-let openError: string | null = null
 let unsubscribe: (() => void) | null = null
 
-function open(root: string): void {
+function openData(root: string): void {
+  // A workspace the user chose exists; missing, its disk isn't there yet. Making the folder would start
+  // empty publishing data in its place.
+  if (root === process.env['REEL_CHOSEN_WORKSPACE'] && !existsSync(root))
+    throw new Error(`The workspace folder isn't there: ${root}. Is its disk connected?`)
   const options: ServiceOptions = {
     workspaceRoot: root,
     ffmpeg: process.env['REEL_FFMPEG'],
@@ -39,14 +44,13 @@ function open(root: string): void {
         await swap()
       } finally {
         try {
-          open(root)
-          openError = null
-        } catch (err) {
-          openError = (err as Error).message
+          opener.open(root)
+        } catch {
+          // Told below, and tried again.
         }
       }
       // The data didn't open again: say so (a restore isn't "done" then).
-      if (openError) throw new Error(`Publishing could not open its data again: ${openError}`)
+      if (opener.error) throw new Error(`Publishing could not open its data again: ${opener.error}`)
     },
     ...(meta
       ? {
@@ -67,7 +71,18 @@ function open(root: string): void {
   send({ kind: 'log', level: 'info', message: `publisher ready for ${root}${mock ? ' (mock Meta)' : ''}` })
 }
 
+/** Opens the data, and goes on trying when it can't be: scheduled posts depend on it. */
+const opener = new WorkspaceOpener(openData, (error) => {
+  send({ kind: 'data-problem', error })
+  // Open after all: screens that showed the problem load again.
+  if (error === null) {
+    service?.pub.emit({ type: 'settings' })
+    service?.pub.emit({ type: 'overview' })
+  }
+})
+
 async function close(): Promise<void> {
+  opener.stop()
   unsubscribe?.()
   unsubscribe = null
   await service?.shutdown()
@@ -82,8 +97,8 @@ port.on('message', (e: { data: MainToPublisher }) => {
         ? await service.call(msg.method, msg.params)
         : {
             ok: false as const,
-            error: openError
-              ? `Publishing could not open its data: ${openError}`
+            error: opener.error
+              ? `Publishing could not open its data: ${opener.error}`
               : 'Publishing is starting, try again in a moment.',
           }
       send({ kind: 'result', requestId: msg.requestId, result })
@@ -93,13 +108,16 @@ port.on('message', (e: { data: MainToPublisher }) => {
       if (msg.method === 'setWorkspace') {
         const { root } = msg.params as MainRequests['setWorkspace']
         await close()
-        try {
-          open(root)
-          openError = null
-        } catch (err) {
-          openError = (err as Error).message
-          throw err
-        }
+        opener.open(root)
+        send({ kind: 'result', requestId: msg.requestId, result: { ok: true, value: null } })
+        return
+      }
+      if (msg.method === 'setMediaTools') {
+        const { ffmpeg, ffprobe } = msg.params as MainRequests['setMediaTools']
+        // For the open data now, and for data opened later.
+        process.env['REEL_FFMPEG'] = ffmpeg
+        process.env['REEL_FFPROBE'] = ffprobe
+        setMediaBinaries({ ffmpeg, ffprobe })
         send({ kind: 'result', requestId: msg.requestId, result: { ok: true, value: null } })
         return
       }
@@ -120,10 +138,9 @@ port.on('message', (e: { data: MainToPublisher }) => {
 
 const root = process.env['REEL_PUBLISHER_WORKSPACE']
 try {
-  if (root) open(root)
+  if (root) opener.open(root)
   send({ kind: 'ready' })
 } catch (err) {
-  openError = (err as Error).message
   send({
     kind: 'log',
     level: 'error',

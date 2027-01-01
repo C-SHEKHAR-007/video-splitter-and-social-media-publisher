@@ -3,7 +3,13 @@ import { ensureFonts } from '@/render/fonts'
 import { layoutTextLayer } from '@/render/overlayRenderer'
 import { computeParts, includedCount } from './parts'
 import { tokensFor, type PlannedJob } from './exportService'
-import { estimateBytes, formatBytes, safeAreaIntrusions, videoOffCanvas } from './preflightChecks'
+import {
+  estimateBytes,
+  formatBytes,
+  layersOffCanvas,
+  safeAreaIntrusions,
+  videoOffCanvas,
+} from './preflightChecks'
 
 export { estimateBytes, formatBytes, safeAreaIntrusions, videoOffCanvas }
 
@@ -64,6 +70,14 @@ export async function runPreflight(
       id: 'offcanvas',
       level: 'error',
       message: 'The video is entirely outside the canvas. Drag it back or use Fit.',
+    })
+
+  const off = layersOffCanvas(project)
+  if (off.length)
+    checks.push({
+      id: 'layers-offcanvas',
+      level: 'warning',
+      message: `Outside the canvas, so not in the export: ${off.join(', ')}.`,
     })
 
   // Overflow: lay out each text layer with each part's tokens.

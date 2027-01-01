@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import {
   DEFAULT_AFTER_EXPORT,
   INSTAGRAM_MAX_SECONDS,
+  LIST_VIDEOS_MAX,
   type AfterExport,
   type JobView,
   type InstagramLoginState,
@@ -15,6 +16,9 @@ import {
   type PublishingParams,
   type PublishingResults,
   type SchedulerState,
+  type VideoFilter,
+  type VideoPage,
+  type VideoSort,
 } from '@shared/publishing'
 import { platform } from '@/platform'
 import { askConfirm, useConfirmStore } from '@/store/confirmStore'
@@ -187,6 +191,20 @@ export function errorText(err: unknown): string {
   return m.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 }
 
+const LATE: ReadonlySet<string> = new Set(['overdue', 'facebook-overdue'])
+/** The posts Home says are late: when they change, the lists and the calendar must mark them too. */
+export function lateKey(o: Overview | null): string | null {
+  if (!o) return null
+  return o.attention
+    .filter((a) => LATE.has(a.kind))
+    .map((a) => `${a.kind}:${a.count ?? 0}:${a.videoIds?.join(',') ?? ''}`)
+    .join('|')
+}
+
+/** Background passes come as often as every 5 s; the overview follows them at most this often. */
+const PASS_REFRESH_MS = 30_000
+let passRefreshAt = 0
+
 let overviewTimer: ReturnType<typeof setTimeout> | null = null
 function refreshOverview(): void {
   if (overviewTimer) return
@@ -194,7 +212,18 @@ function refreshOverview(): void {
     overviewTimer = null
     pub('overview', {})
       .then((overview) =>
-        usePublishStore.setState({ overview, scheduler: overview.scheduler, connected: true, error: null }),
+        usePublishStore.setState((s) => {
+          // Time passing makes posts late without any video event: open lists reload only then.
+          const before = lateKey(s.overview)
+          const late = before !== null && before !== lateKey(overview)
+          return {
+            overview,
+            scheduler: overview.scheduler,
+            connected: true,
+            error: null,
+            ...(late ? { videosVersion: s.videosVersion + 1 } : {}),
+          }
+        }),
       )
       .catch((err: unknown) => usePublishStore.setState({ error: errorText(err) }))
   }, 150)
@@ -227,6 +256,11 @@ function apply(e: PublishingEvent): void {
       break
     case 'scheduler':
       patch.scheduler = e.scheduler
+      // After a background pass: a post may have missed its time since, which no other event tells.
+      if (e.scheduler.lastRunAt !== s.scheduler?.lastRunAt && Date.now() - passRefreshAt >= PASS_REFRESH_MS) {
+        passRefreshAt = Date.now()
+        refreshOverview()
+      }
       break
     case 'settings':
       patch.settingsVersion = s.settingsVersion + 1
@@ -237,6 +271,8 @@ function apply(e: PublishingEvent): void {
         .catch(() => undefined)
       break
     case 'notify':
+      // "3 posts missed their time: open Home": Home must show them by then.
+      if (e.level !== 'info') refreshOverview()
       // OS notifications only show when the window is in the background; in the app it's a toast.
       useUiStore
         .getState()
@@ -329,8 +365,61 @@ export function connectPublishing(): () => void {
 export function usePublishQuery<M extends PublishingMethod>(
   method: M,
   params: PublishingParams<M>,
-  opts: { enabled?: boolean; live?: 'videos' | 'settings' | 'both' | 'none' } = {},
-): { data: PublishingResults[M] | null; error: string | null; loading: boolean; reload: () => void } {
+  opts: LiveOptions = {},
+): LiveQuery<PublishingResults[M]> {
+  return useLiveQuery(method, params, (p) => pub(method, p), opts)
+}
+
+interface LiveOptions {
+  enabled?: boolean
+  live?: 'videos' | 'settings' | 'both' | 'none'
+}
+interface LiveQuery<T> {
+  data: T | null
+  error: string | null
+  loading: boolean
+  reload: () => void
+}
+
+/**
+ * The first `wanted` videos of a list, however many calls that takes (one call returns at most
+ * LIST_VIDEOS_MAX); `total` is how many there are.
+ */
+export async function listVideosUpTo(
+  filter: VideoFilter,
+  wanted: number,
+  sort: VideoSort = 'newest',
+): Promise<VideoPage> {
+  // By id: a video that moved between two pages meanwhile is listed once.
+  const items = new Map<number, VideoPage['items'][number]>()
+  for (let cursor = 0; ;) {
+    const page = await pub('listVideos', {
+      filter,
+      sort,
+      cursor,
+      limit: Math.min(LIST_VIDEOS_MAX, wanted - cursor),
+    })
+    for (const v of page.items) items.set(v.id, v)
+    if (page.nextCursor === null || page.nextCursor >= wanted) return { ...page, items: [...items.values()] }
+    cursor = page.nextCursor
+  }
+}
+
+/** A live list of videos: the first `wanted` of them. */
+export function useVideoList(params: {
+  filter: VideoFilter
+  wanted: number
+  sort?: VideoSort
+}): LiveQuery<VideoPage> {
+  return useLiveQuery('videos', params, (p) => listVideosUpTo(p.filter, p.wanted, p.sort), {})
+}
+
+function useLiveQuery<P, T>(
+  name: string,
+  params: P,
+  fetch: (params: P) => Promise<T>,
+  opts: LiveOptions,
+): LiveQuery<T> {
   const live = opts.live ?? 'both'
   const videosVersion = usePublishStore((s) => (live === 'videos' || live === 'both' ? s.videosVersion : 0))
   const settingsVersion = usePublishStore((s) =>
@@ -339,10 +428,10 @@ export function usePublishQuery<M extends PublishingMethod>(
   const [tick, setTick] = useState(0)
   const key = JSON.stringify(params)
   // Which request the shown data answers; anything else means a newer one is on its way.
-  const request = `${method}|${key}|${videosVersion}|${settingsVersion}|${tick}`
+  const request = `${name}|${key}|${videosVersion}|${settingsVersion}|${tick}`
   const [state, setState] = useState<{
     request: string
-    data: PublishingResults[M] | null
+    data: T | null
     error: string | null
   }>({
     request: '',
@@ -350,11 +439,16 @@ export function usePublishQuery<M extends PublishingMethod>(
     error: null,
   })
   const seq = useRef(0)
+  const fetchRef = useRef(fetch)
+  useEffect(() => {
+    fetchRef.current = fetch
+  })
   useEffect(() => {
     if (opts.enabled === false) return
     const mine = ++seq.current
     const timer = setTimeout(() => {
-      pub(method, JSON.parse(key) as PublishingParams<M>)
+      fetchRef
+        .current(JSON.parse(key) as P)
         .then((data) => mine === seq.current && setState({ request, data, error: null }))
         .catch(
           (err: unknown) =>
@@ -362,7 +456,7 @@ export function usePublishQuery<M extends PublishingMethod>(
         )
     }, 60)
     return () => clearTimeout(timer)
-  }, [method, key, request, opts.enabled])
+  }, [key, request, opts.enabled])
   return {
     data: state.data,
     error: state.error,

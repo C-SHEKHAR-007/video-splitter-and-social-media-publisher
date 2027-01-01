@@ -9,6 +9,8 @@ interface DocumentState {
   projectDir: string | null
   /** The project object as last saved (identity comparison: immer shares unchanged objects). */
   savedProject: Project | null
+  /** Why the last automatic save failed (full disk, drive unplugged); null when saving works. */
+  saveError: string | null
   /** `projectDir` defaults to the current one. */
   markSaved: (filePath: string, project: Project, projectDir?: string | null) => void
   markNew: (project: Project) => void
@@ -19,6 +21,7 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
   filePath: null,
   projectDir: null,
   savedProject: null,
+  saveError: null,
   markSaved: (filePath, project, projectDir) =>
     set((s) => ({
       filePath,

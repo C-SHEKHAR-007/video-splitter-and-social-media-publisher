@@ -2,6 +2,7 @@ import { and, inArray } from 'drizzle-orm'
 import type { Db } from '../db/client.js'
 import { findPost, insertPost, updatePost } from '../db/platform-post-repository.js'
 import { videos, type Video } from '../db/schema.js'
+import { isLostPost } from '../domain/states.js'
 import { runInTransaction } from '../db/client.js'
 import { instagramBlockers } from '../media/instagram-spec.js'
 import { toIso } from '../utils/time.js'
@@ -69,6 +70,17 @@ export function planInstagramFromFacebook(db: Db, opts: PlanFromFacebookOptions)
     const existing = findPost(db, v.id, 'instagram')
     if (existing && !['NEW', 'READY', 'HELD', 'SKIPPED'].includes(existing.state)) {
       report.skipped.push({ video: v, reason: `already on Instagram (${existing.state})` })
+      continue
+    }
+    if (existing && isLostPost(existing)) {
+      report.skipped.push({
+        video: v,
+        reason: 'may already be on Instagram; it is only sent again when you confirm it',
+      })
+      continue
+    }
+    if (existing?.state === 'SKIPPED' && !opts.ids) {
+      report.skipped.push({ video: v, reason: 'set not to post on Instagram' })
       continue
     }
     const same =

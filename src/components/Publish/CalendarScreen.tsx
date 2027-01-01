@@ -7,7 +7,7 @@ import { Button } from '../ui/Button'
 import { Segmented } from '../ui/controls'
 import { AutoScheduleDialog } from './dialogs'
 import { ErrorNote, PageHeader, PlatformMark, Spinner } from './ui'
-import { inputClass, stateLabel } from './format'
+import { inputClass, overdueLabel, stateLabel } from './format'
 import { notifyUndo, snapshotPlans } from './undo'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -171,9 +171,7 @@ export function CalendarScreen() {
   }
 
   const step = (n: number) =>
-    setAnchor((a) =>
-      view === 'week' ? addDays(a, n * 7) : new Date(a.getFullYear(), a.getMonth() + n, 1),
-    )
+    setAnchor((a) => (view === 'week' ? addDays(a, n * 7) : new Date(a.getFullYear(), a.getMonth() + n, 1)))
   const todayStart = startOfDay(new Date())
   const today = todayStart.toDateString()
 
@@ -316,6 +314,7 @@ function Entry({ chip }: { chip: Chip }) {
   const states = chip.entries.map((e) => e.state)
   const live = states.every((s) => s === 'PUBLISHED')
   const failed = states.includes('FAILED')
+  const late = chip.entries.some((e) => e.overdue)
   // Handed to Facebook (it schedules it natively), not just planned in Reel Studio.
   const sent = states.includes('SCHEDULED')
   const colour = colourOf(seriesOfLabel(chip.label))
@@ -323,12 +322,16 @@ function Entry({ chip }: { chip: Chip }) {
     <button
       type="button"
       data-testid="calendar-entry"
+      data-late={late || undefined}
       data-platforms={chip.entries.map((e) => e.platform).join(',')}
       draggable={chip.movable}
       onDragStart={(ev) => ev.dataTransfer.setData('application/x-reel-chip', JSON.stringify(chip))}
       onClick={() => open(chip.videoId)}
       title={`${chip.label ? `${chip.label} · ` : ''}${chip.filename}\n${chip.entries
-        .map((e) => `${e.platform === 'facebook' ? 'Facebook' : 'Instagram'}: ${stateLabel(e.state)}`)
+        .map(
+          (e) =>
+            `${e.platform === 'facebook' ? 'Facebook' : 'Instagram'}: ${e.overdue ? overdueLabel(e.state).label : stateLabel(e.state)}`,
+        )
         .join(' · ')}\n${new Date(chip.at).toLocaleString()}`}
       style={colour ? { borderLeft: `3px solid ${colour}` } : undefined}
       className={`flex items-center gap-1 truncate rounded-md border px-1.5 py-0.5 text-left text-[11px] ${
@@ -336,9 +339,11 @@ function Entry({ chip }: { chip: Chip }) {
           ? 'border-ok/30 bg-ok/10'
           : failed
             ? 'border-danger/30 bg-danger/10'
-            : sent
-              ? 'border-info/40 bg-info/10'
-              : 'border-line bg-raised'
+            : late
+              ? 'border-warn/50 bg-warn/15'
+              : sent
+                ? 'border-info/40 bg-info/10'
+                : 'border-line bg-raised'
       } ${chip.movable ? 'cursor-grab' : ''}`}
     >
       {chip.entries.map((e) => (

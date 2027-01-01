@@ -13,6 +13,14 @@ export function secondsToFrame(seconds: number, fps: FpsFraction): number {
   return Math.max(0, Math.floor((seconds * fps.num) / fps.den + 1e-6))
 }
 
+/**
+ * The frame that starts at a time a decoder reports. Those are rounded (to a microsecond, or a millisecond
+ * in WebM/MKV), often to just before the frame's start, so the nearest frame is the one shown.
+ */
+export function nearestFrame(seconds: number, fps: FpsFraction): number {
+  return Math.max(0, Math.round((seconds * fps.num) / fps.den))
+}
+
 /** Seek target for a frame: its midpoint, so the browser can't land on a neighbour (PLAN §8, fix F5). */
 export function frameSeekTime(frame: number, fps: FpsFraction): number {
   return ((frame + 0.5) * fps.den) / fps.num

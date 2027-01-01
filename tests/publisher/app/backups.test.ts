@@ -53,6 +53,40 @@ describe('backups and restore', () => {
     await ctx.call('saveCaptionTemplate', { name: 'T1', caption: 'Ep {n}', hashtags: [] })
   }
 
+  it('a backup from before 1.0.1 still restores, and a post settled as deleted stays settled', async () => {
+    await start()
+    const ids = await byName()
+    const sent = new Date(Date.now() - 86_400_000).toISOString()
+    sql(
+      "UPDATE videos SET state = 'SCHEDULED', action = 'SCHEDULE', scheduled_at = ?, fb_video_id = 'fb-1' WHERE id = ?",
+      sent,
+      ids['ep1']!.id,
+    )
+    const b = await backup()
+    const old = new Database(join(ctx.pub.paths.backups, b.name))
+    for (const [table, column] of [
+      ['videos', 'submitted_as'],
+      ['videos', 'missing_since'],
+      ['platform_posts', 'missing_since'],
+    ])
+      old.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`)
+    old.exec(
+      'DELETE FROM __drizzle_migrations WHERE created_at = (SELECT max(created_at) FROM __drizzle_migrations)',
+    )
+    old.close()
+    sql(
+      "UPDATE videos SET state = 'SKIPPED', action = 'SKIP', last_error_code = 'GONE', submitted_as = 'schedule' WHERE id = ?",
+      ids['ep1']!.id,
+    )
+
+    await ctx.call('restoreBackup', { name: b.name, apply: true })
+    expect(
+      ctx.pub.handle.sqlite
+        .prepare("SELECT state, last_error_code, submitted_as FROM videos WHERE fb_video_id = 'fb-1'")
+        .get(),
+    ).toEqual({ state: 'SKIPPED', last_error_code: 'GONE', submitted_as: 'schedule' })
+  })
+
   it('lists backups with what they hold', async () => {
     await start()
     const b = await backup()
@@ -122,9 +156,7 @@ describe('backups and restore', () => {
     }>
     expect(attempts.map((a) => a.video_id)).toContain(after['ep2']!.id)
     const plan = await ctx.call('publishPreview', {})
-    expect(plan.items.filter((i) => i.decision.kind === 'now' || i.decision.kind === 'schedule')).toEqual(
-      [],
-    )
+    expect(plan.items.filter((i) => i.decision.kind === 'now' || i.decision.kind === 'schedule')).toEqual([])
     expect((await ctx.call('activity', {})).some((a) => a.action === 'restore')).toBe(true)
 
     // Undo: the copy made before the restore puts everything back.

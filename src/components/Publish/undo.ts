@@ -36,6 +36,11 @@ export async function snapshotPlans(ids: readonly number[]): Promise<PlanSnapsho
   return out
 }
 
+/** Of these videos, the ones not set to stay off Instagram: planning many at once mustn't bring those back. */
+export async function wantedOnInstagram(ids: readonly number[]): Promise<number[]> {
+  return (await snapshotPlans(ids)).filter((p) => p.instagram?.action !== 'SKIP').map((p) => p.id)
+}
+
 /** Puts the noted plans back (only the platforms the change touched). */
 export async function restorePlans(snapshot: readonly PlanSnapshot[], which: Platforms): Promise<number> {
   let restored = 0

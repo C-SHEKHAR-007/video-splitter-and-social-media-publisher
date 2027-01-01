@@ -1,5 +1,5 @@
 import { readdir, readFile, rm, stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { IPC } from '@shared/ipc'
@@ -18,8 +18,9 @@ import { checkEngine, toolVersion } from './engine/engineCheck'
 import { addRecent, listRecent } from './engine/recent'
 import { takePendingFiles } from './openFiles'
 import { thumbnail } from './engine/thumbnails'
-import { allowFilePath, isFilePathAllowed } from './fileAccess'
+import { allowFilePath, isFilePathAllowed, withExtension } from './fileAccess'
 import {
+  chosenWorkspace,
   copySource,
   createProject,
   isInWorkspace,
@@ -48,6 +49,7 @@ import {
 import { allowMediaPath, isMediaPathAllowed, isVideoPath } from './mediaAccess'
 import { publisherHost } from './publisherHost'
 import { registerPublishingIpc } from './publishingIpc'
+import { registerSaveBeforeClose } from './saveBeforeClose'
 import { writeAtomic } from './engine/cacheFiles'
 import { chooseTheme } from './theme'
 
@@ -88,6 +90,7 @@ function sendTo(wc: Electron.WebContents, channel: string, payload: unknown): vo
 }
 
 export function registerIpc(): void {
+  registerSaveBeforeClose(handle)
   // Finished parts of a run that asked for "After export" go to publishing as they finish.
   exportQueue.onPartDone((runDir, manifest, job) => publisherHost.partDone(runDir, manifest, job))
   registerPublishingIpc(handle)
@@ -126,8 +129,23 @@ export function registerIpc(): void {
     const options = { title, defaultPath: defaultName, filters }
     const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
     if (result.canceled || !result.filePath) return null
-    allowFilePath(result.filePath)
-    return result.filePath
+    // Linux dialogs return the name as typed: the file is the one with its extension.
+    const path = withExtension(result.filePath, filters[0]?.extensions ?? [])
+    // The dialog asked about replacing the name it saw, not this one.
+    if (path !== result.filePath && (await stat(path).catch(() => null))) {
+      const ask = {
+        type: 'question' as const,
+        buttons: ['Cancel', 'Replace'],
+        defaultId: 0,
+        cancelId: 0,
+        message: `Replace “${basename(path)}”?`,
+        detail: 'A file with this name already exists in that folder.',
+      }
+      const { response } = win ? await dialog.showMessageBox(win, ask) : await dialog.showMessageBox(ask)
+      if (response !== 1) return null
+    }
+    allowFilePath(path)
+    return path
   })
 
   handle(IPC.readText, async (_event, raw) => {
@@ -186,6 +204,7 @@ export function registerIpc(): void {
     if (path) {
       if (!(await toolVersion(path))) throw new Error(`That file is not a working ${kind}`)
       await updateConfig(kind === 'ffmpeg' ? { ffmpegPath: path } : { ffprobePath: path })
+      void publisherHost.useMediaTools()
     }
     return checkEngine()
   })
@@ -313,9 +332,16 @@ export function registerIpc(): void {
     const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     const dir = result.canceled ? null : result.filePaths[0]
     if (!dir) return null
+    const before = chosenWorkspace()
     await updateConfig({ workspaceRoot: dir })
     // Publishing data lives in the workspace (publishing/), so it moves with it.
-    await publisherHost.setWorkspace(workspaceInfo().root)
+    const moved = await publisherHost.setWorkspace(workspaceInfo().root)
+    if (!moved.ok) {
+      // Half moved would split projects from their posts: stay with the folder that worked.
+      await updateConfig({ workspaceRoot: before ?? undefined })
+      await publisherHost.setWorkspace(workspaceInfo().root)
+      throw new Error(`That folder can’t be used as the workspace: ${moved.error}`)
+    }
     return workspaceInfo()
   })
 

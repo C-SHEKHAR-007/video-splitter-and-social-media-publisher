@@ -94,13 +94,19 @@ function applyLayerTransform(ctx: Ctx, layer: Layer, rect: Rect): void {
   }
 }
 
-export function canvasMeasure(ctx: Ctx, layer: TextLayer): Measure {
+/** `spacing`: the letter spacing for the whole text as shown (tokens filled in), the same for every piece. */
+export function canvasMeasure(ctx: Ctx, layer: TextLayer, spacing: number): Measure {
   return (text, fontSize) => {
     ctx.font = cssFont(layer, fontSize)
-    ctx.letterSpacing = `${effectiveLetterSpacing(layer)}px`
+    ctx.letterSpacing = `${spacing}px`
     const m = ctx.measureText(text)
     return { width: m.width, ascent: m.fontBoundingBoxAscent, descent: m.fontBoundingBoxDescent }
   }
+}
+
+/** Judged on the text as shown: a {name} may bring in Hindi, whose letters must stay joined. */
+export function shownSpacing(layer: TextLayer, tokens: TokenContext): number {
+  return effectiveLetterSpacing({ ...layer, text: resolveTokens(layer.text, tokens) })
 }
 
 export function textPadding(layer: TextLayer): number {
@@ -118,7 +124,7 @@ export function layoutTextLayer(ctx: Ctx, layer: TextLayer, tokens: TokenContext
       maxHeight: Math.max(1, layer.height - pad * 2),
       autoFit: layer.autoFit,
     },
-    canvasMeasure(ctx, layer),
+    canvasMeasure(ctx, layer, shownSpacing(layer, tokens)),
   )
 }
 
@@ -160,7 +166,7 @@ function drawText(ctx: Ctx, layer: TextLayer, rect: Rect, tokens: TokenContext):
   }
 
   ctx.font = cssFont(layer, result.fontSize)
-  ctx.letterSpacing = `${effectiveLetterSpacing(layer)}px`
+  ctx.letterSpacing = `${shownSpacing(layer, tokens)}px`
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
   ctx.lineJoin = 'round'

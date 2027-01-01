@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from 'node:fs'
+import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 /** Keys that must never reach a log file (matched at any depth). */
@@ -46,14 +46,39 @@ function redact(value: unknown, depth = 0): unknown {
   )
 }
 
+const MAX_LOG_BYTES = 5 * 1024 * 1024
+
+/** Appends to `file`; a full one becomes `file.1` (replacing the one before), so two are kept at most. */
+function rotatingFile(file: string, maxBytes: number): LogSink {
+  let size = 0
+  try {
+    size = statSync(file).size
+  } catch {
+    // no log yet
+  }
+  return (line) => {
+    if (size >= maxBytes) {
+      renameSync(file, `${file}.1`)
+      size = 0
+    }
+    appendFileSync(file, line)
+    size += Buffer.byteLength(line)
+  }
+}
+
 /** JSON-lines logger (one object per line, pino's field names), written synchronously. */
-export function createLogger(opts: { level: string; file?: string; sink?: LogSink }): Logger {
+export function createLogger(opts: {
+  level: string
+  file?: string
+  sink?: LogSink
+  maxBytes?: number
+}): Logger {
   const min = LEVELS[(opts.level as LogLevel) in LEVELS ? (opts.level as LogLevel) : 'info']
   let sink = opts.sink
   if (!sink && opts.file) {
     const file = opts.file
     mkdirSync(dirname(file), { recursive: true })
-    sink = (line) => appendFileSync(file, line)
+    sink = rotatingFile(file, opts.maxBytes ?? MAX_LOG_BYTES)
   }
   const write = sink ?? ((line: string) => process.stderr.write(line))
 

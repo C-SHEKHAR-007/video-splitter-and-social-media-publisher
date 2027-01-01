@@ -55,6 +55,7 @@ export function createMockPlatform(overrides: Partial<Platform> = {}): Platform 
     }),
     pickEngineBinary: unavailable,
     onOpenFiles: () => () => {},
+    onSaveBeforeClose: () => () => {},
     dropFile: unavailable,
     audioLevels: async () => null,
     keyframes: async () => ({ keyframes: [0], copyable: false, reason: null }),

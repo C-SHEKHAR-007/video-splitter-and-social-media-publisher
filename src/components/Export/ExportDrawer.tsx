@@ -10,11 +10,11 @@ import {
   XCircle,
 } from 'lucide-react'
 import { MAX_ATTEMPTS, type Encoder, type JobState } from '@shared/export'
-import { OUTPUT_SCALES, type ExportSettings } from '@/models/export'
+import { DEFAULT_EXPORT_SETTINGS, OUTPUT_SCALES, type ExportSettings } from '@/models/export'
 import { outputSize } from '@/layout/computeLayout'
 import { platform } from '@/platform'
 import { retryRun, runExport } from '@/services/exportActions'
-import { planJobs } from '@/services/exportService'
+import { planJobs, usableEncoder } from '@/services/exportService'
 import { formatFilename } from '@/services/filename'
 import { computeParts, includedCount } from '@/services/parts'
 import { runPreflight, estimateBytes, formatBytes, type Check } from '@/services/preflight'
@@ -43,7 +43,7 @@ export function ExportDrawer() {
   const setExportSettings = useEditorStore((s) => s.setExportSettings)
   const queue = useExportStore((s) => s.queue)
   const preparing = useExportStore((s) => s.preparing)
-  const [encoders, setEncoders] = useState<Encoder[]>(['libx264'])
+  const [encoders, setEncoders] = useState<Encoder[] | null>(null)
   const [checks, setChecks] = useState<Check[] | null>(null)
   const [deselected, setDeselected] = useState<Set<number>>(new Set())
   const settings = project.export
@@ -94,6 +94,7 @@ export function ExportDrawer() {
   if (!open) return null
   const errors = [...(checks ?? []).filter((c) => c.level === 'error'), ...(fast ? fastErrors : [])]
   const set = (patch: Partial<ExportSettings>) => setExportSettings(patch)
+  const encoder = usableEncoder(settings.encoder, encoders ?? [settings.encoder])
   const busy = queue.running || preparing !== null
   const seconds = jobs.reduce((t, j) => t + j.part.duration, 0)
   const exampleName =
@@ -267,16 +268,23 @@ export function ExportDrawer() {
                   />
                 </Field>
                 <Field label="Encoder">
-                  <Select
-                    label="Encoder"
-                    testId="encoder-select"
-                    value={encoders.includes(settings.encoder) ? settings.encoder : 'libx264'}
-                    options={encoders.map((e) => ({
-                      value: e,
-                      label: speeds[e] ? `${ENCODER_LABEL[e]} · ${speeds[e]}× realtime` : ENCODER_LABEL[e],
-                    }))}
-                    onChange={(encoder) => set({ encoder })}
-                  />
+                  <div className="w-full">
+                    <Select
+                      label="Encoder"
+                      testId="encoder-select"
+                      value={encoder}
+                      options={(encoders ?? [encoder]).map((e) => ({
+                        value: e,
+                        label: speeds[e] ? `${ENCODER_LABEL[e]} · ${speeds[e]}× realtime` : ENCODER_LABEL[e],
+                      }))}
+                      onChange={(next) => set({ encoder: next })}
+                    />
+                    {encoder !== settings.encoder && (
+                      <p className="mt-1 text-[11px] text-faint" data-testid="encoder-fallback">
+                        {ENCODER_LABEL[settings.encoder]} isn’t available here, so the CPU is used.
+                      </p>
+                    )}
+                  </div>
                 </Field>
               </>
             )}
@@ -303,6 +311,10 @@ export function ExportDrawer() {
                   data-testid="filename-pattern"
                   value={settings.filenamePattern}
                   onChange={(e) => set({ filenamePattern: e.target.value })}
+                  onBlur={() => {
+                    if (!settings.filenamePattern.trim())
+                      set({ filenamePattern: DEFAULT_EXPORT_SETTINGS.filenamePattern })
+                  }}
                   className="h-7 w-full rounded-md border border-line bg-app px-2 font-mono text-[12px] focus:border-faint focus:outline-none"
                 />
                 <p className="mt-1 truncate font-mono text-[11px] text-faint" data-testid="filename-preview">
@@ -399,8 +411,8 @@ export function ExportDrawer() {
                         source ? source.fps.num / source.fps.den : undefined,
                       ),
                 )}${fast ? ' · no re-encoding' : ''}${
-                  !fast && speeds[settings.encoder]
-                    ? ` · about ${formatDuration(seconds / ((speeds[settings.encoder]! * (1080 * 1920)) / Math.max(1, out.width * out.height)))}`
+                  !fast && speeds[encoder]
+                    ? ` · about ${formatDuration(seconds / ((speeds[encoder]! * (1080 * 1920)) / Math.max(1, out.width * out.height)))}`
                     : ''
                 }`
               : ''}

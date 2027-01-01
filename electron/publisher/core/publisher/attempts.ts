@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, desc, eq, lt } from 'drizzle-orm'
 import type { Db } from '../db/client.js'
 import { publishAttempts } from '../db/schema.js'
 import type { AttemptOutcome, AttemptStep } from '../domain/states.js'
@@ -36,4 +36,26 @@ export function finishAttempt(
     })
     .where(eq(publishAttempts.id, attemptId))
     .run()
+  dropRepeatedCheck(db, attemptId)
+}
+
+/** A status check that answers the same as the one before replaces it: checks repeat for days. */
+function dropRepeatedCheck(db: Db, attemptId: number): void {
+  const row = db.select().from(publishAttempts).where(eq(publishAttempts.id, attemptId)).get()
+  if (row?.step !== 'RECONCILE') return
+  const before = db
+    .select()
+    .from(publishAttempts)
+    .where(
+      and(
+        eq(publishAttempts.videoId, row.videoId),
+        eq(publishAttempts.platform, row.platform),
+        lt(publishAttempts.id, row.id),
+      ),
+    )
+    .orderBy(desc(publishAttempts.id))
+    .limit(1)
+    .get()
+  if (before?.step === row.step && before.outcome === row.outcome && before.message === row.message)
+    db.delete(publishAttempts).where(eq(publishAttempts.id, before.id)).run()
 }

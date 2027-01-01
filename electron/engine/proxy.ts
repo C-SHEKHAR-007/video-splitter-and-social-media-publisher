@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { MediaInfo } from '@shared/media'
 import { appDir } from './appDirs'
 import { touch } from './cacheFiles'
+import { ffmpegAtLeast } from './engineCheck'
 import { toneMapFilter } from './ffmpegArgs'
 import { runFfmpeg, type RunProgress } from './runner'
 
@@ -34,6 +35,8 @@ export function proxyArgs(
   source: string,
   info: Pick<MediaInfo, 'hdr' | 'hasAudio'>,
   output: string,
+  /** ffmpeg before 5.1 (Ubuntu 22.04 has 4.4) only knows the option's old name. */
+  oldVsync = false,
 ): string[] {
   // Short side 540 px (portrait phone clips stay 540 wide).
   const scale = "scale=w='if(gt(iw,ih),-2,540)':h='if(gt(iw,ih),540,-2)':flags=bilinear"
@@ -54,7 +57,7 @@ export function proxyArgs(
     '-vf',
     vf.join(','),
     // Keep every frame at its original timestamp (no duplication or dropping, even for VFR).
-    '-fps_mode',
+    oldVsync ? '-vsync' : '-fps_mode',
     'passthrough',
     '-c:v',
     'libx264',
@@ -91,7 +94,7 @@ export async function createProxy(
   if (existsSync(final)) return { ok: true, path: final }
   // A partial name per run: an aborted run's cleanup must never delete a newer run's file.
   const partial = final.replace(/\.mp4$/, `.part-${process.pid}-${Date.now()}.mp4`)
-  const result = await runFfmpeg(proxyArgs(source, info, partial), {
+  const result = await runFfmpeg(proxyArgs(source, info, partial, !(await ffmpegAtLeast(5, 1))), {
     durationSec: info.duration,
     outputPath: partial,
     ...opts,

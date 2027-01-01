@@ -16,6 +16,7 @@ import {
 } from '@shared/workspace'
 import { writeAtomic } from './cacheFiles'
 import { readConfig } from './config'
+import { truncateBytes } from '@shared/text'
 
 let defaultParent = join(homedir(), 'Videos')
 
@@ -28,6 +29,12 @@ export function workspaceInfo(): WorkspaceInfo {
   const defaultRoot = join(defaultParent, 'Reel Studio')
   const root = process.env['REEL_WORKSPACE'] || readConfig().workspaceRoot || defaultRoot
   return { root: resolve(root), defaultRoot }
+}
+
+/** The workspace the user picked in the app, or null for the default one. */
+export function chosenWorkspace(): string | null {
+  const root = process.env['REEL_WORKSPACE'] ? undefined : readConfig().workspaceRoot
+  return root ? resolve(root) : null
 }
 
 export const workspaceRoot = (): string => workspaceInfo().root
@@ -47,15 +54,17 @@ export function projectDirOf(path: string): string | null {
   return join(projectsDir(), rel.split(sep)[0]!)
 }
 
-/** A folder name that works on every file system: no separators or reserved characters, ≤ 80 chars. */
+/** A folder name that works on every file system: no separators or reserved characters, ≤ 80 chars, ≤ 200 bytes. */
 export function safeFolderName(name: string): string {
-  const cleaned = [...name.replace(/[/\\:*?"<>|\p{Cc}]/gu, ' ').replace(/\s+/g, ' ')]
-    .slice(0, 80)
-    .join('')
+  const short = [...name.replace(/[/\\:*?"<>|\p{Cc}]/gu, ' ').replace(/\s+/g, ' ')].slice(0, 80).join('')
+  const cleaned = truncateBytes(short, MAX_NAME_BYTES)
     .trim()
     .replace(/^\.+|\.+$/g, '')
   return cleaned || 'Untitled'
 }
+
+/** Linux allows 255 bytes per name (an emoji is 4 or more, a Hindi letter 3): leaves room for " (2)" and ".mp4". */
+const MAX_NAME_BYTES = 200
 
 /** `name`, or `name (2)`, `name (3)`… — the first that doesn't exist in `parent`. */
 async function freeName(parent: string, name: string): Promise<string> {
@@ -109,7 +118,10 @@ export async function createProject(
   await appendHistory(
     dir,
     importedFrom
-      ? { type: 'project-imported', message: `Project “${name}” brought into the workspace from ${importedFrom}` }
+      ? {
+          type: 'project-imported',
+          message: `Project “${name}” brought into the workspace from ${importedFrom}`,
+        }
       : { type: 'created', message: `Project “${name}” created` },
   )
   return { dir, projectPath: join(dir, PROJECT_FILE) }
@@ -182,8 +194,10 @@ export async function copySource(
         error: `Not enough disk space to copy the video (${gb(size)} needed, ${gb(free)} free).`,
       }
 
-    const dest = join(sourceDir, await freeName(sourceDir, basename(src)))
-    const partial = `${dest}.copying`
+    const ext = extname(src)
+    const name = `${truncateBytes(basename(src, ext), MAX_NAME_BYTES)}${ext}`
+    const dest = join(sourceDir, await freeName(sourceDir, name))
+    const partial = join(sourceDir, `video-${process.pid}-${Date.now()}.copying`)
     try {
       await copyFile(src, partial, constants.COPYFILE_FICLONE_FORCE)
       opts.onProgress?.(1)

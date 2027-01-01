@@ -55,7 +55,16 @@ describe('publishing, end to end (mock Meta)', () => {
     await shot('after-export')
     await page.getByTestId('checks-ok').waitFor({ timeout: 30_000 })
     await page.getByTestId('export-start').click()
-    await expect.poll(async () => (await queue()).running, { timeout: 120_000 }).toBe(false)
+    // Every part done: "not running" alone is also true before the export has started.
+    await expect
+      .poll(
+        async () => {
+          const q = await queue()
+          return !q.running && q.jobs.length === 3
+        },
+        { timeout: 180_000 },
+      )
+      .toBe(true)
     expect((await queue()).jobs.every((j) => j.status === 'done')).toBe(true)
     await page.getByRole('button', { name: 'Close export' }).click()
 

@@ -6,7 +6,8 @@ import { openProject } from '@/services/project/projectActions'
 import { loadWorkspaceInfo } from '@/services/workspace'
 import { useDocumentStore } from '@/store/documentStore'
 import { useEditorStore } from '@/store/editorStore'
-import { resyncPublishing } from '@/store/publishStore'
+import { errorText, resyncPublishing } from '@/store/publishStore'
+import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { formatWhen } from '@/utils/formatWhen'
 import { ProjectPublishingLine } from '../Publish/ProjectPublishing'
@@ -27,7 +28,10 @@ export function ProjectList() {
   }, [root])
 
   const change = async () => {
-    const info = await platform.chooseWorkspace()
+    const info = await platform.chooseWorkspace().catch((err: unknown) => {
+      useUiStore.getState().notify(errorText(err), 'warn')
+      return null
+    })
     if (!info) return
     // The open project (if any) belongs to the old workspace; start fresh in the new one.
     if (useDocumentStore.getState().projectDir)

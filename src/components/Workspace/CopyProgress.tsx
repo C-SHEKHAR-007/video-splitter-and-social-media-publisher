@@ -14,6 +14,7 @@ export function CopyProgress() {
     >
       <div
         role="dialog"
+        aria-modal="true"
         aria-labelledby="copy-title"
         className="w-[420px] animate-dialog-in rounded-xl border border-line/80 bg-panel p-5 shadow-2xl shadow-shade/60"
       >

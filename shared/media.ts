@@ -24,4 +24,9 @@ export interface MediaInfo {
   colorRange: ColorRange
   hdr: Hdr
   sizeBytes: number
+  /**
+   * Seconds from the start of the file to the video's first frame (0 for most files). Frame n is at
+   * `videoStart + n / fps`; ffmpeg seeks count from the start of the file.
+   */
+  videoStart?: number
 }

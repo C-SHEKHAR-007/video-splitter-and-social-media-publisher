@@ -209,6 +209,60 @@ export const VideoStatusSchema = z
   .loose()
 export type VideoStatus = z.infer<typeof VideoStatusSchema>
 
+const PageVideoSchema = z
+  .object({
+    id: z.string(),
+    description: z.string().optional(),
+    created_time: unixSeconds.optional(),
+    length: lenientNumber.optional(),
+    permalink_url: z.string().optional(),
+    published: z.boolean().optional(),
+  })
+  .loose()
+export type PageVideo = z.infer<typeof PageVideoSchema>
+
+const PageVideosSchema = z
+  .object({
+    data: z.array(PageVideoSchema).default([]),
+    paging: z
+      .object({
+        cursors: z.object({ after: z.string().optional() }).loose().optional(),
+        next: z.string().optional(),
+      })
+      .loose()
+      .optional(),
+  })
+  .loose()
+
+/** The Page's Reels or videos made since `since`, newest first (read-only; at most 1,000). */
+export async function listPageVideos(
+  client: GraphClient,
+  pageId: string,
+  token: string,
+  edge: 'video_reels' | 'videos',
+  since: Date,
+): Promise<PageVideo[]> {
+  const out: PageVideo[] = []
+  let after: string | undefined
+  for (let page = 0; page < 10; page++) {
+    const res = await client.get(
+      `${pageId}/${edge}`,
+      {
+        fields: 'id,description,created_time,length,permalink_url,published',
+        limit: '100',
+        ...(after ? { after } : {}),
+      },
+      PageVideosSchema,
+      { token },
+    )
+    out.push(...res.data)
+    const oldest = res.data[res.data.length - 1]?.created_time
+    after = res.paging?.next ? res.paging.cursors?.after : undefined
+    if (!after || (oldest !== undefined && oldest * 1000 < since.getTime())) break
+  }
+  return out
+}
+
 export async function getVideoStatus(
   client: GraphClient,
   videoId: string,

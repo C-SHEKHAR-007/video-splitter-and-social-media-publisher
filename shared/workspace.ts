@@ -64,6 +64,8 @@ export interface RunManifest {
   status: RunStatus
   projectName: string
   sourcePath: string
+  /** How the video was read when its frames were numbered (absent before 1.0.1). */
+  source?: { fps: FpsFraction; videoStart: number }
   mode: ExportMode
   output: { width: number; height: number; fps: FpsFraction | null }
   videoRect: { x: number; y: number; width: number; height: number }

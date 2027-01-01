@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { FacebookApiError } from '../facebook/graph-client.js'
-import type { StorageDeps, StoredObject } from './s3.js'
+import { sendFile, type StorageDeps, type StoredObject } from './s3.js'
 
 /*
  * A minimal Azure Blob Storage client, no SDK. Every request is authorised by a service SAS signed with
@@ -157,7 +157,7 @@ export async function azurePutFile(
   const now = deps.now?.() ?? new Date()
   const sas = serviceSas(cfg, { permissions: 'cw', expiresSeconds: 3600, blob, now })
   const body = Readable.toWeb(createReadStream(filePath)) as unknown as RequestInit['body']
-  const res = await (deps.fetch ?? fetch)(`${blobUrl(cfg, blob)}?${sas}`, {
+  const res = await sendFile(deps, `${blobUrl(cfg, blob)}?${sas}`, {
     method: 'PUT',
     headers: {
       'x-ms-blob-type': 'BlockBlob',

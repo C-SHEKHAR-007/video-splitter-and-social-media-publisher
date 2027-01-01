@@ -1,4 +1,5 @@
-import { appendFileSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog } from 'electron'
 import { evictStale } from './engine/cacheFiles'
@@ -12,10 +13,14 @@ import { handleMediaProtocol, registerMediaScheme } from './mediaProtocol'
 import { projectFilesFromArgv, queueOpenFiles, sendOpenFiles } from './openFiles'
 import { watchSystemTheme } from './theme'
 import { showWindow } from './openTarget'
+import { startAfterExit } from './startAfterExit'
+import { saveBeforeQuit } from './saveBeforeClose'
 import { createMainWindow } from './window'
 import { publisherHost } from './publisherHost'
 import { publishingAppSettings, setStartAtLogin } from './publishingIpc'
 import { destroyTray, ensureTray } from './tray'
+import { trayIsShown } from './trayHost'
+import { keepPublishing } from './pendingPosts'
 import type { Overview } from '@shared/publishing'
 
 logAppLifecycle()
@@ -53,24 +58,52 @@ function openWindow(): void {
   showWindow()
 }
 
-/** Something is scheduled or on its way: closing the window should keep publishing going. */
-async function hasPendingPublishing(): Promise<boolean> {
-  const r = await publisherHost.call('overview', {})
-  if (!r.ok) return false
-  const o = r.value as Overview
-  const fb =
-    o.counts.READY +
-    o.counts.HELD +
-    o.counts.SCHEDULED +
-    o.counts.UPLOADING +
-    o.counts.PROCESSING +
-    o.counts.FINISHING
-  // Posts being uploaded or published count too: closing the window mustn't stop them halfway.
-  const ig = (['READY', 'UPLOADING', 'UPLOADED', 'PUBLISHING', 'HELD'] as const).reduce(
-    (t, k) => t + (o.instagramCounts[k] ?? 0),
-    0,
-  )
-  return fb + ig > 0
+/** Asked again for a moment: the publisher may just be restarting. Null when it can't tell. */
+async function readOverview(): Promise<Overview | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = await publisherHost.call('overview', {})
+    if (r.ok) return r.value as Overview
+    await new Promise((next) => setTimeout(next, 1000))
+  }
+  return null
+}
+
+let askingToStay = false
+
+/**
+ * The window closed while posts are scheduled, on a desktop that shows no tray icon: without a word the
+ * app would run on unseen, with no way to quit it.
+ */
+async function askToKeepRunning(): Promise<void> {
+  if (askingToStay) return
+  askingToStay = true
+  const { response } = await dialog.showMessageBox({
+    type: 'info',
+    title: 'Reel Studio',
+    buttons: ['Keep running', 'Quit'],
+    defaultId: 0,
+    cancelId: 0,
+    message: 'Reel Studio keeps running for your scheduled posts',
+    detail:
+      'This desktop shows no tray icon. To get back to it, open Reel Studio from the app menu as usual. ' +
+      'If you quit, posts to Instagram and posts not yet sent to Facebook wait until you open it again.',
+  })
+  askingToStay = false
+  if (response === 1) app.quit()
+}
+
+/** The last window closed: stay for scheduled posts, or quit. */
+async function afterLastWindow(): Promise<void> {
+  const now = await readOverview()
+  // Opened again meanwhile.
+  if (BrowserWindow.getAllWindows().length) return
+  if (!keepPublishing(now, publisherHost.lastOverview(), publishingAppSettings().startAtLogin)) {
+    app.quit()
+    return
+  }
+  ensureTray(openWindow)
+  const shown = process.env['REEL_TEST_NO_TRAY'] === '1' && !app.isPackaged ? false : await trayIsShown()
+  if (!shown && !BrowserWindow.getAllWindows().length) await askToKeepRunning()
 }
 
 // One window: a second launch (e.g. double-clicking a project) hands its files to the running app.
@@ -82,7 +115,7 @@ let handingOver = false
  * A newer copy was launched (an update was installed while this one ran, often in the tray): quit at
  * a safe point and start it. With an export running, ask first.
  */
-function handOver(to: LaunchInfo): void {
+function handOver(to: LaunchInfo, cwd: string): void {
   if (handingOver) return
   handingOver = true
   console.log(`[reel] Reel Studio ${to.version} was started: handing over to it`)
@@ -102,16 +135,17 @@ function handOver(to: LaunchInfo): void {
     // Asked without blocking: exports, uploads and progress go on while the question is open.
     void (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).then(({ response }) => {
       if (response === 0) handingOver = false
-      else restartInto(to)
+      else restartInto(to, cwd)
     })
     return
   }
-  restartInto(to)
+  restartInto(to, cwd)
 }
 
-function restartInto(to: LaunchInfo): void {
+function restartInto(to: LaunchInfo, cwd: string): void {
   quitConfirmed = true
-  app.relaunch({ execPath: to.exe, args: to.argv })
+  if (process.platform === 'linux') startAfterExit(process.pid, to.exe, to.argv, { cwd })
+  else app.relaunch({ execPath: to.exe, args: to.argv })
   app.quit()
 }
 
@@ -132,7 +166,7 @@ if (!app.requestSingleInstanceLock(launchInfo)) {
   app.on('second-instance', (_event, argv, cwd, data) => {
     const from = parseLaunchInfo(data)
     if (shouldHandOver(ourVersion, from, isFile)) {
-      handOver(from)
+      handOver(from, existsSync(cwd) ? cwd : homedir())
       return
     }
     if (handingOver) return
@@ -212,6 +246,8 @@ if (!app.requestSingleInstanceLock(launchInfo)) {
       app.quit()
     })
   })
+  // After the question above: the open project is written before its window goes.
+  saveBeforeQuit()
   // The publisher stops at a safe point (uploads in flight are left for reconcile) before the app exits.
   let publisherStopped = false
   app.on('will-quit', (event) => {
@@ -232,9 +268,6 @@ if (!app.requestSingleInstanceLock(launchInfo)) {
       app.quit()
       return
     }
-    void hasPendingPublishing().then((pending) => {
-      if (pending) ensureTray(openWindow)
-      else app.quit()
-    })
+    void afterLastWindow()
   })
 }

@@ -23,13 +23,16 @@ export function VideoPreview({ source, rect }: { source: SourceVideo; rect: Rect
 
   useEffect(() => void ensurePreview(path), [path])
 
+  // Before the preview has anything to show, so the timeline works while a copy is made.
+  useEffect(() => player.setVideo({ num, den }, frameCount), [path, num, den, frameCount])
+
   useEffect(() => {
     const el = ref.current
     if (!el || !src) return
-    const detach = player.attach(el, { num, den }, frameCount)
+    const detach = player.attach(el)
     player.setVolume(usePlaybackStore.getState().volume, usePlaybackStore.getState().muted)
     return detach
-  }, [src, num, den, frameCount])
+  }, [src])
 
   useEffect(() => player.setVolume(volume, muted), [volume, muted])
 

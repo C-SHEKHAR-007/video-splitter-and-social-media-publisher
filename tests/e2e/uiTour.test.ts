@@ -200,6 +200,7 @@ describe('UI tour at 1280×800', () => {
       const wco = (navigator as { windowControlsOverlay?: { getTitlebarAreaRect(): DOMRect } })
         .windowControlsOverlay
       const area = wco?.getTitlebarAreaRect()
+      if (window.innerWidth !== 1280) return false // still taking its size
       if (area === undefined || area.width <= 0 || area.x + area.width >= window.innerWidth - 60) return false
       const buttons = document.querySelectorAll('[data-testid=app-header] button')
       const last = buttons[buttons.length - 1]
@@ -400,6 +401,56 @@ describe('UI tour at 1280×800', () => {
     await audit('home-1440-lower')
     await page.getByTestId('mode-studio').click()
   })
+
+  // Common laptops: 1366×768 less a top bar, and 1080p at 150 %. The window's minimum gives way there.
+  for (const [width, height] of [
+    [1366, 741],
+    [1280, 720],
+  ] as const)
+    it(`on a small laptop screen (${width}×${height}) everything fits and can be reached`, async () => {
+      await h.app.evaluate(
+        ({ BrowserWindow }, [w, hgt]) => {
+          const win = BrowserWindow.getAllWindows()[0]!
+          win.setMinimumSize(w, hgt)
+          win.setContentSize(w, hgt)
+        },
+        [width, height] as [number, number],
+      )
+      await page.waitForFunction(([w, hgt]) => innerWidth === w && innerHeight === hgt, [width, height])
+      const name = (screen: string) => `${screen}-${width}x${height}`
+      await page.getByTestId('mode-studio').click()
+      await audit(name('studio'))
+      // The timeline and its parts sit at the bottom: they must be on the screen, with room to see video.
+      const at = await page.evaluate(() => {
+        const box = (id: string) => document.querySelector(`[data-testid=${id}]`)!.getBoundingClientRect()
+        return { card: box('part-card').bottom, stage: box('stage-canvas').height, page: innerHeight }
+      })
+      expect(at.card).toBeLessThanOrEqual(at.page)
+      expect(at.stage).toBeGreaterThan(200)
+      await page.keyboard.press('Control+e')
+      const start = page.getByTestId('export-start')
+      await start.scrollIntoViewIfNeeded()
+      expect((await start.boundingBox())!.y + (await start.boundingBox())!.height).toBeLessThanOrEqual(height)
+      await audit(name('studio-export'))
+      await page.getByRole('button', { name: 'Close export' }).click()
+      await page.getByTestId('mode-publish').click()
+      for (const screen of ['home', 'queue', 'library', 'calendar', 'analytics', 'settings']) {
+        await page.getByTestId(`publish-nav-${screen}`).click()
+        await audit(name(`publish-${screen}`))
+      }
+      // The last entry of the side menu is on the screen.
+      const nav = await page.getByTestId('publish-nav-settings').boundingBox()
+      expect(nav!.y + nav!.height).toBeLessThanOrEqual(height)
+      await page.getByTestId('mode-home').click()
+      await page.waitForTimeout(1000)
+      await audit(name('home'))
+      await h.app.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0]!
+        win.setContentSize(1440, 900)
+        win.setMinimumSize(1280, 800)
+      })
+      await page.waitForFunction(() => innerWidth >= 1440)
+    })
 
   it('About names the developer, with every profile link opening in the browser', async () => {
     await h.app.evaluate(({ shell }) => {

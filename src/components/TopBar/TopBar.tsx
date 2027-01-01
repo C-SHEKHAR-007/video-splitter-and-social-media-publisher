@@ -134,6 +134,7 @@ function StudioActions() {
   const projectDir = useDocumentStore((s) => s.projectDir)
   const setHistoryOpen = useWorkspaceStore((s) => s.setHistoryOpen)
   const dirty = useIsDirty()
+  const saveError = useDocumentStore((s) => s.saveError)
   const canUndo = useEditorHistory((h) => h.pastStates.length > 0)
   const canRedo = useEditorHistory((h) => h.futureStates.length > 0)
   const setTemplatesOpen = useUiStore((s) => s.setTemplatesOpen)
@@ -152,9 +153,9 @@ function StudioActions() {
           className="h-8 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 font-medium hover:border-line focus:border-faint focus:bg-app focus:outline-none"
         />
         <span
-          className={`ml-1 h-2 w-2 shrink-0 rounded-full ${dirty ? 'bg-muted' : 'bg-transparent'}`}
-          title={dirty ? 'Unsaved changes' : undefined}
-          data-testid={dirty ? 'dirty-dot' : undefined}
+          className={`ml-1 h-2 w-2 shrink-0 rounded-full ${saveError ? 'bg-danger' : dirty ? 'bg-muted' : 'bg-transparent'}`}
+          title={saveError ? `Not saved: ${saveError}` : dirty ? 'Unsaved changes' : undefined}
+          data-testid={saveError ? 'save-failed-dot' : dirty ? 'dirty-dot' : undefined}
         />
       </div>
       <div className="flex shrink-0 items-center gap-0.5">

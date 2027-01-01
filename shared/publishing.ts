@@ -82,6 +82,10 @@ export interface InstagramPostView {
   publishedAt: string | null
   lastError: string | null
   version: number
+  /** Its time passed and it isn't posted: it waits for a catch-up decision. */
+  overdue: boolean
+  /** It may be live already (see VideoSummary.lost). */
+  lost: boolean
 }
 
 /** Auto-schedule orders; posts go out in the chosen order, Reels and Page videos alike. */
@@ -123,6 +127,27 @@ export interface VideoSummary {
   coverOffsetMs: number | null
   version: number
   createdAt: string
+  /**
+   * Facebook: its time passed and it isn't live. Never sent (READY, HELD, a stopped upload), or sent and
+   * still not confirmed (SCHEDULED).
+   */
+  overdue: boolean
+  /** Facebook no longer has the post: posting it again could be a duplicate, so Retry asks. */
+  lost: boolean
+}
+
+/** Instagram states whose post can still be changed (its container, if any, is kept). */
+const IG_OPEN_STATES: readonly PostState[] = ['NEW', 'READY', 'HELD', 'FAILED', 'SKIPPED', 'UPLOADED']
+
+/**
+ * Whether the caption and hashtags can still change: not on Facebook yet, or on Facebook with an
+ * Instagram post still to come (the publisher refuses anything else).
+ */
+export function canCaption(v: Pick<VideoSummary, 'state' | 'instagram'>): boolean {
+  return (
+    !SUBMITTED_VIDEO_STATES.includes(v.state) ||
+    (v.instagram !== null && IG_OPEN_STATES.includes(v.instagram.state))
+  )
 }
 
 export interface AttemptView {
@@ -199,7 +224,15 @@ export interface VideoPage {
   items: VideoSummary[]
   nextCursor: number | null
   total: number
+  /** Every project in the library (the project filter's choices), whatever the filter. */
+  projects: string[]
 }
+
+/** newest: added last first; time: due first ("post now" before any time, no time last); published: live last first. */
+export const VIDEO_SORTS = ['newest', 'time', 'published'] as const
+export type VideoSort = (typeof VIDEO_SORTS)[number]
+/** Most videos one listVideos call returns; longer lists follow nextCursor. */
+export const LIST_VIDEOS_MAX = 500
 
 export const VideoFilterSchema = z.object({
   q: z.string().max(200).optional(),
@@ -237,6 +270,11 @@ export type AttentionKind =
   | 'unplanned'
   // The computer's timezone isn't the one posts are timed in.
   | 'timezone'
+  // Sent, and no longer on the platform: possibly deleted there, never sent again by itself.
+  | 'facebook-lost'
+  | 'instagram-lost'
+  // Publish was sent to Instagram and it still isn't clear whether it was posted.
+  | 'instagram-unsure'
   // Several planned posts share one caption (episode numbers forgotten).
   | 'same-caption'
 
@@ -361,6 +399,8 @@ export interface CalendarEntry {
   target: PublishTarget
   /** Still editable (not handed to Meta yet). */
   movable: boolean
+  /** Its time passed and it isn't live (see VideoSummary.overdue). */
+  overdue: boolean
 }
 
 export interface InstagramQueueItem {
@@ -369,6 +409,8 @@ export interface InstagramQueueItem {
   state: PostState
   action: PublishAction | null
   dueAt: string | null
+  /** It may be live already (see VideoSummary.lost). */
+  lost: boolean
   /** What the scheduler will do next and why it's waiting. */
   next: 'prepare' | 'publish' | 'wait' | 'reconcile' | 'done' | 'failed' | 'skipped'
   reason: string | null
@@ -383,8 +425,11 @@ export interface InstagramStatus {
   paused: string | null
   counts: Partial<Record<PostState, number>>
   quota: Quota
+  /** Still to post (and failed ones), next first. */
   queue: InstagramQueueItem[]
   overdue: InstagramQueueItem[]
+  /** The latest live and skipped posts, newest first. */
+  recent: InstagramQueueItem[]
 }
 
 export interface PublishPlanItem {
@@ -542,6 +587,8 @@ export interface AccountsView {
   facebook: {
     appConfigured: boolean
     connected: boolean
+    /** Connected, but the login can't be read: the system keyring is locked or not ready. */
+    keyringLocked: boolean
     pageId: string | null
     pageName: string | null
     tokenStore: 'keychain' | 'file' | 'memory'
@@ -764,13 +811,16 @@ export interface SeriesPlatformCounts {
   published: number
   /** Sent to the platform and waiting there, or planned in Reel Studio with a time (or post now). */
   scheduled: number
+  /** Their time passed and they aren't live (not counted in `scheduled`). */
+  missed: number
   /** No time yet. */
   unplanned: number
   failed: number
   skipped: number
 }
 
-export type SeriesIssueKind = 'gap' | 'order' | 'failed' | 'no-caption' | 'same-caption' | 'no-number'
+export type SeriesIssueKind =
+  'missed' | 'gap' | 'order' | 'failed' | 'no-caption' | 'same-caption' | 'no-number'
 
 export interface SeriesIssue {
   kind: SeriesIssueKind
@@ -840,7 +890,8 @@ export const PUBLISHING_CALLS = {
   listVideos: z.object({
     filter: VideoFilterSchema.optional(),
     cursor: z.number().int().min(0).optional(),
-    limit: z.number().int().min(1).max(500).optional(),
+    limit: z.number().int().min(1).max(LIST_VIDEOS_MAX).optional(),
+    sort: z.enum(VIDEO_SORTS).optional(),
   }),
   getVideo: z.object({ id }),
   updateVideo: z.object({ id, version: z.number().int().min(1), patch: VideoPatch }),
@@ -859,15 +910,27 @@ export const PUBLISHING_CALLS = {
     partial: z.boolean().optional(),
     force: z.boolean().optional(),
   }),
-  publishPreview: z.object({ ids: ids.optional(), draft: z.boolean().optional() }),
+  publishPreview: z.object({
+    ids: ids.optional(),
+    draft: z.boolean().optional(),
+    /** Plan the chosen videos as "post now"; nothing is changed until `publish` confirms it. */
+    postNow: z.boolean().optional(),
+  }),
   publish: z.object({
     ids: ids.optional(),
     draft: z.boolean().optional(),
+    /** Set the chosen videos to "post now" and send them, in one step. */
+    postNow: z.boolean().optional(),
     concurrency: z.number().int().min(1).max(5).optional(),
     idempotencyKey: z.string().min(8).max(100),
   }),
   reconcile: z.object({}),
-  retry: z.object({ ids: ids.optional(), drafts: z.boolean().optional() }),
+  retry: z.object({
+    ids: ids.optional(),
+    drafts: z.boolean().optional(),
+    /** Also posts that may be live already: only after asking, they could be posted twice. */
+    confirmLost: z.boolean().optional(),
+  }),
   resumePublishing: z.object({}),
   calendar: z.object({ from: iso, to: iso }),
   instagramStatus: z.object({}),
@@ -917,7 +980,7 @@ export const PUBLISHING_CALLS = {
     apply: z.boolean(),
   }),
   instagramRunCycle: z.object({ ids: ids.optional() }),
-  instagramRetry: z.object({ ids: ids.optional() }),
+  instagramRetry: z.object({ ids: ids.optional(), confirmLost: z.boolean().optional() }),
   instagramResume: z.object({}),
   catchUp: z.object({
     /** push-back: the missed posts and everything after them move by whole days (order kept). */
@@ -1081,7 +1144,8 @@ export interface PublishingResults {
   publishPreview: PublishPlan
   publish: { jobId: string }
   reconcile: { jobId: string }
-  retry: { reset: number }
+  /** `lost`: left alone because they may be live already (retry those one by one). */
+  retry: { reset: number; lost: number }
   resumePublishing: { resumed: boolean }
   calendar: CalendarEntry[]
   instagramStatus: InstagramStatus
@@ -1097,7 +1161,7 @@ export interface PublishingResults {
     applied: boolean
   }
   instagramRunCycle: { jobId: string }
-  instagramRetry: { reset: number }
+  instagramRetry: { reset: number; lost: number }
   instagramResume: { resumed: boolean }
   catchUp: {
     /** `at` null: skipped, or no free slot found (left as it is). */
@@ -1252,6 +1316,8 @@ export interface MainRequests {
   }
   /** The workspace moved: reopen the publishing data at its new place. */
   setWorkspace: { root: string }
+  /** The ffmpeg and ffprobe to use from now on (chosen in the app, or just installed). */
+  setMediaTools: { ffmpeg: string; ffprobe: string }
   /** The app is quitting: stop at a safe point. */
   shutdown: Record<string, never>
 }
@@ -1264,6 +1330,8 @@ export type PublisherToMain =
   /** A history.json entry; `project` is the project folder relative to the workspace root. */
   | { kind: 'history'; project: string; type: string; message: string; run?: string }
   | { kind: 'ready' }
+  /** The publishing data can't be opened (kept trying), or null: it is open again. */
+  | { kind: 'data-problem'; error: string | null }
   | { kind: 'log'; level: 'info' | 'warn' | 'error'; message: string }
 
 export type MainToPublisher =

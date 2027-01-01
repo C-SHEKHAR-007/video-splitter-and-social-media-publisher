@@ -13,6 +13,7 @@ import {
   Send,
   SkipForward,
   Tags,
+  Trash2,
   X,
 } from 'lucide-react'
 import { type VideoFilter, type VideoState, type VideoSummary } from '@shared/publishing'
@@ -24,8 +25,8 @@ import {
   errorText,
   pub,
   useInstagramMaxSeconds,
-  usePublishQuery,
   usePublishStore,
+  useVideoList,
 } from '@/store/publishStore'
 import { useUiStore } from '@/store/uiStore'
 import { useThumbnail } from '@/hooks/useThumbnail'
@@ -35,11 +36,15 @@ import { AutoScheduleDialog, BulkEditDialog, CsvImportDialog, PublishPlanDialog 
 import { ShiftTimesDialog } from './SeriesDialogs'
 import { notifyUndo, snapshotPlans } from './undo'
 import { Badge, Empty, ErrorNote, PageHeader, PlatformMark, Spinner, StateBadge } from './ui'
-import { inputClass, relative, when } from './format'
+import { inputClass, instagramPlanText, relative, when } from './format'
+import { retryMany, retryOne, settleDeleted } from './retry'
 
 const QUEUE_STATES: VideoState[] = ['NEW', 'READY', 'HELD', 'FAILED', 'UPLOADING', 'FINISHING', 'PROCESSING']
 
-type Dialog = 'plan' | 'schedule' | 'bulk' | 'csv' | 'shift' | null
+/** Rows shown at first, and added by "Show more". */
+const PAGE = 200
+
+type Dialog = 'plan' | 'schedule' | 'bulk' | 'csv' | 'shift'
 
 export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
   const setUp = usePublishStore((s) => s.overview?.setUp ?? false)
@@ -51,9 +56,10 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
   const [project, setProject] = useState('')
   const openJob = usePublishStore((s) => s.openJob)
   const [selected, setSelected] = useState<Set<number>>(new Set())
-  const [dialog, setDialog] = useState<Dialog>(null)
+  // With the videos chosen when it opened: rows leave the list while it is open (sent, retimed), and an
+  // empty selection would turn into "every video".
+  const [dialog, setDialog] = useState<{ kind: Dialog; ids: number[] } | null>(null)
   const [sendIds, setSendIds] = useState<number[] | null>(null)
-  const [limit, setLimit] = useState(200)
   // From Home's "Show": just those videos, already selected so the bulk actions apply to them.
   const focus = usePublishStore((s) => (mode === 'queue' ? s.focus : null))
   const clearFocus = usePublishStore((s) => s.clearFocus)
@@ -73,26 +79,21 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
         ...(target ? { target } : {}),
         ...(project ? { project } : {}),
       }
-  const { data, error, loading } = usePublishQuery('listVideos', { filter, limit })
+  // How many rows to show; a new filter starts from the top again.
+  const filterKey = JSON.stringify(filter)
+  const [shown, setShown] = useState({ filterKey, wanted: PAGE })
+  const wanted = shown.filterKey === filterKey ? shown.wanted : PAGE
+  const { data, error, loading } = useVideoList({ filter, wanted })
   const items = useMemo(() => data?.items ?? [], [data])
   const groups = useMemo(
     () => (mode === 'queue' ? groupByRun(items) : [{ key: 'all', title: null, items }]),
     [items, mode],
   )
   const ids = [...selected].filter((id) => items.some((v) => v.id === id))
-  // Every project in the library, for the project filter (independent of the other filters).
-  const { data: everything } = usePublishQuery('listVideos', { limit: 500 })
-  const projects = useMemo(
-    () =>
-      [
-        ...new Set((everything?.items ?? []).flatMap((v) => (v.source?.project ? [v.source.project] : []))),
-      ].sort(),
-    [everything],
-  )
+  const projects = data?.projects ?? []
+  const openDialog = (kind: Dialog) => setDialog({ kind, ids })
+  const closeDialog = () => setDialog(null)
   const startJob = (p: Promise<{ jobId: string }>) => void act(p).then((r) => r && openJob(r.jobId))
-  /** Runs a bulk action and says what it actually did. */
-  const tell = <T,>(p: Promise<T>, say: (r: T) => string) =>
-    p.then((r) => notify(say(r))).catch((err: unknown) => notify(errorText(err), 'warn'))
 
   const toggle = (id: number) =>
     setSelected((s) => {
@@ -155,7 +156,7 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
                 >
                   CSV
                 </Button>
-                <Button icon={<FileUp size={14} />} onClick={() => setDialog('csv')}>
+                <Button icon={<FileUp size={14} />} onClick={() => openDialog('csv')}>
                   Import CSV
                 </Button>
               </>
@@ -173,7 +174,7 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
             )}
             <Button
               icon={<CalendarClock size={14} />}
-              onClick={() => setDialog('schedule')}
+              onClick={() => openDialog('schedule')}
               disabled={!setUp}
             >
               Auto-schedule
@@ -183,7 +184,7 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
               data-testid="open-publish-plan"
               icon={<Send size={14} />}
               disabled={!setUp}
-              onClick={() => setDialog('plan')}
+              onClick={() => openDialog('plan')}
             >
               Publish plan
             </Button>
@@ -291,20 +292,16 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
           data-testid="bulk-bar"
         >
           <span className="font-medium">{ids.length} selected</span>
-          <Button icon={<Tags size={14} />} onClick={() => setDialog('bulk')}>
+          <Button icon={<Tags size={14} />} onClick={() => openDialog('bulk')}>
             Caption & platforms
           </Button>
-          <Button icon={<CalendarClock size={14} />} onClick={() => setDialog('schedule')}>
+          <Button icon={<CalendarClock size={14} />} onClick={() => openDialog('schedule')}>
             Schedule
           </Button>
           <Button
             icon={<PlatformMark platform="instagram" size={13} />}
             onClick={() =>
-              void tell(pub('instagramPlan', { offsetMinutes: 0, ids, apply: true }), (r) =>
-                r.planned
-                  ? `Instagram planned for ${r.planned} video(s)${r.skipped.length ? `; ${r.skipped.length} left out (${r.skipped[0]?.reason})` : ''}`
-                  : `Nothing planned on Instagram${r.skipped.length ? `: ${r.skipped[0]?.reason}` : ': give the videos a Facebook time first'}`,
-              )
+              void act(pub('instagramPlan', { offsetMinutes: 0, ids, apply: true }), instagramPlanText)
             }
           >
             Instagram = Facebook times
@@ -313,7 +310,7 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
             icon={<MoveHorizontal size={14} />}
             data-testid="bulk-shift"
             title="Move the times of the chosen posts not yet sent, keeping their order"
-            onClick={() => setDialog('shift')}
+            onClick={() => openDialog('shift')}
           >
             Shift times
           </Button>
@@ -373,16 +370,7 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
           >
             Skip Facebook
           </Button>
-          <Button
-            icon={<RotateCcw size={14} />}
-            onClick={() =>
-              void tell(pub('retry', { ids }), (r) =>
-                r.reset
-                  ? `${r.reset} failed video(s) reset: they can be published again`
-                  : 'None of them had failed',
-              )
-            }
-          >
+          <Button icon={<RotateCcw size={14} />} onClick={() => void retryMany('facebook', ids)}>
             Retry failed
           </Button>
           <Button
@@ -400,7 +388,7 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
           >
             Recheck files
           </Button>
-          <Button variant="primary" icon={<Send size={14} />} onClick={() => setDialog('plan')}>
+          <Button variant="primary" icon={<Send size={14} />} onClick={() => openDialog('plan')}>
             Publish selected
           </Button>
           <button
@@ -483,19 +471,25 @@ export function LibraryScreen({ mode }: { mode: 'queue' | 'library' }) {
         </section>
       ))}
       {data?.nextCursor !== null && data && (
-        <Button onClick={() => setLimit((l) => l + 200)}>Show more ({data.total - items.length} left)</Button>
+        <Button
+          data-testid="library-more"
+          disabled={loading}
+          onClick={() => setShown({ filterKey, wanted: wanted + PAGE })}
+        >
+          Show more ({data.total - items.length} left)
+        </Button>
       )}
 
       {sendIds && <PublishPlanDialog ids={sendIds} onClose={() => setSendIds(null)} />}
-      {dialog === 'plan' && (
-        <PublishPlanDialog ids={ids.length ? ids : undefined} onClose={() => setDialog(null)} />
+      {dialog?.kind === 'plan' && (
+        <PublishPlanDialog ids={dialog.ids.length ? dialog.ids : undefined} onClose={closeDialog} />
       )}
-      {dialog === 'schedule' && (
-        <AutoScheduleDialog ids={ids.length ? ids : undefined} onClose={() => setDialog(null)} />
+      {dialog?.kind === 'schedule' && (
+        <AutoScheduleDialog ids={dialog.ids.length ? dialog.ids : undefined} onClose={closeDialog} />
       )}
-      {dialog === 'bulk' && <BulkEditDialog ids={ids} onClose={() => setDialog(null)} />}
-      {dialog === 'shift' && <ShiftTimesDialog ids={ids} onClose={() => setDialog(null)} />}
-      {dialog === 'csv' && <CsvImportDialog onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'bulk' && <BulkEditDialog ids={dialog.ids} onClose={closeDialog} />}
+      {dialog?.kind === 'shift' && <ShiftTimesDialog ids={dialog.ids} onClose={closeDialog} />}
+      {dialog?.kind === 'csv' && <CsvImportDialog onClose={closeDialog} />}
     </div>
   )
 }
@@ -552,6 +546,7 @@ function Row({
           state={v.state}
           at={v.state === 'PUBLISHED' ? v.publishedAt : v.scheduledAt}
           error={v.lastError}
+          overdue={v.overdue}
         />
       </td>
       <td className="py-1.5">
@@ -560,6 +555,7 @@ function Row({
             state={v.instagram.state}
             at={v.instagram.state === 'PUBLISHED' ? v.instagram.publishedAt : v.instagram.scheduledAt}
             error={v.instagram.lastError}
+            overdue={v.instagram.overdue}
             platform="instagram"
           />
         ) : (
@@ -575,11 +571,17 @@ function Row({
               <Send size={13} />
             </RowAction>
           )}
-          {v.state === 'FAILED' && (
+          {v.lost && (
             <RowAction
-              label="Retry"
-              onClick={() => void act(pub('retry', { ids: [v.id] }), 'Reset: it can be published again')}
+              label="It was deleted (don’t send it again)"
+              testId="row-deleted"
+              onClick={() => void settleDeleted('facebook', [v.id])}
             >
+              <Trash2 size={13} />
+            </RowAction>
+          )}
+          {v.state === 'FAILED' && (
+            <RowAction label={v.lost ? 'Send again…' : 'Retry'} onClick={() => void retryOne('facebook', v)}>
               <RotateCcw size={13} />
             </RowAction>
           )}
@@ -603,16 +605,18 @@ function PlatformCell({
   state,
   at,
   error,
+  overdue,
   platform: p = 'facebook',
 }: {
   state: VideoSummary['state'] | NonNullable<VideoSummary['instagram']>['state']
   at: string | null
   error: string | null
+  overdue: boolean
   platform?: 'facebook' | 'instagram'
 }) {
   return (
     <div className="min-w-0" title={error ?? undefined}>
-      <StateBadge state={state} platform={p} />
+      <StateBadge state={state} platform={p} overdue={overdue} />
       <p className="mt-0.5 truncate text-[11px] text-muted">
         {at ? `${when(at)} · ${relative(at)}` : error ? error : ''}
       </p>

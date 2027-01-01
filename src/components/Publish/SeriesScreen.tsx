@@ -1,6 +1,12 @@
 import { useState } from 'react'
 import { ArrowLeft, CalendarClock, Layers, MoveHorizontal, Pencil, Type } from 'lucide-react'
-import type { SeriesDetail, SeriesPlatformCounts, SeriesSummary, VideoState } from '@shared/publishing'
+import {
+  canCaption,
+  type SeriesDetail,
+  type SeriesPlatformCounts,
+  type SeriesSummary,
+  type VideoState,
+} from '@shared/publishing'
 import { act, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
 import { Button } from '../ui/Button'
 import { BulkEditDialog } from './dialogs'
@@ -95,8 +101,10 @@ function SeriesCard(props: { series: SeriesSummary; onOpen: () => void; onDialog
               · {when(s.next.at)} ({relative(s.next.at)}) on{' '}
               {s.next.platform === 'facebook' ? 'Facebook' : 'Instagram'}
             </>
+          ) : s.facebook.missed + (s.instagram?.missed ?? 0) > 0 ? (
+            'Nothing ahead: posts missed their time'
           ) : (
-            'Nothing planned yet'
+            'Nothing planned ahead'
           )}
         </p>
         <Issues series={s} limit={3} />
@@ -136,6 +144,7 @@ function Progress({
   const parts = [
     { n: counts.published, cls: 'bg-ok', label: 'live' },
     { n: counts.scheduled, cls: 'bg-accent', label: 'planned' },
+    { n: counts.missed, cls: 'bg-warn', label: 'missed' },
     { n: counts.failed, cls: 'bg-danger', label: 'failed' },
     { n: counts.skipped, cls: 'bg-faint/50', label: 'skipped' },
   ]
@@ -188,14 +197,7 @@ function CaptionAll({ series, onClose }: { series: SeriesSummary; onClose: () =>
   const { data } = usePublishQuery('seriesDetail', { key: series.key }, { live: 'none' })
   if (!data) return null
   const ids = data.episodes.map((e) => e.video.id)
-  const open = data.episodes
-    .filter(
-      (e) =>
-        !SENT.includes(e.video.state) ||
-        !e.video.instagram ||
-        IG_CHANGEABLE.includes(e.video.instagram.state),
-    )
-    .map((e) => e.video.id)
+  const open = data.episodes.filter((e) => canCaption(e.video)).map((e) => e.video.id)
   return (
     <BulkEditDialog
       ids={ids}
@@ -339,7 +341,8 @@ function SeriesView({ seriesKey, onBack }: { seriesKey: string; onBack: () => vo
           )}
           {data.episodes.map(({ episode, video: v }) => {
             const fbChangeable = !SENT.includes(v.state) && v.state !== 'FAILED'
-            const igChangeable = !v.instagram || IG_CHANGEABLE.includes(v.instagram.state)
+            const igChangeable =
+              !v.instagram || (IG_CHANGEABLE.includes(v.instagram.state) && !v.instagram.lost)
             return (
               <div key={v.id} className="contents" data-testid="series-episode">
                 <span className="self-stretch border-t border-line py-2 pr-3 font-semibold leading-[2.4rem] text-accent-fg">
@@ -356,7 +359,7 @@ function SeriesView({ seriesKey, onBack }: { seriesKey: string; onBack: () => vo
                   </span>
                 </button>
                 <span className="flex min-w-0 items-center gap-1.5 self-stretch border-t border-line py-2 pr-3">
-                  <StateBadge state={v.state} />
+                  <StateBadge state={v.state} overdue={v.overdue} />
                   {v.action === 'SKIP' ? (
                     <span className="text-faint">skipped</span>
                   ) : (
@@ -381,7 +384,7 @@ function SeriesView({ seriesKey, onBack }: { seriesKey: string; onBack: () => vo
                 {s.instagram && (
                   <span className="flex min-w-0 items-center gap-1.5 self-stretch border-t border-line py-2 pr-3">
                     {v.instagram ? (
-                      <StateBadge state={v.instagram.state} />
+                      <StateBadge state={v.instagram.state} overdue={v.instagram.overdue} />
                     ) : (
                       <span className="text-faint">—</span>
                     )}

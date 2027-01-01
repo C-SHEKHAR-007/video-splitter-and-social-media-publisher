@@ -144,6 +144,14 @@ export function planEdits(
   return out
 }
 
+/** Why a changed caption or hashtags can't be saved (the publisher refuses them over these limits), or null. */
+export function overLimit(p: PlannedEdit): string | null {
+  if (p.captionChanged && (p.caption?.length ?? 0) > CAPTION_LIMIT)
+    return 'the caption would be over 2,200 characters'
+  if (p.tagsChanged && p.hashtags.length > HASHTAG_LIMIT) return 'it would have over 30 hashtags'
+  return null
+}
+
 /** How many of the planned edits change something, and how many break a limit. */
 export function summarizeEdits(plan: ReadonlyMap<number, PlannedEdit>): {
   changed: number

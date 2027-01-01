@@ -5,6 +5,7 @@ import type { Db } from '../core/db/client.js'
 import { settings } from '../core/db/schema.js'
 import type { TokenStore } from '../core/facebook/token-store.js'
 import { nowIso } from '../core/utils/time.js'
+import { systemTimezone } from '../core/utils/timezone.js'
 
 /** The app's own values, next to the publishing settings (not shown in Settings → Publishing). */
 export type InternalKey =
@@ -13,6 +14,8 @@ export type InternalKey =
   | 'app.pageProfile'
   | 'app.lastBackupAt'
   | 'app.lastInsightsSync'
+  // The last insights sync that was cut short (offline, a rate limit).
+  | 'app.insightsTriedAt'
   | 'app.lastReconcileAt'
   | 'app.analyticsGranted'
   | 'app.importedFromReelCli'
@@ -56,14 +59,30 @@ export class SettingsStore {
   config(): AppConfig {
     if (!this.cached) {
       const values = { ...this.stored(), FACEBOOK_APP_SECRET: this.appSecret() }
+      let config: AppConfig
       try {
-        this.cached = parseConfig(values)
+        config = parseConfig(values)
       } catch {
         // A value that no longer validates (e.g. after an upgrade) falls back to the defaults.
-        this.cached = parseConfig({ FACEBOOK_APP_SECRET: values.FACEBOOK_APP_SECRET })
+        config = parseConfig({
+          FACEBOOK_APP_SECRET: values.FACEBOOK_APP_SECRET,
+          TIMEZONE: systemTimezone() ?? undefined,
+        })
       }
+      // Without the keyring the app secret is missing: read again until it opens.
+      if (this.store.locked?.()) return config
+      this.cached = config
     }
     return this.cached
+  }
+
+  /**
+   * Posts are timed in the timezone the data was made in: the computer's for new data, and the old
+   * built-in default for data from before 1.0.1, whose plans were made in it.
+   */
+  fixTimezone(fresh: boolean): void {
+    if (this.stored()['TIMEZONE']) return
+    this.importValues({ TIMEZONE: (fresh && systemTimezone()) || parseConfig({}).publishing.timezone })
   }
 
   view(): SettingsView {
@@ -96,8 +115,15 @@ export class SettingsStore {
     for (const [k, v] of Object.entries(next)) if (!v.trim()) delete next[k]
     const problems = validateSettings({ ...next, FACEBOOK_APP_SECRET: appSecret || this.appSecret() })
     if (problems.length) return problems
+    // The secret first: a locked keyring refuses it, and then nothing is half saved.
+    if (appSecret !== undefined) {
+      if (appSecret.trim()) this.store.set('app-secret', appSecret.trim())
+      else this.store.delete('app-secret')
+    }
     const at = nowIso()
-    for (const [key, value] of Object.entries(values)) {
+    for (const [key, entered] of Object.entries(values)) {
+      // "Use the default" timezone is this computer's, kept as a value (see fixTimezone).
+      const value = entered.trim() || (key === 'TIMEZONE' ? (systemTimezone() ?? '') : '')
       if (value.trim()) {
         this.db
           .insert(settings)
@@ -107,10 +133,6 @@ export class SettingsStore {
       } else {
         this.db.delete(settings).where(eq(settings.key, key)).run()
       }
-    }
-    if (appSecret !== undefined) {
-      if (appSecret.trim()) this.store.set('app-secret', appSecret.trim())
-      else this.store.delete('app-secret')
     }
     this.cached = undefined
     return []
@@ -175,7 +197,7 @@ function parseDefaults(): Record<string, string> {
     FACEBOOK_APP_ID: '',
     GRAPH_API_VERSION: c.facebook.graphApiVersion,
     FACEBOOK_OAUTH_PORT: String(c.facebook.oauthPort),
-    TIMEZONE: c.publishing.timezone,
+    TIMEZONE: systemTimezone() ?? c.publishing.timezone,
     REEL_SLOTS: c.publishing.slots.REEL.join(','),
     VIDEO_SLOTS: c.publishing.slots.VIDEO.join(','),
     QUOTA_PER_24H: String(c.publishing.quotaPer24h),

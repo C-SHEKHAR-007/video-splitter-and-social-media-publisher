@@ -4,9 +4,23 @@ import { setAppState } from '../db/app-state.js'
 import type { Db } from '../db/client.js'
 import type { NewVideo, Video } from '../db/schema.js'
 import { findVideoById, updateVideo } from '../db/video-repository.js'
-import type { AttemptStep } from '../domain/states.js'
+import {
+  isLostPost,
+  LOST_AFTER_MS,
+  LOST_POST_CODE,
+  OFFLINE_CODE,
+  OFFLINE_RETRY_MS,
+  type AttemptStep,
+} from '../domain/states.js'
 import { buildDescription } from '../content/description.js'
-import { classifyError, describeError, wasAnswered, type ErrorClass } from '../facebook/errors.js'
+import {
+  classifyError,
+  describeError,
+  isGone,
+  isOffline,
+  wasAnswered,
+  type ErrorClass,
+} from '../facebook/errors.js'
 import type { GraphClient } from '../facebook/graph-client.js'
 import {
   getVideoStatus,
@@ -19,12 +33,14 @@ import {
   type ChunkWindow,
 } from '../facebook/video-api.js'
 import { sha256File } from '../scanner/file-identity.js'
+import { MIN_SCHEDULE_LEAD_MS } from '../scheduling/windows.js'
 import type { Logger } from '../utils/logger.js'
 import { toIso } from '../utils/time.js'
 import { finishAttempt, startAttempt } from './attempts.js'
 import type { PublishDecision } from './decision.js'
+import { findLostPost } from './find-lost.js'
 import { claimVideo, releaseVideo } from './lease.js'
-import { interpretStatus, type RemoteState } from './remote-status.js'
+import { absolutePermalink, interpretStatus, type RemoteState } from './remote-status.js'
 
 export interface PublisherDeps {
   db: Db
@@ -50,14 +66,31 @@ export interface PublisherDeps {
 }
 
 export type PublishResult =
-  'published' | 'scheduled' | 'draft' | 'processing' | 'uploading' | 'held' | 'skipped' | 'failed' | 'unknown'
+  | 'published'
+  | 'scheduled'
+  | 'draft'
+  | 'processing'
+  | 'uploading'
+  | 'held'
+  | 'skipped'
+  | 'failed'
+  | 'unknown'
+  /** Facebook no longer has the post (it may have been live): never sent again by itself. */
+  | 'lost'
 
 export interface PublishOutcome {
   videoId: number
   result: PublishResult
   message?: string
   /** Set when the whole run must stop (or stop submitting this target). */
-  stop?: Extract<ErrorClass, 'fatal' | 'pause' | 'rate_limit'>
+  stop?: Extract<ErrorClass, 'fatal' | 'pause' | 'rate_limit'> | 'offline'
+}
+
+/** What ends the whole run (a rate limit only ends its target). */
+export type RunStop = 'fatal' | 'pause' | 'offline'
+
+export function stopsRun(stop: PublishOutcome['stop']): stop is RunStop {
+  return stop === 'fatal' || stop === 'pause' || stop === 'offline'
 }
 
 type SubmitDecision = Extract<PublishDecision, { kind: 'now' | 'schedule' | 'draft' }>
@@ -72,6 +105,11 @@ class StepFailure extends Error {
     super(describeError(original).message)
   }
 }
+
+const LOST_MESSAGE =
+  'This post is no longer on Facebook. It may have been deleted there. Check your Page before sending it again.'
+const TOO_LATE_MESSAGE =
+  'The upload took until less than 10 minutes before its time, so Facebook would refuse it. Choose a new time.'
 
 const DEFAULT_BACKOFF = [5_000, 15_000, 45_000]
 const CLAIMABLE = ['READY', 'HELD', 'UPLOADING'] as const
@@ -95,6 +133,11 @@ export async function publishOne(
   try {
     const video = mustFind(db, videoId)
     const file = video.normalizedPath ?? video.filePath
+    if (isLostPost(video)) {
+      // Possibly live already: only the confirmed retry (which clears this) may send it.
+      updateVideo(db, videoId, { state: 'FAILED' })
+      return { videoId, result: 'skipped', message: LOST_MESSAGE }
+    }
 
     // Fresh uploads re-verify the file against the scan (content identity).
     if (!video.fbVideoId) {
@@ -166,7 +209,7 @@ async function publishReel(
   const reelState =
     decision.kind === 'now' ? 'PUBLISHED' : decision.kind === 'schedule' ? 'SCHEDULED' : 'DRAFT'
   const id = fbVideoId
-  const finished = await finish(deps, video, () =>
+  const finished = await finish(deps, video, decision, () =>
     reelFinish(client, page.id, page.token, {
       videoId: id,
       state: reelState,
@@ -228,7 +271,7 @@ async function publishPageVideo(
   }
 
   const mode = decision.kind === 'now' ? 'now' : decision.kind === 'schedule' ? 'schedule' : 'draft'
-  const finished = await finish(deps, video, () =>
+  const finished = await finish(deps, video, decision, () =>
     pageVideoFinish(client, page.id, page.token, {
       sessionId: started.sessionId,
       mode,
@@ -251,11 +294,22 @@ async function publishPageVideo(
 async function finish<T>(
   deps: PublisherDeps,
   video: Video,
+  decision: SubmitDecision,
   call: () => Promise<T>,
 ): Promise<{ value: T; outcome?: undefined } | { outcome: PublishOutcome }> {
   const { db } = deps
   for (let attempt = 0; ; attempt++) {
-    updateVideo(db, video.id, { state: 'FINISHING', finishSentAt: toIso(deps.now()) })
+    if (decision.kind === 'schedule' && decision.at.getTime() < deps.now().getTime() + MIN_SCHEDULE_LEAD_MS) {
+      // The upload took so long that its time came too close (Facebook wants 10 minutes): nothing is
+      // public, and the upload is kept for the new time catch-up asks for.
+      updateVideo(db, video.id, { state: 'UPLOADING', lastError: TOO_LATE_MESSAGE, lastErrorCode: 'LATE' })
+      return { outcome: { videoId: video.id, result: 'skipped', message: TOO_LATE_MESSAGE } }
+    }
+    updateVideo(db, video.id, {
+      state: 'FINISHING',
+      finishSentAt: toIso(deps.now()),
+      submittedAs: decision.kind,
+    })
     const attemptId = startAttempt(db, video.id, 'FINISH')
     try {
       const value = await call()
@@ -342,6 +396,7 @@ export function settle(
     lastError: null,
     lastErrorCode: null,
     retryCount: 0,
+    missingSince: null,
   }
   let outcome: RemoteState['outcome'] = remote.outcome
   if (outcome === 'unpublished') outcome = decision?.kind === 'draft' ? 'draft' : 'scheduled'
@@ -357,7 +412,11 @@ export function settle(
       result = 'published'
       break
     case 'scheduled':
-      updateVideo(db, videoId, { ...common, state: 'SCHEDULED' })
+      updateVideo(db, videoId, {
+        ...common,
+        state: 'SCHEDULED',
+        ...movedTo(findVideoById(db, videoId), remote, deps.now()),
+      })
       result = 'scheduled'
       break
     case 'draft':
@@ -383,6 +442,14 @@ export function settle(
   }
   deps.logger?.info({ op: 'publish', videoId, result, permalink: remote.permalink }, 'publish settled')
   return { videoId, result, message: remote.message }
+}
+
+/** The new time of a post moved on Facebook itself (Meta Business Suite): the app follows it. */
+function movedTo(video: Video | undefined, remote: RemoteState, now: Date): Partial<NewVideo> {
+  if (remote.outcome !== 'scheduled' || video?.action !== 'SCHEDULE' || !video.scheduledAt) return {}
+  const at = remote.publishTime
+  if (!at || at <= now || Math.abs(at.getTime() - Date.parse(video.scheduledAt)) < 60_000) return {}
+  return { scheduledAt: toIso(at) }
 }
 
 /** Runs a network step with transient retries, recording every try in publish_attempts. */
@@ -427,6 +494,16 @@ function handleFailure(deps: PublisherDeps, videoId: number, err: unknown): Publ
   const { code, message } = describeError(failure.original)
   const video = findVideoById(db, videoId)
   const where = `${failure.step}: ${message}`
+  if (isOffline(failure.original)) {
+    // Nobody answered: the post waits as it is and is tried again (FINISH never ends up here, and a
+    // half-done upload is checked with Facebook first). It is not the post's fault, so it never fails.
+    updateVideo(db, videoId, {
+      nextAttemptAt: toIso(new Date(deps.now().getTime() + OFFLINE_RETRY_MS)),
+      lastError: `${where}; tried again by itself`,
+      lastErrorCode: OFFLINE_CODE,
+    })
+    return { videoId, result: 'skipped', message: where, stop: 'offline' }
+  }
   switch (failure.cls) {
     case 'fatal':
       // Token/permission problem: leave the state exactly as it is; the whole run stops.
@@ -479,12 +556,62 @@ function keepPending(
       },
     )
   const msg = `${stepName}: could not read the status from Facebook (${message}); it is checked again later`
-  updateVideo(deps.db, videoId, { lastError: msg, lastErrorCode: code })
-  deps.logger?.warn(
-    { op: 'publish', videoId, step: stepName, cls, error: message },
-    'status unreadable, left pending',
-  )
-  return { videoId, result: 'processing', message: msg, stop: cls === 'fatal' ? 'fatal' : undefined }
+  // The same answer again is nothing new: no write, no log line.
+  if (findVideoById(deps.db, videoId)?.lastError !== msg) {
+    updateVideo(deps.db, videoId, { lastError: msg, lastErrorCode: code })
+    deps.logger?.warn(
+      { op: 'publish', videoId, step: stepName, cls, error: message },
+      'status unreadable, left pending',
+    )
+  }
+  return {
+    videoId,
+    result: 'processing',
+    message: msg,
+    stop: cls === 'fatal' ? 'fatal' : isOffline(err) ? 'offline' : undefined,
+  }
+}
+
+/**
+ * Facebook says a sent post doesn't exist. Before its time, or the first times, that is only noted. Once
+ * its time has passed and the answer stays the same for an hour, the post is looked for on the Page
+ * (its id may have changed), and otherwise counted as lost: no more checks, and never sent again unless
+ * the person confirms it.
+ */
+async function reconcileMissing(deps: PublisherDeps, video: Video, err: unknown): Promise<PublishOutcome> {
+  const { db } = deps
+  const now = deps.now()
+  const pending = (why: unknown = err) =>
+    keepPending(deps, video.id, 'RECONCILE', why, classifyError(why), false)
+  const dueAt = video.action === 'SCHEDULE' && video.scheduledAt ? Date.parse(video.scheduledAt) : 0
+  if (dueAt > now.getTime()) return pending()
+  // Sent to another Page than the one connected now: this token can't see it, which proves nothing.
+  if (video.fbPostId?.includes('_') && !video.fbPostId.startsWith(`${deps.page.id}_`)) return pending()
+  if (!video.missingSince) {
+    updateVideo(db, video.id, { missingSince: toIso(now) })
+    return pending()
+  }
+  if (now.getTime() - Date.parse(video.missingSince) < LOST_AFTER_MS) return pending()
+
+  let match
+  try {
+    match = await findLostPost(deps, video)
+  } catch (searchError) {
+    return pending(searchError)
+  }
+  if (match) {
+    const at = match.created_time === undefined ? now : new Date(match.created_time * 1000)
+    updateVideo(db, video.id, { fbVideoId: match.id })
+    return settle(deps, video.id, {
+      outcome: 'published',
+      // A scheduled post keeps its upload time as "created": it went live at its own time then.
+      publishTime: dueAt > at.getTime() ? new Date(dueAt) : at,
+      permalink: match.permalink_url ? absolutePermalink(match.permalink_url) : undefined,
+    })
+  }
+  updateVideo(db, video.id, { state: 'FAILED', lastError: LOST_MESSAGE, lastErrorCode: LOST_POST_CODE })
+  deps.logger?.warn({ op: 'reconcile', videoId: video.id }, 'post no longer on Facebook')
+  return { videoId: video.id, result: 'lost', message: LOST_MESSAGE }
 }
 
 function skip(deps: PublisherDeps, video: Video, reason: string): PublishOutcome {
@@ -538,22 +665,25 @@ export async function reconcileOne(deps: PublisherDeps, videoId: number): Promis
     try {
       remote = await step(deps, videoId, 'RECONCILE', () => fetchRemote(deps, id))
     } catch (err) {
+      const original = err instanceof StepFailure ? err.original : err
+      if (isGone(original)) return await reconcileMissing(deps, video, original)
       // Could not read the status: keep the current state (never FAILED because of our side).
-      const cls = err instanceof StepFailure ? err.cls : classifyError(err)
-      return keepPending(
-        deps,
-        videoId,
-        'RECONCILE',
-        err instanceof StepFailure ? err.original : err,
-        cls,
-        false,
-      )
+      return keepPending(deps, videoId, 'RECONCILE', original, classifyError(original), false)
     }
-    if (video.state === 'SCHEDULED' && remote.outcome === 'scheduled') return { videoId, result: 'scheduled' }
+    if (
+      video.state === 'SCHEDULED' &&
+      remote.outcome === 'scheduled' &&
+      !video.lastError &&
+      !video.missingSince &&
+      !movedTo(video, remote, deps.now()).scheduledAt
+    )
+      return { videoId, result: 'scheduled' }
     const decision: SubmitDecision | undefined =
-      video.action === 'SCHEDULE' && video.scheduledAt
-        ? { kind: 'schedule', at: new Date(video.scheduledAt) }
-        : undefined
+      video.submittedAs === 'draft'
+        ? { kind: 'draft' }
+        : video.action === 'SCHEDULE' && video.scheduledAt
+          ? { kind: 'schedule', at: new Date(video.scheduledAt) }
+          : undefined
     return settle(deps, videoId, remote, decision)
   } catch (err) {
     return handleFailure(deps, videoId, err)

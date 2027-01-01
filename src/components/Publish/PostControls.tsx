@@ -237,8 +237,8 @@ function TimePicker(props: {
 
 /**
  * "Post now" and "Skip" for one row. Instagram: post now is confirmed here and goes out with the next
- * run. Facebook: post now is marked, then `onFacebookPostNow` opens the Send plan (Facebook only
- * publishes through a plan you confirm).
+ * run. Facebook: `onFacebookPostNow` opens the Send plan as if it were set to post now; the post itself
+ * changes only when that plan is confirmed, so Cancel leaves it as it was.
  */
 export function PostActions(props: {
   id: number
@@ -271,8 +271,7 @@ export function PostActions(props: {
           onClick={() =>
             void run(async () => {
               if (props.platform === 'facebook') {
-                if (await change(props.id, 'facebook', 'POST_NOW', null, 'Facebook: set to post now'))
-                  props.onFacebookPostNow?.(props.id)
+                props.onFacebookPostNow?.(props.id)
                 return
               }
               const sure = await askConfirm({

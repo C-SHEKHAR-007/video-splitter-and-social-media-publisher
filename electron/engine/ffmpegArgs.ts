@@ -11,6 +11,8 @@ export interface RenderJobInput {
     colorSpace: ColorSpace
     hasAudio: boolean
     hdr?: Hdr
+    /** `MediaInfo.videoStart`: where frame 0 is, from the file's start. */
+    videoStart?: number
   }
   startFrame: number
   /** Exclusive. */
@@ -97,16 +99,25 @@ export function sourceMatrix(colorSpace: ColorSpace, height: number): 'bt709' | 
   return height >= 720 ? 'bt709' : 'bt601'
 }
 
+/** How many frames the part's file holds (they differ from the source's when the frame rate changes). */
+export function outputFrames(
+  job: Pick<RenderJobInput, 'source' | 'startFrame' | 'endFrame' | 'output'>,
+): number {
+  const outFps = job.output.fps ?? job.source.fps
+  const duration = seconds(job.endFrame - job.startFrame, job.source.fps)
+  return Math.max(1, Math.round(duration * (outFps.num / outFps.den)))
+}
+
 /** Pure: the full ffmpeg argument list for one part (PLAN §7.2). Never a shell string. */
 export function buildFfmpegArgs(job: RenderJobInput): string[] {
   const { source, output, videoRect: v } = job
   const frames = job.endFrame - job.startFrame
   if (frames <= 0) throw new Error('A part must contain at least one frame')
 
-  const start = seconds(job.startFrame, source.fps)
+  const start = (source.videoStart ?? 0) + seconds(job.startFrame, source.fps)
   const duration = seconds(frames, source.fps)
   const outFps = output.fps ?? source.fps
-  const outFrames = Math.max(1, Math.round(duration * (outFps.num / outFps.den)))
+  const outFrames = outputFrames(job)
   // After tone mapping an HDR source it is BT.709. A BT.2020 source that isn't HDR needs its colours
   // (primaries), not just its matrix, brought to BT.709, or the output tagged BT.709 looks shifted.
   const sdr2020 = !source.hdr && sourceMatrix(source.colorSpace, source.height) === 'bt2020'
@@ -129,8 +140,12 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
       ? `crop=${visibleW}:${visibleH}:${left - v.x}:${top - v.y},`
       : ''
 
+  // The cut is made here, not by the seek (-noaccurate_seek keeps the frames from the keyframe before it):
+  // a frame that was already on screen at the cut (variable frame rate) fills the part's first frames.
+  // Dropping it left the part without a picture there, and with as many frames of the next part at its end.
+  // It ends here too: with -frames:v, ffmpeg before 5 stops the sound the moment the last frame is written.
   const video = [
-    `[0:v]${toneMap}fps=${fraction(outFps)},` +
+    `[0:v]fps=${fraction(outFps)}:start_time=0,trim=end_frame=${outFrames},${toneMap}` +
       `scale=${v.width}:${v.height}:flags=lanczos:in_color_matrix=${matrix}:out_color_matrix=bt709:out_range=tv,` +
       `${crop}setsar=1,format=yuv420p,pad=${output.width}:${output.height}:${left}:${top}:black[vid]`,
     `[1:v]format=rgba,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[ov]`,
@@ -140,6 +155,7 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
   // The design is one still image: "%d" in a folder name ("Sale 50%done") must not read as a numbered
   // image sequence.
   const inputs = [
+    '-noaccurate_seek',
     '-ss',
     num(start),
     '-i',
@@ -170,8 +186,10 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
         : ''
     // Kept on the video's clock: audio that starts after the part does (a source whose sound begins late)
     // is padded with silence from 0, not pulled forward; then cut by timestamp to the video's length.
+    // apad: sound that ends before the video does goes on as silence (a part after it has none at all,
+    // which would stop ffmpeg). asetnsamples: ffmpeg 4.4's AAC encoder refuses the larger padding frames.
     filters.push(
-      `${audioIn}aresample=async=1:first_pts=0,atrim=end=${num(audioDur)}${fades},asetpts=PTS-STARTPTS[aout]`,
+      `${audioIn}atrim=start=0,aresample=48000:async=1:first_pts=0,apad,atrim=end=${num(audioDur)}${fades},asetpts=PTS-STARTPTS,asetnsamples=n=1024:p=0[aout]`,
     )
     maps.push('-map', '[aout]')
   }
@@ -184,8 +202,6 @@ export function buildFfmpegArgs(job: RenderJobInput): string[] {
     ...inputs,
     ...graph,
     ...maps,
-    '-frames:v',
-    String(outFrames),
     ...videoCodecArgs(job.encoder ?? 'libx264', job.quality),
     '-pix_fmt',
     'yuv420p',

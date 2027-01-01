@@ -186,11 +186,54 @@ describe('Post controls in the lists', () => {
     await third.hover()
     await third.getByTestId('post-now').click()
     await page.getByTestId('publish-plan').waitFor({ timeout: 15_000 })
+    await page.getByTestId('publish-plan').filter({ hasText: 'Publish now' }).waitFor()
     await shot('facebook-send-plan')
-    expect((await byName(4)).action).toBe('POST_NOW')
+    // Backing out leaves it exactly as it was: still at its time.
     await page.keyboard.press('Escape')
+    await page.getByTestId('publish-plan').waitFor({ state: 'detached' })
     await page.waitForTimeout(500)
-    expect((await byName(4)).state).toBe('READY')
+    expect(await byName(4)).toMatchObject({ action: 'SCHEDULE', scheduledAt: at, state: 'READY' })
+
+    // Confirmed, it goes live.
+    await third.hover()
+    await third.getByTestId('post-now').click()
+    await page.getByTestId('publish-confirm').click()
+    await expect.poll(async () => (await byName(4)).state, { timeout: 60_000 }).toBe('PUBLISHED')
+    await page.keyboard.press('Escape')
+    expect(errors).toEqual([])
+  }, 120_000)
+
+  it('typing a whole date in the video panel keeps what is typed', async () => {
+    await page.getByTestId('publish-nav-library').click()
+    await page.getByTestId('publish-video-row').filter({ hasText: 'Chef_part_01' }).click()
+    const time = page.getByTestId('fb-time')
+    await time.waitFor()
+    // The year is the last date part in the app's language: two Tabs in, then digit by digit.
+    await time.focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await page.keyboard.type('2031', { delay: 60 })
+    expect(await time.inputValue()).toMatch(/^2031-/)
+    // A time that has passed isn't saved.
+    const before = (await byName(1)).scheduledAt
+    await time.fill('2020-01-01T10:00')
+    await page.getByTestId('video-save').click()
+    await page.getByTestId('video-panel').filter({ hasText: 'Pick a Facebook time in the future.' }).waitFor()
+    expect((await byName(1)).scheduledAt).toBe(before)
+    await page.getByTestId('video-panel').getByRole('button', { name: 'Undo changes' }).click()
+    await page.keyboard.press('Escape')
+    expect(errors).toEqual([])
+  })
+
+  it('search opens what was typed, however fast Enter comes', async () => {
+    // File names, which only videos match (“chef” alone also finds the series, listed first).
+    await page.keyboard.press('Control+k')
+    await page.getByTestId('search-input').fill('part_01')
+    await page.getByTestId('search-video').first().waitFor()
+    await page.getByTestId('search-input').fill('part_03')
+    await page.keyboard.press('Enter')
+    await page.getByTestId('video-title').filter({ hasText: 'Chef_part_03' }).waitFor()
+    await page.keyboard.press('Escape')
     expect(errors).toEqual([])
   })
 })

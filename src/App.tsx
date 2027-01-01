@@ -4,7 +4,7 @@ import { useAutoTooltips } from './hooks/useAutoTooltips'
 import { connectExportQueue } from './store/exportStore'
 import { checkSource, openProject } from './services/project/projectActions'
 import { platform } from './platform'
-import { offerRestore, startAutosave } from './services/project/autosave'
+import { flushAutosave, offerRestore, startAutosave } from './services/project/autosave'
 import { useDocumentStore } from './store/documentStore'
 import { useEditorStore } from './store/editorStore'
 import { loadWorkspaceInfo } from './services/workspace'
@@ -44,6 +44,8 @@ export function App() {
   useEffect(() => void loadWorkspaceInfo().catch(() => {}), [])
   // Project files opened from the file manager or command line.
   useEffect(() => platform.onOpenFiles((paths) => paths[0] && void openProject(paths[0])), [])
+  // Closing the window or quitting waits for the last edits to be written.
+  useEffect(() => platform.onSaveBeforeClose(flushAutosave), [])
   useEffect(() => {
     // A fresh project starts clean; then offer to restore unsaved work, then keep autosaving.
     useDocumentStore.getState().markNew(useEditorStore.getState().project)

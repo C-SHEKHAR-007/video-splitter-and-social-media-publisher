@@ -1,25 +1,38 @@
 import { join } from 'node:path'
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, screen } from 'electron'
 import icon from '../build/icons/256x256.png?asset'
 import { THEME_CHROME } from '@shared/theme'
 import { logWindowLifecycle } from './lifecycleLog'
+import { saveBeforeClose } from './saveBeforeClose'
 import { applyTheme, savedTheme } from './theme'
+import { fitWindow, minimumSize } from './windowSize'
 import { loadWindowState, trackWindowState } from './windowState'
 
 /** The header's height in the window (App.tsx: grid-rows-[48px_…]). */
 const TITLE_BAR_HEIGHT = 48
 
+/** A monitor unplugged or rescaled: the smallest size follows the screen the window is on now. */
+function followDisplays(win: BrowserWindow): void {
+  const update = () => {
+    const { width, height } = minimumSize(screen.getDisplayMatching(win.getBounds()).workArea)
+    win.setMinimumSize(width, height)
+  }
+  screen.on('display-metrics-changed', update)
+  screen.on('display-removed', update)
+  win.once('closed', () => {
+    screen.off('display-metrics-changed', update)
+    screen.off('display-removed', update)
+  })
+}
+
 export function createMainWindow(): BrowserWindow {
   const saved = loadWindowState()
+  const display = saved ? screen.getDisplayMatching(saved.bounds) : screen.getPrimaryDisplay()
   // The theme is applied before the window exists, so it opens in the right colours (no flash).
   const choice = savedTheme()
   const theme = applyTheme(choice)
   const win = new BrowserWindow({
-    width: saved?.bounds.width ?? 1440,
-    height: saved?.bounds.height ?? 900,
-    ...(saved ? { x: saved.bounds.x, y: saved.bounds.y } : {}),
-    minWidth: 1280,
-    minHeight: 800,
+    ...fitWindow(saved?.bounds ?? null, display.workArea),
     show: false,
     backgroundColor: THEME_CHROME[theme].background,
     title: 'Reel Studio',
@@ -50,6 +63,8 @@ export function createMainWindow(): BrowserWindow {
 
   logWindowLifecycle(win)
   trackWindowState(win)
+  followDisplays(win)
+  saveBeforeClose(win)
   win.once('ready-to-show', () => {
     // maximize() also shows a hidden window, so it replaces show() rather than following it.
     if (saved?.maximized) win.maximize()

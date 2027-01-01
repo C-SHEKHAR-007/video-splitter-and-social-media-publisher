@@ -17,6 +17,9 @@ export type AppStateKey =
   | 'instagram_login'
   | 'instagram_token_expires'
   | 'instagram_token_refreshed'
+  // A login Meta refused (JSON: app/access.ts), until it works again.
+  | 'facebook_rejected'
+  | 'instagram_rejected'
   // A series' settings (JSON: name, caption, hashtags), keyed by its id (shared/series.ts).
   | `series:${string}`
 

@@ -4,12 +4,18 @@ import { setBeforeHistoryStep, useEditorStore } from './editorStore'
 let before: Project | null = null
 let closeOnNextBegin: (() => void) | null = null
 
-// Undo / Redo close an open nudge run first (whichever button or key they come from).
+// Undo / Redo close an open edit first (whichever button or key they come from): a run of nudges ends; a
+// field that still has focus (a colour, its opacity) records its change, then goes on in a new group.
 setBeforeHistoryStep(() => {
-  if (!closeOnNextBegin) return
-  const close = closeOnNextBegin
-  closeOnNextBegin = null
-  close()
+  if (closeOnNextBegin) {
+    const close = closeOnNextBegin
+    closeOnNextBegin = null
+    close()
+    return
+  }
+  if (!before) return
+  commitTransaction()
+  return beginTransaction
 })
 
 /** Registers how to close the open group when another edit begins (null: nothing to close). */

@@ -44,3 +44,36 @@ export const SUBMITTED_STATES: readonly VideoState[] = [
   'PUBLISHED',
   'DRAFT',
 ]
+
+/** How a video was handed to Facebook. */
+export const SUBMIT_KINDS = ['now', 'schedule', 'draft'] as const
+export type SubmitKind = (typeof SUBMIT_KINDS)[number]
+
+/**
+ * `lastErrorCode` of a post Meta no longer has (Facebook or Instagram). It may have been live, so it is
+ * never sent again unless the person confirms it after a warning.
+ */
+export const LOST_POST_CODE = 'GONE'
+
+export function isLostPost(row: { lastErrorCode: string | null }): boolean {
+  return row.lastErrorCode === LOST_POST_CODE
+}
+
+/** `lastErrorCode` of a post that waits because Meta couldn't be reached: tried again by itself. */
+export const OFFLINE_CODE = 'NETWORK'
+/** How long a post waits after Meta couldn't be reached. */
+export const OFFLINE_RETRY_MS = 2 * 60_000
+/** Meta must keep answering "doesn't exist" for this long before a post counts as lost. */
+export const LOST_AFTER_MS = 60 * 60_000
+
+/** Waiting for its next try after Meta couldn't be reached. */
+export function waitsForConnection(
+  row: { lastErrorCode: string | null; nextAttemptAt: string | null },
+  now: Date,
+): boolean {
+  return (
+    row.lastErrorCode === OFFLINE_CODE &&
+    row.nextAttemptAt !== null &&
+    Date.parse(row.nextAttemptAt) > now.getTime()
+  )
+}

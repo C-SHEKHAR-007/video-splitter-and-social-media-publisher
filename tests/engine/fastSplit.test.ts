@@ -7,9 +7,11 @@ import type { ExportBatch, QueueState } from '@shared/export'
 import {
   analyseKeyframes,
   buildCopyArgs,
+  copyCut,
+  keyframeNumbers,
   nearestKeyframe,
-  parseKeyframes,
 } from '../../electron/engine/fastSplit'
+import { parsePackets } from '../../electron/engine/packets'
 import { probe } from '../../electron/engine/probe'
 import { ExportQueue } from '../../electron/engine/queue'
 import { createProject } from '../../electron/engine/workspace'
@@ -78,8 +80,9 @@ function match(file: string, outIndex: number, candidates: number[]): number {
 
 describe('keyframes', () => {
   it('parses packet flags into frame numbers relative to the first frame', () => {
-    const csv = '0.033367,K__\n0.066733,___\n8.375033,K__\nN/A,___\n16.716700,K_\n'
-    expect(parseKeyframes(csv, { num: 30000, den: 1001 })).toEqual([0, 250, 500])
+    const csv =
+      '0.033367,0.03,90,K__\n0.066733,0.03,9,___\n8.375033,0.03,90,K__\nN/A,0.03,9,___\n16.716700,0.03,90,K_\n'
+    expect(keyframeNumbers(parsePackets(csv), { num: 30000, den: 1001 })).toEqual([0, 250, 500])
   })
 
   it('finds the nearest keyframe', () => {
@@ -91,7 +94,14 @@ describe('keyframes', () => {
 
   it('lists H.264 keyframes and verifies stream copy keeps every frame', async () => {
     const kf = await analyseKeyframes(SRC, await probe(SRC))
-    expect(kf).toEqual({ keyframes: [0, 250, 500, 750], copyable: true, reason: null, videoStartOffset: 0 })
+    expect(kf).toMatchObject({
+      keyframes: [0, 250, 500, 750],
+      copyable: true,
+      reason: null,
+      videoStartOffset: 0,
+      audioCopyable: true,
+      total: 899,
+    })
   })
 
   it('refuses open-GOP HEVC, which would drop frames at the cuts', async () => {
@@ -123,11 +133,11 @@ describe('keyframes', () => {
         ...buildCopyArgs({
           sourcePath: src,
           fps: info.fps,
-          startFrame: 30,
-          endFrame: 60,
+          cut: copyCut(kf, 30, 60, info.frameCount)!,
           includeAudio: true,
           outputPath: out,
           videoStartOffset: kf.videoStartOffset,
+          seekShift: kf.seekShift,
         }).filter((a) => a !== '-progress' && a !== 'pipe:1'),
       ])
       const first = frameRaw(out, 0, { scale: [80, 60], gray: true })
@@ -150,8 +160,7 @@ describe('fast split (stream copy)', () => {
     const args = buildCopyArgs({
       sourcePath: '/v.mp4',
       fps: { num: 30000, den: 1001 },
-      startFrame: 250,
-      endFrame: 500,
+      cut: { start: (250 * 1001) / 30000, length: (250 * 1001) / 30000, frames: 250 },
       includeAudio: true,
       outputPath: '/o.mp4',
     })

@@ -6,6 +6,7 @@ import { findVideoById, updateVideoIfVersion } from '../db/video-repository.js'
 import { MAX_HASHTAGS, parseHashtags } from '../content/hashtags.js'
 import {
   ACTIONS,
+  isLostPost,
   PUBLISH_TARGETS,
   type Action,
   type PublishTarget,
@@ -19,6 +20,7 @@ import { toIso } from '../utils/time.js'
 import { CSV_COLUMNS, INSTAGRAM_COLUMNS, parseBool, REQUIRED_COLUMNS, type CsvRow } from './columns.js'
 import { findPost, insertPost, updatePostIfVersion } from '../db/platform-post-repository.js'
 import { isPostSubmitted, type PostState } from '../domain/platforms.js'
+import { dropPreparedUpload } from '../instagram/content-change.js'
 import { instagramBlockers } from '../media/instagram-spec.js'
 
 /** States where `--force` may override a version conflict. */
@@ -170,6 +172,14 @@ export function planImport(db: Db, text: string, opts: ImportOptions): ImportPla
       return
     }
 
+    if (
+      isLostPost(video) &&
+      (parsed.action === 'POST_NOW' || parsed.action === 'SCHEDULE') &&
+      fields.includes('action')
+    ) {
+      messages.push('This post is no longer on Facebook and may have been live; send it again from the app')
+      return fail()
+    }
     if (isSubmitted(video.state)) {
       messages.push(`Cannot edit ${fields.join(', ')}: already submitted to Facebook (state ${video.state})`)
       return fail()
@@ -312,7 +322,12 @@ function sameInstant(a: string | null, b: string | null): boolean {
 export class ImportConflictError extends UserError {}
 
 /** Applies every change in one transaction; any concurrent modification rolls back everything. */
-export function applyImport(db: Db, changes: RowChange[], igChanges: InstagramChange[] = []): void {
+export function applyImport(
+  db: Db,
+  changes: RowChange[],
+  igChanges: InstagramChange[] = [],
+  now = new Date(),
+): void {
   runInTransaction(db, (tx) => {
     for (const c of igChanges) {
       if (c.postId === undefined) insertPost(tx, { videoId: c.videoId, platform: 'instagram', ...c.values })
@@ -330,6 +345,7 @@ export function applyImport(db: Db, changes: RowChange[], igChanges: InstagramCh
           `Row ${c.row} (#${c.id}) was modified during import; nothing was changed. Try again.`,
         )
       }
+      if (c.fields.includes('caption') || c.fields.includes('hashtags')) dropPreparedUpload(tx, c.id, now)
     }
   })
 }
@@ -376,6 +392,10 @@ function planInstagramRow(
     return undefined
   if (existing && isPostSubmitted(existing.state)) {
     messages.push(`Cannot edit Instagram columns: already sent to Instagram (state ${existing.state})`)
+    return undefined
+  }
+  if (existing && isLostPost(existing) && (action === 'POST_NOW' || action === 'SCHEDULE')) {
+    messages.push('This post may already be on Instagram; send it again from the app')
     return undefined
   }
   if ((action === 'POST_NOW' || action === 'SCHEDULE') && video.mediaInfo) {

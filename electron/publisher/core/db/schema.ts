@@ -6,6 +6,7 @@ import {
   ATTEMPT_STEPS,
   CAPTION_SOURCES,
   PUBLISH_TARGETS,
+  SUBMIT_KINDS,
   TARGET_SOURCES,
   VIDEO_STATES,
 } from '../domain/states.js'
@@ -66,6 +67,10 @@ export const videos = sqliteTable(
     fbPermalink: text('fb_permalink'),
     bytesUploaded: integer('bytes_uploaded').notNull().default(0),
     finishSentAt: text('finish_sent_at'),
+    /** How it was handed to Facebook: a private draft is never taken for a scheduled post later. */
+    submittedAs: text('submitted_as', { enum: SUBMIT_KINDS }),
+    /** Since when Facebook answers that the post doesn't exist (null: it was there at the last check). */
+    missingSince: text('missing_since'),
     publishedAt: text('published_at'),
 
     // Retry / errors
@@ -148,6 +153,8 @@ export const platformPosts = sqliteTable(
     mediaId: text('media_id').unique(),
     permalink: text('permalink'),
     publishSentAt: text('publish_sent_at'),
+    /** Since when Instagram answers that the upload doesn't exist (see videos.missingSince). */
+    missingSince: text('missing_since'),
     publishedAt: text('published_at'),
 
     retryCount: integer('retry_count').notNull().default(0),

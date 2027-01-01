@@ -7,6 +7,7 @@ import type { Publisher } from './context.js'
 import { viewsOf } from './insights.js'
 import { instagramMode } from './instagram-direct.js'
 import { episodeLabels, seriesMember, seriesSettings } from './series-labels.js'
+import { absoluteFbLink } from './views.js'
 
 /*
  * Analytics (PLAN rev 20). Every card covers posts published in the chosen range. Metrics are
@@ -65,7 +66,7 @@ function postsInRange(pub: Publisher, days: number) {
         publishedAt: v.publishedAt,
         filename: v.filename,
         label: labels.get(v.id) ?? null,
-        permalink: v.fbPermalink,
+        permalink: v.fbPermalink ? absoluteFbLink(v.fbPermalink) : null,
         metrics: latest.get(`${v.id}:facebook`) ?? null,
       })
   for (const p of ig) {

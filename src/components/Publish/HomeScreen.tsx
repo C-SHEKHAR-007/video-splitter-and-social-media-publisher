@@ -13,6 +13,7 @@ import {
   Send,
   ShieldAlert,
   SkipForward,
+  Trash2,
   XCircle,
 } from 'lucide-react'
 import type { AttentionItem } from '@shared/publishing'
@@ -26,6 +27,7 @@ import { Badge, Card, Empty, ErrorNote, FileName, Meter, PageHeader, PlatformMar
 import { countdown, useNow } from '../Home/effects'
 import { PipelineFlow } from './PipelineFlow'
 import { relative, when } from './format'
+import { retryMany, settleDeleted } from './retry'
 import { notifyUndo, snapshotPlans } from './undo'
 
 export function HomeScreen() {
@@ -192,10 +194,14 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
     </Button>
   )
   const notify = useUiStore((s) => s.notify)
-  const [catchUp, setCatchUp] = useState(false)
-  const [plan, setPlan] = useState(false)
-  const [edit, setEdit] = useState(false)
-  const [schedule, setSchedule] = useState(false)
+  // The videos as they were when a dialog opened: the item's own list changes while it is open.
+  const [open, setOpen] = useState<{
+    dialog: 'catch-up' | 'plan' | 'edit' | 'schedule'
+    ids: number[]
+  } | null>(null)
+  const openDialog = (dialog: 'catch-up' | 'plan' | 'edit' | 'schedule') =>
+    setOpen({ dialog, ids: item.videoIds ?? [] })
+  const close = () => setOpen(null)
   const icon =
     item.severity === 'error' ? (
       <XCircle size={16} className="text-danger" />
@@ -239,7 +245,7 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
         return (
           <Button
             data-testid={item.kind === 'overdue' ? 'catch-up-open' : 'fb-catch-up-open'}
-            onClick={() => setCatchUp(true)}
+            onClick={() => openDialog('catch-up')}
           >
             Decide
           </Button>
@@ -250,26 +256,26 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
             variant="primary"
             data-testid="send-to-facebook"
             icon={<Send size={13} />}
-            onClick={() => setPlan(true)}
+            onClick={() => openDialog('plan')}
           >
             Send to Facebook
           </Button>
         )
       case 'same-caption':
         return (
-          <Button data-testid="number-captions" onClick={() => setEdit(true)}>
+          <Button data-testid="number-captions" onClick={() => openDialog('edit')}>
             Number them
           </Button>
         )
       case 'no-caption':
         return (
-          <Button data-testid="add-captions" onClick={() => setEdit(true)}>
+          <Button data-testid="add-captions" onClick={() => openDialog('edit')}>
             Add captions
           </Button>
         )
       case 'unplanned':
         return (
-          <Button data-testid="schedule-unplanned" onClick={() => setSchedule(true)}>
+          <Button data-testid="schedule-unplanned" onClick={() => openDialog('schedule')}>
             Auto-schedule
           </Button>
         )
@@ -297,12 +303,7 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
             <Button
               data-testid="attention-retry"
               icon={<RotateCcw size={13} />}
-              onClick={() =>
-                void act(
-                  facebook ? pub('retry', { ids }) : pub('instagramRetry', { ids }),
-                  (r) => `${r.reset} failed post(s) reset: they go out again with the next run`,
-                )
-              }
+              onClick={() => void retryMany(facebook ? 'facebook' : 'instagram', ids)}
             >
               Retry all
             </Button>
@@ -347,6 +348,27 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
             {showButton}
           </span>
         )
+      // May be live already: settled together, but sent again only one by one.
+      case 'facebook-lost':
+      case 'instagram-lost':
+        return (
+          <span className="flex shrink-0 gap-2">
+            <Button
+              data-testid="attention-deleted"
+              icon={<Trash2 size={13} />}
+              onClick={() =>
+                void settleDeleted(
+                  item.kind === 'facebook-lost' ? 'facebook' : 'instagram',
+                  item.videoIds ?? [],
+                )
+              }
+            >
+              They were deleted
+            </Button>
+            {showButton}
+          </span>
+        )
+      case 'instagram-unsure':
       case 'held':
       case 'missing-files':
         return showButton
@@ -378,25 +400,23 @@ function AttentionRow({ item, index = 0 }: { item: AttentionItem; index?: number
         <p className="text-[12px] text-muted">{item.detail}</p>
       </div>
       {action}
-      {catchUp && item.videoIds && (
+      {open?.dialog === 'catch-up' && (
         <CatchUpDialog
-          ids={item.videoIds}
+          ids={open.ids}
           platform={item.kind === 'facebook-overdue' ? 'facebook' : 'instagram'}
-          onClose={() => setCatchUp(false)}
+          onClose={close}
         />
       )}
-      {plan && <PublishPlanDialog ids={item.videoIds} onClose={() => setPlan(false)} />}
-      {edit && item.videoIds && (
+      {open?.dialog === 'plan' && <PublishPlanDialog ids={open.ids} onClose={close} />}
+      {open?.dialog === 'edit' && (
         <BulkEditDialog
-          ids={item.videoIds}
+          ids={open.ids}
           // Same caption everywhere: start from it, with each video's part number added.
           initialCaption={item.kind === 'same-caption' && item.caption ? `${item.caption} {part}` : ''}
-          onClose={() => setEdit(false)}
+          onClose={close}
         />
       )}
-      {schedule && item.videoIds && (
-        <AutoScheduleDialog ids={item.videoIds} onClose={() => setSchedule(false)} />
-      )}
+      {open?.dialog === 'schedule' && <AutoScheduleDialog ids={open.ids} onClose={close} />}
     </li>
   )
 }

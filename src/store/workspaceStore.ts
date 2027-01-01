@@ -6,6 +6,8 @@ interface WorkspaceState {
   defaultRoot: string | null
   /** A video being copied into the project (shows a progress dialog). */
   copy: { name: string; fraction: number } | null
+  /** A video is being brought into the open project (checked, copied, added). */
+  importing: boolean
   historyOpen: boolean
   setHistoryOpen: (open: boolean) => void
 }
@@ -15,6 +17,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set) => ({
   root: null,
   defaultRoot: null,
   copy: null,
+  importing: false,
   historyOpen: false,
   setHistoryOpen: (historyOpen) => set({ historyOpen }),
 }))

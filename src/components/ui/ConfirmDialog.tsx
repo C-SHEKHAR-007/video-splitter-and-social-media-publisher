@@ -1,14 +1,16 @@
-import { useEffect } from 'react'
-import { answerConfirm, useConfirmStore } from '@/store/confirmStore'
+import { useEffect, useRef } from 'react'
+import { answerConfirm, keyAnswer, useConfirmStore } from '@/store/confirmStore'
 
 export function ConfirmDialog() {
   const request = useConfirmStore((s) => s.request)
+  const dialog = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!request) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') answerConfirm(false)
-      if (e.key === 'Enter') answerConfirm(true)
+      const onButton = e.target instanceof HTMLButtonElement && dialog.current?.contains(e.target) === true
+      const answer = keyAnswer(e.key, onButton)
+      if (answer) answerConfirm(answer)
       e.stopPropagation()
     }
     window.addEventListener('keydown', onKey, true)
@@ -18,6 +20,7 @@ export function ConfirmDialog() {
   if (!request) return null
   return (
     <div
+      ref={dialog}
       className="fixed inset-0 z-[60] flex animate-overlay-in items-center justify-center bg-scrim/60 backdrop-blur-sm"
       data-testid="confirm-dialog"
       role="alertdialog"

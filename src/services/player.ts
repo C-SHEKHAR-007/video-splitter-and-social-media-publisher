@@ -1,7 +1,7 @@
 import type { FpsFraction } from '@shared/media'
 import { usePlaybackStore } from '@/store/playbackStore'
 import { clamp } from '@/utils/math'
-import { frameSeekTime, secondsToFrame } from '@/utils/time'
+import { frameSeekTime, nearestFrame, secondsToFrame } from '@/utils/time'
 
 /**
  * Owns the preview <video>. Seeks to frame midpoints and reports the frame actually presented via
@@ -12,24 +12,60 @@ class Player {
   private fps: FpsFraction = { num: 30, den: 1 }
   private frameCount = 0
   private callbackId: number | null = null
+  /** The frame last sought, until it plays: the playhead stays on it (its picture may start earlier, as in
+   * variable frame rate video, and frames still arriving from before the seek don't pull it back). */
+  private sought: number | null = null
+  /**
+   * Media time of the video's first frame: frame 0, as the export counts. Not 0 when the sound starts
+   * first, and a preview copy has its own. Measured from the first picture shown; null until then.
+   */
+  private offset: number | null = null
 
-  attach(el: HTMLVideoElement, fps: FpsFraction, frameCount: number): () => void {
-    this.detach()
-    this.el = el
+  /**
+   * The video being edited, known before (or without) anything to show: a preview copy takes minutes, and
+   * the playhead works meanwhile. Returns a function that forgets it.
+   */
+  setVideo(fps: FpsFraction, frameCount: number): () => void {
     this.fps = fps
     this.frameCount = frameCount
+    this.sought = null
+    usePlaybackStore.getState().setCurrentFrame(0)
+    return () => {
+      this.frameCount = 0
+      this.sought = null
+      usePlaybackStore.getState().setCurrentFrame(0)
+    }
+  }
+
+  /** Shows the video set with setVideo in this element, at the playhead. */
+  attach(el: HTMLVideoElement): () => void {
+    this.detach()
+    this.el = el
+    this.offset = null
     const store = usePlaybackStore.getState()
-    store.setCurrentFrame(0)
     store.setPlaying(false)
+    if (store.currentFrame > 0) this.seekFrame(store.currentFrame)
     // The chosen speed carries over to a new (or re-opened) video.
     el.playbackRate = store.rate
 
-    const onPlay = () => usePlaybackStore.getState().setPlaying(true)
-    const onPause = () => usePlaybackStore.getState().setPlaying(false)
+    const onPlay = () => {
+      this.sought = null
+      usePlaybackStore.getState().setPlaying(true)
+    }
+    const onPause = () => {
+      usePlaybackStore.getState().setPlaying(false)
+      // Paused well into a picture that is held (variable frame rate): the playhead goes to where playback
+      // got, not to where that picture began. A frame or two ahead is only the next one not shown yet.
+      if (this.el !== el || this.offset === null || this.sought !== null) return
+      const at = secondsToFrame(Math.max(0, el.currentTime - this.offset), this.fps)
+      if (at > usePlaybackStore.getState().currentFrame + 2) this.seekFrame(at)
+    }
     el.addEventListener('play', onPlay)
     el.addEventListener('pause', onPause)
     el.addEventListener('ended', onPause)
     this.watchFrames()
+    // Already showing something: show it again, so its time can be read.
+    if (el.readyState >= 2) el.currentTime = 0
 
     return () => {
       el.removeEventListener('play', onPlay)
@@ -43,6 +79,7 @@ class Player {
     if (this.el && this.callbackId !== null) this.el.cancelVideoFrameCallback(this.callbackId)
     this.callbackId = null
     this.el = null
+    usePlaybackStore.getState().setPlaying(false)
   }
 
   private watchFrames(): void {
@@ -50,8 +87,15 @@ class Player {
     if (!el) return
     const onFrame: VideoFrameRequestCallback = (_now, metadata) => {
       if (this.el !== el) return
-      const frame = clamp(secondsToFrame(metadata.mediaTime, this.fps), 0, Math.max(0, this.frameCount - 1))
-      usePlaybackStore.getState().setCurrentFrame(frame)
+      if (this.offset === null) {
+        this.offset = metadata.mediaTime
+        // A seek asked for before this was known.
+        if (this.sought !== null) el.currentTime = this.offset + frameSeekTime(this.sought, this.fps)
+      }
+      if (this.sought === null)
+        usePlaybackStore
+          .getState()
+          .setCurrentFrame(clamp(nearestFrame(metadata.mediaTime - this.offset, this.fps), 0, this.lastFrame))
       this.callbackId = el.requestVideoFrameCallback(onFrame)
     }
     this.callbackId = el.requestVideoFrameCallback(onFrame)
@@ -85,12 +129,14 @@ class Player {
   }
 
   seekFrame(frame: number): void {
+    if (!this.frameCount) return
+    const target = clamp(Math.round(frame), 0, this.lastFrame)
+    // Update immediately so rapid steps accumulate.
+    usePlaybackStore.getState().setCurrentFrame(target)
     const el = this.el
     if (!el) return
-    const target = clamp(Math.round(frame), 0, this.lastFrame)
-    // Update immediately so rapid steps accumulate; the frame callback confirms what is shown.
-    usePlaybackStore.getState().setCurrentFrame(target)
-    el.currentTime = frameSeekTime(target, this.fps)
+    this.sought = el.paused || this.offset === null ? target : null
+    if (this.offset !== null) el.currentTime = this.offset + frameSeekTime(target, this.fps)
   }
 
   step(frames: number): void {

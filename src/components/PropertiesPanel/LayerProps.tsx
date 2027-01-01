@@ -10,8 +10,9 @@ import {
 import { anchorRect, reanchor } from '@/layout/anchors'
 import type { Anchor, ImageLayer, Layer, TextLayer } from '@/models/layer'
 import { FONT_FAMILIES, familyInfo, hasDevanagari, hasJoinedScript } from '@/render/fontCatalog'
+import { resolveTokens } from '@/render/tokens'
 import { fileToAsset, pickImageFile } from '@/services/importImage'
-import { useDesignLayout } from '@/hooks/useRenderInput'
+import { useDesignLayout, usePreviewTokens } from '@/hooks/useRenderInput'
 import { useEditorStore } from '@/store/editorStore'
 import { beginTransaction, commitTransaction } from '@/store/transactions'
 import { useRenderStore } from '@/store/renderStore'
@@ -137,6 +138,8 @@ export function LayerProps({ layer }: { layer: Layer }) {
 function TextProps({ layer, set }: { layer: TextLayer; set: (p: Partial<TextLayer>) => void }) {
   const focusSignal = useUiStore((s) => s.textFocusRequest)
   const overflow = useRenderStore((s) => Boolean(s.overflow[layer.id]))
+  // With {name} and the others filled in, as on the canvas.
+  const shown = resolveTokens(layer.text, usePreviewTokens())
   const weights = familyInfo(layer.fontFamily)?.weights ?? [400]
 
   return (
@@ -172,7 +175,7 @@ function TextProps({ layer, set }: { layer: TextLayer; set: (p: Partial<TextLaye
             </button>
           ))}
         </div>
-        {hasDevanagari(layer.text) && !familyInfo(layer.fontFamily)?.devanagari && (
+        {hasDevanagari(shown) && !familyInfo(layer.fontFamily)?.devanagari && (
           <p className="mt-2 text-[12px] text-muted" data-testid="script-hint">
             {layer.fontFamily} has no Hindi letters: they show in Noto Sans Devanagari. For one look, choose
             Poppins or Noto Sans Devanagari.
@@ -272,7 +275,7 @@ function TextProps({ layer, set }: { layer: TextLayer; set: (p: Partial<TextLaye
             onChange={(letterSpacing) => set({ letterSpacing })}
           />
         </Row>
-        {hasJoinedScript(layer.text) && layer.letterSpacing !== 0 && (
+        {hasJoinedScript(shown) && layer.letterSpacing !== 0 && (
           <p className="-mt-1 mb-1 text-[11px] text-faint">Not applied: it would break the joined letters.</p>
         )}
       </PanelSection>
@@ -427,7 +430,9 @@ function ImageProps({ layer, set }: { layer: ImageLayer; set: (p: Partial<ImageL
         <Button
           className="h-7 flex-1 justify-center"
           disabled={!asset}
-          onClick={() => asset && set({ height: Math.round((layer.width * asset.height) / asset.width) })}
+          onClick={() =>
+            asset && set({ height: Math.max(1, Math.round((layer.width * asset.height) / asset.width)) })
+          }
         >
           Match image
         </Button>

@@ -1,6 +1,6 @@
 import type { FpsFraction } from '@shared/media'
 import type { Part, PartMeta } from '@/models/timeline'
-import { frameToSeconds } from '@/utils/time'
+import { frameToSeconds, secondsToFrame } from '@/utils/time'
 
 /** Minimum part length (PLAN §8): 1 s, but never less than one frame. */
 export function minPartFrames(fps: FpsFraction, seconds = 1): number {
@@ -117,8 +117,9 @@ export function equalSplitFrames(frameCount: number, parts: number): number[] {
 /** The fewest equal parts that are each at most `maxSeconds` long. */
 export function partsForMaxLength(frameCount: number, fps: FpsFraction, maxSeconds: number): number {
   if (maxSeconds <= 0) return 1
-  const duration = (frameCount * fps.den) / fps.num
-  return Math.max(1, Math.ceil(duration / maxSeconds - 1e-9))
+  // In whole frames: rounding a cut must not make a part a frame longer than the limit.
+  const maxFrames = Math.max(1, secondsToFrame(maxSeconds, fps))
+  return Math.max(1, Math.ceil(frameCount / maxFrames))
 }
 
 /**
@@ -132,10 +133,18 @@ export function keepWithinMax(
   maxFrames: number,
 ): number[] {
   const out = [...moved]
-  for (let i = 0; i < out.length; i++) {
-    const prev = i === 0 ? 0 : out[i - 1]!
-    const next = i === out.length - 1 ? frameCount : (moved[i + 1] ?? frameCount)
-    if (out[i]! - prev > maxFrames || next - out[i]! > maxFrames) out[i] = planned[i]!
+  // Putting one cut back can make the part before it too long again, so repeat until nothing changes.
+  for (let again = true; again;) {
+    again = false
+    for (let i = 0; i < out.length; i++) {
+      if (out[i] === planned[i]) continue
+      const prev = out[i - 1] ?? 0
+      const next = out[i + 1] ?? frameCount
+      if (out[i]! - prev > maxFrames || next - out[i]! > maxFrames) {
+        out[i] = planned[i]!
+        again = true
+      }
+    }
   }
   return out
 }

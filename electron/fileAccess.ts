@@ -10,6 +10,12 @@ export function allowFilePath(path: string): void {
   picked.add(resolve(path))
 }
 
+/** Pure: `path` with the first extension added when it has none of them ("copy" → "copy.reelproj"). */
+export function withExtension(path: string, extensions: string[]): string {
+  const known = extensions.some((e) => path.toLowerCase().endsWith(`.${e.toLowerCase()}`))
+  return known || !extensions[0] || extensions[0] === '*' ? path : `${path}.${extensions[0]}`
+}
+
 export function isInAppDir(path: string, dir: 'templates' | 'autosave'): boolean {
   const root = resolve(appRoot(), dir) + sep
   return resolve(path).startsWith(root)

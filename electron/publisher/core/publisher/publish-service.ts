@@ -4,13 +4,20 @@ import { isPublishingPaused } from '../db/app-state.js'
 import type { Db } from '../db/client.js'
 import { videos, type Video } from '../db/schema.js'
 import { findVideoById, updateVideo } from '../db/video-repository.js'
-import type { PublishTarget, VideoState } from '../domain/states.js'
+import { isLostPost, type PublishTarget, type VideoState } from '../domain/states.js'
 import { lastUploadAt, quotaFreesAt, quotaUsed, uploadsFreeAt, uploadsUsed } from '../scheduling/quota.js'
 import { UserError } from '../utils/errors.js'
 import { toIso } from '../utils/time.js'
 import { validateVideo } from '../validation/validate-service.js'
 import { decidePublish, type PublishDecision } from './decision.js'
-import { publishOne, reconcileOne, type PublishOutcome, type PublisherDeps } from './publisher.js'
+import {
+  publishOne,
+  reconcileOne,
+  stopsRun,
+  type PublishOutcome,
+  type PublisherDeps,
+  type RunStop,
+} from './publisher.js'
 
 export interface PublishRunOptions {
   config: AppConfig
@@ -37,7 +44,7 @@ export interface PublishReport {
   reconciled: PublishOutcome[]
   pendingReconcile: Video[]
   items: PlanItem[]
-  stopped?: { reason: 'fatal' | 'pause'; message: string }
+  stopped?: { reason: RunStop; message: string }
   rateLimited: PublishTarget[]
 }
 
@@ -75,7 +82,7 @@ export async function runPublish(
       const outcome = await reconcileOne(deps, v.id)
       report.reconciled.push(outcome)
       onEvent({ type: 'reconciled', outcome, video: v })
-      if (outcome.stop === 'fatal' || outcome.stop === 'pause') {
+      if (stopsRun(outcome.stop)) {
         report.stopped = { reason: outcome.stop, message: outcome.message ?? '' }
         return report
       }
@@ -176,7 +183,7 @@ export async function runPublish(
       if (isReel) reserved.reels -= 1
       item.outcome = outcome
       onEvent({ type: 'done', video, decision: decided, outcome })
-      if ((outcome.stop === 'fatal' || outcome.stop === 'pause') && !report.stopped) {
+      if (stopsRun(outcome.stop) && !report.stopped) {
         report.stopped = { reason: outcome.stop, message: outcome.message ?? '' }
       }
       if (outcome.stop === 'rate_limit' && !report.rateLimited.includes(video.publishTarget)) {
@@ -259,10 +266,29 @@ export function findPendingReconcile(
     )
 }
 
-/** FAILED (and DRAFT) → READY so they can be published again. Returns the rows reset. */
+/** What a clean new try starts from. */
+export const VIDEO_RESET = {
+  fbVideoId: null,
+  fbPostId: null,
+  fbPermalink: null,
+  bytesUploaded: 0,
+  submittedAs: null,
+  missingSince: null,
+  retryCount: 0,
+  nextAttemptAt: null,
+  lastError: null,
+  lastErrorCode: null,
+  lockedBy: null,
+  lockExpiresAt: null,
+} as const
+
+/**
+ * FAILED (and DRAFT) → READY so they can be published again. Returns the rows reset. Posts Facebook lost
+ * may have been live: they are left out unless `confirmLost` (the person was warned and agreed).
+ */
 export function resetForRetry(
   db: Db,
-  opts: { ids?: number[]; includeDrafts?: boolean; dryRun?: boolean },
+  opts: { ids?: number[]; includeDrafts?: boolean; dryRun?: boolean; confirmLost?: boolean },
 ): Video[] {
   const states: VideoState[] = opts.includeDrafts ? ['FAILED', 'DRAFT'] : ['FAILED']
   const rows = db
@@ -270,21 +296,12 @@ export function resetForRetry(
     .from(videos)
     .where(inArray(videos.state, states))
     .all()
-    .filter((v) => !opts.ids || opts.ids.includes(v.id))
+    .filter((v) => (!opts.ids || opts.ids.includes(v.id)) && (opts.confirmLost || !isLostPost(v)))
   if (!opts.dryRun) {
     for (const v of rows) {
       updateVideo(db, v.id, {
+        ...VIDEO_RESET,
         state: v.action ? 'READY' : 'NEW',
-        fbVideoId: null,
-        fbPostId: null,
-        fbPermalink: null,
-        bytesUploaded: 0,
-        retryCount: 0,
-        nextAttemptAt: null,
-        lastError: null,
-        lastErrorCode: null,
-        lockedBy: null,
-        lockExpiresAt: null,
       })
     }
   }

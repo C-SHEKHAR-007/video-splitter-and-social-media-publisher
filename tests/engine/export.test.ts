@@ -275,7 +275,8 @@ describe('probe against real files', () => {
       'burned_1080p2997.mp4': [1920, 1080, 899],
       'p720_25.mp4': [1280, 720, 250],
       'rotated_phone.mp4': [1080, 1920, 120],
-      'vfr_720p.mp4': [1280, 720, 120],
+      // 120 stored, but the file's stated length (5.8 s) ends before its last frames are shown (5.95 s).
+      'vfr_720p.mp4': [1280, 720, 123],
     }
     for (const [name, [w, h, frames]] of Object.entries(expected)) {
       const info = await probe(fixture(name))

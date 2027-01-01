@@ -139,6 +139,8 @@ export function ColorInput({
         data-testid={testId ? `${testId}-alpha` : undefined}
         className="w-12 shrink-0 accent-accent"
         value={Math.round(alpha * 100)}
+        onPointerDown={beginTransaction}
+        onPointerUp={commitTransaction}
         {...txn}
         onChange={(e) => onChange(withAlpha(hex6, Number(e.target.value) / 100))}
       />

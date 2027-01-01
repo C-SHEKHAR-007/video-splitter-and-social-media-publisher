@@ -129,6 +129,13 @@ describe('Phase 7 / revision 5: projects in the workspace, and templates', () =>
     expect(useOf(join(dir, 'copy.reelproj')).name).toBe('Drama after save')
   })
 
+  it('a copy saved under a name typed without an extension gets one', async () => {
+    await stubSaveDialog(h.app, join(dir, 'typed name'))
+    await page.getByTestId('save-button').click({ modifiers: ['Shift'] })
+    await expect.poll(() => existsSync(join(dir, 'typed name.reelproj'))).toBe(true)
+    expect(existsSync(join(dir, 'typed name'))).toBe(false)
+  })
+
   it('brings a project file from elsewhere into the workspace, copying its video', async () => {
     const outside = join(dir, 'outside.mp4')
     copyFileSync(fixture('burned_1080p2997.mp4'), outside)

@@ -1,13 +1,14 @@
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import type { NotifyTarget, PublisherToMain, PublishingEventBody } from '@shared/publishing'
 import { publishingPaths, type PublishingPaths } from '../core/config/paths.js'
 import type { AppConfig } from '../core/config/env.js'
+import { getAppState } from '../core/db/app-state.js'
 import { openDatabase, type Db, type DbHandle } from '../core/db/client.js'
 import { auditEvents, type Video } from '../core/db/schema.js'
 import type { AppCredentials } from '../core/facebook/auth-service.js'
 import { resolvePageCredentials, type PageCredentials } from '../core/facebook/credentials.js'
 import { GraphClient } from '../core/facebook/graph-client.js'
-import { createTokenStore, type TokenStore } from '../core/facebook/token-store.js'
+import { createTokenStore, type TokenKey, type TokenStore } from '../core/facebook/token-store.js'
 import { storedInstagramAccount } from '../core/instagram/connect-service.js'
 import { IG_GRAPH_HOST } from '../core/instagram/ig-login.js'
 import { directDeps, instagramMode, pageHosting } from './instagram-direct.js'
@@ -56,6 +57,17 @@ export interface PublisherOptions {
   oauthPort?: number
 }
 
+/** The logins that must be somewhere: the connected Page's token and a direct Instagram login. */
+function connectedLogins(db: Db): TokenKey[] {
+  const pageId = getAppState(db, 'page_id')
+  return [
+    ...(pageId ? [`page:${pageId}` as const] : []),
+    ...(getAppState(db, 'instagram_user_id') && getAppState(db, 'instagram_login') === 'direct'
+      ? ['instagram-user' as const]
+      : []),
+  ]
+}
+
 /** The open publishing data of one workspace, and the helpers every part of the service shares. */
 export class Publisher {
   readonly paths: PublishingPaths
@@ -83,10 +95,13 @@ export class Publisher {
     ])
       mkdirSync(dir, { recursive: true })
     if (opts.ffmpeg && opts.ffprobe) setMediaBinaries({ ffmpeg: opts.ffmpeg, ffprobe: opts.ffprobe })
+    const fresh = !existsSync(this.paths.db)
     this.handle = openDatabase(this.paths.db)
     this.db = this.handle.db
-    this.store = opts.tokenStore ?? createTokenStore(this.paths.credentialsFile)
+    this.store =
+      opts.tokenStore ?? createTokenStore(this.paths.credentialsFile, () => connectedLogins(this.db))
     this.settings = new SettingsStore(this.db, this.store)
+    this.settings.fixTimezone(fresh)
     this.now = opts.now ?? (() => new Date())
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     this.probe = opts.probe ?? ffprobe
@@ -133,6 +148,11 @@ export class Publisher {
     } catch {
       return undefined // keychain locked or unavailable
     }
+  }
+
+  /** The connected logins are in a keyring that is locked or not ready; it is asked again by itself. */
+  keyringLocked(): boolean {
+    return this.store.locked?.() ?? false
   }
 
   requirePage(): PageCredentials {

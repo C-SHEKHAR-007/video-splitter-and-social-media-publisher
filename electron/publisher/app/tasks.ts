@@ -5,15 +5,16 @@ import { eq } from 'drizzle-orm'
 import { videos, type Video } from '../core/db/schema.js'
 import { findPostById } from '../core/db/platform-post-repository.js'
 import { runInstagramCycle, type CycleItem } from '../core/instagram/cycle.js'
-import { findVideoByHash, insertVideo } from '../core/db/video-repository.js'
+import { findVideoByHash, findVideoById, insertVideo } from '../core/db/video-repository.js'
 import { checkSpecFor, chooseTarget } from '../core/media/publish-target.js'
 import { recheckVideos } from '../core/media/recheck-service.js'
 import { hasSpecErrors } from '../core/media/reel-spec.js'
 import { mtimeOf, sha256File } from '../core/scanner/file-identity.js'
 import { findPendingReconcile, runPublish } from '../core/publisher/publish-service.js'
-import { reconcileOne, type PublishOutcome } from '../core/publisher/publisher.js'
+import { reconcileOne, stopsRun, type PublishOutcome } from '../core/publisher/publisher.js'
 import { scanDirectory } from '../core/scanner/scan-service.js'
 import { validateVideos } from '../core/validation/validate-service.js'
+import { noteAccepted, noteRejected } from './access.js'
 import { backupFileName, pruneBackups } from './backups.js'
 import type { Actor, Publisher } from './context.js'
 import { syncInsights } from './insights.js'
@@ -54,6 +55,13 @@ export function noteFacebookOutcome(
   const v = pub.db.select().from(videos).where(eq(videos.id, video.id)).get() ?? video
   const name = `#${v.id} ${v.filename}`
   const actor = actorOf(by)
+  // A check that found nothing new is no news: nothing in Activity, the history or the log.
+  const changed = facebookChanged(video, v)
+  if (!changed && ['scheduled', 'processing', 'uploading', 'unknown', 'held'].includes(outcome.result)) {
+    if (!outcome.stop) noteAccepted(pub, 'facebook')
+    else noteFacebookStop(pub, outcome, by)
+    return
+  }
   switch (outcome.result) {
     case 'published':
       pub.audit(actor, 'published', `${name} is live on Facebook`, { videoId: v.id, platform: 'facebook' })
@@ -91,6 +99,14 @@ export function noteFacebookOutcome(
         videoId: v.id,
       })
       break
+    case 'lost':
+      // Told once for all of them (see tellLost).
+      pub.audit(actor, 'failed', `${name}: ${outcome.message ?? ''}`, {
+        videoId: v.id,
+        platform: 'facebook',
+      })
+      pub.history(v, 'publish-failed', `${partName(v)} is no longer on Facebook`)
+      break
     case 'held':
       pub.audit(actor, 'held', `${name} held: ${outcome.message ?? ''}`, {
         videoId: v.id,
@@ -108,6 +124,18 @@ export function noteFacebookOutcome(
     default:
       break
   }
+  if (outcome.stop) noteFacebookStop(pub, outcome, by)
+  else if (['published', 'scheduled', 'draft'].includes(outcome.result)) noteAccepted(pub, 'facebook')
+  pub.videosChanged([v.id])
+}
+
+const facebookChanged = (a: Video, b: Video) =>
+  a.state !== b.state ||
+  a.scheduledAt !== b.scheduledAt ||
+  a.lastError !== b.lastError ||
+  a.fbVideoId !== b.fbVideoId
+
+function noteFacebookStop(pub: Publisher, outcome: PublishOutcome, by: StartedBy): void {
   if (outcome.stop === 'pause')
     pub.notify(
       'Facebook publishing paused',
@@ -117,11 +145,26 @@ export function noteFacebookOutcome(
         screen: 'home',
       },
     )
-  if (outcome.stop === 'fatal')
-    pub.notify('Facebook connection problem', outcome.message ?? 'The token was rejected.', 'error', {
-      screen: 'facebook',
-    })
-  pub.videosChanged([v.id])
+  if (outcome.stop === 'fatal') {
+    const message = outcome.message ?? 'The token was rejected.'
+    // Once per refused login in the background; something you started always answers.
+    if (noteRejected(pub, 'facebook', message) || by === 'you')
+      pub.notify('Facebook connection problem', message, 'error', { screen: 'facebook' })
+  }
+}
+
+/** One message for all the posts a run found gone. */
+function tellLost(pub: Publisher, platform: 'facebook' | 'instagram', ids: number[]): void {
+  if (!ids.length) return
+  const where = platform === 'facebook' ? 'Facebook' : 'Instagram'
+  pub.notify(
+    ids.length === 1 ? `A post is no longer on ${where}` : `${ids.length} posts are no longer on ${where}`,
+    platform === 'facebook'
+      ? 'They may have been deleted there. Nothing is sent again by itself: say on Home what to do with them.'
+      : 'Reel Studio can’t tell whether they were posted. Nothing is sent again by itself: say on Home what to do with them.',
+    'warn',
+    ids.length === 1 ? { videoId: ids[0]! } : { screen: 'home' },
+  )
 }
 
 export function noteInstagramOutcome(pub: Publisher, it: CycleItem, by: StartedBy): void {
@@ -131,6 +174,13 @@ export function noteInstagramOutcome(pub: Publisher, it: CycleItem, by: StartedB
   const v = it.video
   const name = `#${it.post.videoId} ${v?.filename ?? ''}`
   const actor = actorOf(by)
+  const changed = post?.state !== it.post.state || post.lastError !== it.post.lastError
+  if (o.stop === 'fatal') {
+    const message = o.message ?? 'The login was rejected.'
+    if (noteRejected(pub, 'instagram', message) || by === 'you')
+      pub.notify('Instagram connection problem', message, 'error', { screen: 'instagram' })
+  } else if (!o.stop && ['published', 'prepared', 'processing'].includes(o.result))
+    noteAccepted(pub, 'instagram')
   if (o.result === 'published') {
     pub.audit(actor, 'published', `${name} is live on Instagram`, {
       videoId: it.post.videoId,
@@ -152,7 +202,13 @@ export function noteInstagramOutcome(pub: Publisher, it: CycleItem, by: StartedB
     pub.notify('Instagram post failed', `${v?.filename ?? name}: ${o.message ?? ''}`, 'error', {
       videoId: it.post.videoId,
     })
-  } else if (o.result !== 'skipped') {
+  } else if (o.result === 'lost') {
+    // Told once for all of them (see tellLost).
+    pub.audit(actor, 'failed', `${name}: ${o.message ?? ''}`, {
+      videoId: it.post.videoId,
+      platform: 'instagram',
+    })
+  } else if (o.result !== 'skipped' && changed) {
     pub.audit(actor, o.result, `${name} (${it.action}): ${o.message ?? o.result}`, {
       videoId: it.post.videoId,
       platform: 'instagram',
@@ -237,6 +293,11 @@ export function startPublish(
       // Held videos (limits, window) changed state too.
       pub.videosChanged(report.items.map((i) => i.video.id))
       const outcomes = [...report.reconciled, ...report.items.flatMap((i) => (i.outcome ? [i.outcome] : []))]
+      tellLost(
+        pub,
+        'facebook',
+        outcomes.filter((x) => x.result === 'lost').map((x) => x.videoId),
+      )
       const count = (r: PublishOutcome['result']) => outcomes.filter((x) => x.result === r).length
       const summary = {
         published: count('published'),
@@ -269,23 +330,32 @@ export function startReconcile(pub: Publisher, startedBy: StartedBy, ids?: numbe
       const pending = findPendingReconcile(pub.db, pub.now(), { ids })
       let done = 0
       const results: Record<string, number> = {}
-      for (const v of pending) {
-        if (ctx.signal.aborted) break
-        ctx.progress({ done, total: pending.length, current: v.filename })
-        const outcome = await reconcileOne(deps, v.id)
-        results[outcome.result] = (results[outcome.result] ?? 0) + 1
-        ctx.log(
-          'info',
-          `#${v.id} ${v.filename} (${v.state}): ${outcome.result}${outcome.message ? ` (${outcome.message})` : ''}`,
-          v.id,
-        )
-        noteFacebookOutcome(pub, v, outcome, startedBy)
-        done += 1
-        if (outcome.stop === 'fatal' || outcome.stop === 'pause')
-          throw new Error(outcome.message ?? outcome.stop)
+      const lost: number[] = []
+      try {
+        for (const v of pending) {
+          if (ctx.signal.aborted) break
+          ctx.progress({ done, total: pending.length, current: v.filename })
+          const outcome = await reconcileOne(deps, v.id)
+          results[outcome.result] = (results[outcome.result] ?? 0) + 1
+          // In the background only what changed is worth a line.
+          const after = findVideoById(pub.db, v.id)
+          if (startedBy === 'you' || (after && facebookChanged(v, after)))
+            ctx.log(
+              'info',
+              `#${v.id} ${v.filename} (${v.state}): ${outcome.result}${outcome.message ? ` (${outcome.message})` : ''}`,
+              v.id,
+            )
+          noteFacebookOutcome(pub, v, outcome, startedBy)
+          if (outcome.result === 'lost') lost.push(v.id)
+          done += 1
+          if (stopsRun(outcome.stop)) throw new Error(outcome.message ?? outcome.stop)
+        }
+      } finally {
+        // Also after a failure: the next check waits its turn instead of starting over at once.
+        pub.settings.set('app.lastReconcileAt', pub.now().toISOString())
+        tellLost(pub, 'facebook', lost)
       }
       ctx.progress({ done, total: pending.length })
-      pub.settings.set('app.lastReconcileAt', pub.now().toISOString())
       return { checked: done, results }
     },
   )
@@ -308,7 +378,8 @@ export function startInstagramCycle(pub: Publisher, o: { ids?: number[]; started
       ctx.progress({ done, total })
       const report = await runInstagramCycle(deps, { config, ids: o.ids, signal: ctx.signal }, (it) => {
         done += 1
-        ctx.progress({ done, total, current: it.video?.filename, phase: it.action })
+        // A post that fell due meanwhile counts too.
+        ctx.progress({ done, total: Math.max(total, done), current: it.video?.filename, phase: it.action })
         const o2 = it.outcome
         ctx.log(
           o2?.result === 'failed' || o2?.result === 'unknown' ? 'error' : 'info',
@@ -319,6 +390,11 @@ export function startInstagramCycle(pub: Publisher, o: { ids?: number[]; started
       })
       // Leftover copies in the video storage (a cancelled post, a delete that failed): at most hourly.
       await sweepStorageIfDue(pub)
+      tellLost(
+        pub,
+        'instagram',
+        report.items.flatMap((i) => (i.outcome?.result === 'lost' ? [i.post.videoId] : [])),
+      )
       if (report.paused && total) ctx.log('warn', `Instagram is paused: ${report.paused}`)
       if (report.stopped) throw new Error(report.stopped.message || report.stopped.reason)
       const by = (r: string) => report.items.filter((i) => i.outcome?.result === r).length

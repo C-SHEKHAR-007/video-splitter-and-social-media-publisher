@@ -1,21 +1,12 @@
 import { useState } from 'react'
 import { Wand2 } from 'lucide-react'
-import {
-  autoSplitFrames,
-  equalSplitFrames,
-  keepWithinMax,
-  minPartFrames,
-  partsForMaxLength,
-} from '@/services/parts'
-import { snapSplitsToKeyframes } from '@/services/fastSplitRules'
-import { ensureKeyframes, keyframesFor } from '@/store/keyframeStore'
-import { quietestNear } from '@/services/quietCuts'
-import { ensureAudio, useAudioStore } from '@/store/audioStore'
-import { frameToSeconds, secondsToFrame } from '@/utils/time'
+import { autoSplit, type AutoSplitMode } from '@/services/autoSplit'
+import { partsForMaxLength } from '@/services/parts'
+import { useAudioStore } from '@/store/audioStore'
 import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 
-type Mode = 'every' | 'parts' | 'max'
+type Mode = AutoSplitMode
 
 const MODES: Record<Mode, { label: string; presets: Array<[number, string]>; unit: string; start: string }> =
   {
@@ -61,7 +52,6 @@ export function AutoSplitButton() {
   const [custom, setCustom] = useState(MODES.every.start)
   const source = useEditorStore((s) => s.project.source)
   const existing = useEditorStore((s) => s.project.splits.length)
-  const setSplits = useEditorStore((s) => s.setSplits)
   const notify = useUiStore((s) => s.notify)
   const [pending, setPending] = useState<number | null>(null)
   const duration = source ? (source.frameCount * source.fps.den) / source.fps.num : 0
@@ -71,71 +61,34 @@ export function AutoSplitButton() {
   const audio = useAudioStore((s) => (source ? s.byPath[source.path] : undefined))
 
   const apply = async (value: number) => {
-    if (!source) return
-    const min = minPartFrames(source.fps)
-    const fast = useEditorStore.getState().project.export.mode === 'copy'
-    const count =
-      mode === 'parts'
-        ? Math.floor(value)
-        : mode === 'max'
-          ? partsForMaxLength(source.frameCount, source.fps, value)
-          : 0
-    let frames =
-      mode === 'every'
-        ? autoSplitFrames(source.frameCount, source.fps, value, min)
-        : equalSplitFrames(source.frameCount, count)
-    const planned = [...frames]
-    const seconds = mode === 'every' ? value : duration / Math.max(1, frames.length + 1)
+    if (working) return
     setWorking(true)
-    const kf = fast ? (keyframesFor(source.path) ?? (await ensureKeyframes(source.path))) : null
-    let moved = 0
-    if (quiet && source.hasAudio) {
-      // Move each cut to the quietest moment nearby (a pause), so parts don't start mid-sentence.
-      const levels = await ensureAudio(source.path)
-      if (levels.smoothed && levels.perSecond) {
-        const candidates = kf?.keyframes.map((k) => frameToSeconds(k, source.fps))
-        frames = frames.map((f) => {
-          const t = quietestNear(
-            levels.smoothed!,
-            levels.perSecond!,
-            frameToSeconds(f, source.fps),
-            windowSec,
-            candidates,
-          )
-          const next = Math.min(source.frameCount - 1, secondsToFrame(t, source.fps))
-          if (next !== f) moved++
-          return next
-        })
-      }
-    }
-    // "At most N seconds": a cut moved to a pause must not make a part too long.
-    if (mode === 'max' && moved) {
-      const kept = keepWithinMax(planned, frames, source.frameCount, secondsToFrame(value, source.fps))
-      moved -= kept.filter((f, i) => f === planned[i] && frames[i] !== planned[i]).length
-      frames = kept
-    }
-    if (kf) frames = snapSplitsToKeyframes(frames, kf.keyframes, source.frameCount, min)
-    else
-      frames = [...new Set(frames)]
-        .sort((a, b) => a - b)
-        .filter(
-          (f, i, all) => f >= min && source.frameCount - f >= min && (i === 0 || f - all[i - 1]! >= min),
+    try {
+      const done = await autoSplit({ mode, value, quietWindow: quiet ? windowSec : null })
+      if (!done) return // another project was opened meanwhile: its splits stay as they are
+      const moved = done.moved ? ` · ${done.moved} cut${done.moved === 1 ? '' : 's'} moved to a pause` : ''
+      if (done.tooLong)
+        notify(
+          `${done.tooLong} part${done.tooLong === 1 ? ' is' : 's are'} longer than ${value} s: a fast split can only cut on keyframes.`,
+          'warn',
         )
-    setWorking(false)
-    setSplits(frames)
-    setOpen(false)
-    setPending(null)
-    notify(
-      frames.length
-        ? `Split into ${frames.length + 1} parts of about ${Math.round(seconds)} s${moved ? ` · ${moved} cut${moved === 1 ? '' : 's'} moved to a pause` : ''}`
-        : mode === 'every'
-          ? `The video is shorter than ${value} s`
-          : 'It stays one part',
-    )
+      else
+        notify(
+          done.parts > 1
+            ? `Split into ${done.parts} parts of about ${Math.round(done.seconds)} s${moved}`
+            : mode === 'every'
+              ? `The video is shorter than ${value} s`
+              : 'It stays one part',
+        )
+    } finally {
+      setWorking(false)
+      setOpen(false)
+      setPending(null)
+    }
   }
 
   const choose = (value: number) => {
-    if (!Number.isFinite(value) || value < 1) return
+    if (working || !Number.isFinite(value) || value < 1) return
     if (mode === 'parts' && value < 2) return
     if (existing > 0 && pending !== value) setPending(value)
     else void apply(value)
@@ -214,7 +167,8 @@ export function AutoSplitButton() {
             <button
               type="button"
               data-testid="auto-split-apply"
-              className="bg-brand-gradient h-7 rounded px-3 text-white"
+              disabled={working}
+              className="bg-brand-gradient h-7 rounded px-3 text-white disabled:opacity-40"
               onClick={() => choose(Number(custom))}
             >
               Apply

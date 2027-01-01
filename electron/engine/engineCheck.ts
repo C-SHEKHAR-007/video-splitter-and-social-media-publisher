@@ -31,3 +31,20 @@ export async function checkEngine(): Promise<EngineStatus> {
   const [ffmpeg, ffprobe] = await Promise.all([tool('ffmpeg'), tool('ffprobe')])
   return { ffmpeg, ffprobe }
 }
+
+/** Pure: "ffmpeg version 4.4.2-0ubuntu0.22.04.1 …" → [4, 4]. Null for builds without a number (git). */
+export function parseVersion(line: string | null): [number, number] | null {
+  const m = /version n?(\d+)\.(\d+)/.exec(line ?? '')
+  return m ? [Number(m[1]), Number(m[2])] : null
+}
+
+const versions = new Map<string, Promise<string | null>>()
+
+/** Is the ffmpeg in use this version or newer? Asked once per binary; unnumbered builds count as new. */
+export async function ffmpegAtLeast(major: number, minor: number): Promise<boolean> {
+  const path = binaryPath('ffmpeg')
+  const line = versions.get(path) ?? toolVersion(path)
+  versions.set(path, line)
+  const version = parseVersion(await line)
+  return !version || version[0] > major || (version[0] === major && version[1] >= minor)
+}

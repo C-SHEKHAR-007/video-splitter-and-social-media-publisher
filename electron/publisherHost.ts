@@ -6,6 +6,7 @@ import type {
   MainRequests,
   MainToPublisher,
   NotifyTarget,
+  Overview,
   PublisherToMain,
   PublishingEvent,
   PublishingMethod,
@@ -15,7 +16,7 @@ import type {
 } from '@shared/publishing'
 import type { HistoryEventType, RunJob, RunManifest } from '@shared/workspace'
 import { binaryPath } from './engine/binaries'
-import { appendHistory, projectDirOf, workspaceRoot } from './engine/workspace'
+import { appendHistory, chosenWorkspace, projectDirOf, workspaceRoot } from './engine/workspace'
 import { allowMediaPath, isVideoPath } from './mediaAccess'
 import { openAt } from './openTarget'
 import { setBusy } from './powerSave'
@@ -47,6 +48,7 @@ export class PublisherHost {
   private stopping = false
   private listeners = new Set<(e: PublishingEvent) => void>()
   private lastEvent: PublishingEvent | null = null
+  private overview: Overview | null = null
 
   start(): void {
     if (this.child || this.stopping) return
@@ -56,6 +58,8 @@ export class PublisherHost {
       env: {
         ...process.env,
         REEL_PUBLISHER_WORKSPACE: workspaceRoot(),
+        // Chosen by the user, so it exists: a missing one waits for its disk instead of being made anew.
+        REEL_CHOSEN_WORKSPACE: chosenWorkspace() ?? '',
         REEL_FFMPEG: binaryPath('ffmpeg'),
         REEL_FFPROBE: binaryPath('ffprobe'),
       },
@@ -93,6 +97,7 @@ export class PublisherHost {
   async call(method: PublishingMethod, params: unknown): Promise<CallResult<unknown>> {
     const result = await this.send({ kind: 'call', requestId: 0, method, params })
     if (result.ok) this.allowStreaming(method, result.value)
+    if (result.ok && method === 'overview') this.overview = result.value as Overview
     return result
   }
 
@@ -108,6 +113,22 @@ export class PublisherHost {
   /** The most recent event (status strip, tray tooltip). */
   latest(): PublishingEvent | null {
     return this.lastEvent
+  }
+
+  /** The last overview that was read (the publisher may not be able to tell right now). */
+  lastOverview(): Overview | null {
+    return this.overview
+  }
+
+  /** ffmpeg was chosen or changed in the app: publishing uses the same one from now on. */
+  async useMediaTools(): Promise<void> {
+    // Starting now (or later), it gets them with its environment.
+    if (!this.child) return
+    const r = await this.request('setMediaTools', {
+      ffmpeg: binaryPath('ffmpeg'),
+      ffprobe: binaryPath('ffprobe'),
+    })
+    if (!r.ok) console.error('[reel] publisher media tools:', r.error)
   }
 
   /** A finished export part whose run asked for "After export". */
@@ -149,8 +170,10 @@ export class PublisherHost {
     })
   }
 
-  async setWorkspace(root: string): Promise<void> {
-    await this.request('setWorkspace', { root })
+  async setWorkspace(root: string): Promise<CallResult<unknown>> {
+    const r = await this.request('setWorkspace', { root })
+    if (r.ok) this.overview = null // another workspace's posts
+    return r
   }
 
   async stop(): Promise<void> {
@@ -200,6 +223,14 @@ export class PublisherHost {
         return
       case 'history':
         void this.writeHistory(msg)
+        return
+      case 'data-problem':
+        if (msg.error === null) return
+        console.error(`[reel] publishing data: ${msg.error}`)
+        notify(
+          'Scheduled posts are on hold',
+          `Reel Studio can’t open its publishing data and keeps trying. ${msg.error}`,
+        )
         return
       case 'open-url':
         // Only the Facebook and Instagram login pages may be opened from the publisher.

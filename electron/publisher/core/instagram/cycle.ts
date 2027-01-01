@@ -3,6 +3,7 @@ import { getAppState } from '../db/app-state.js'
 import { lastPostSentAt, listPosts, postsFreeAt, postsSentSince } from '../db/platform-post-repository.js'
 import type { PlatformPost, Video } from '../db/schema.js'
 import { findVideoById } from '../db/video-repository.js'
+import { waitsForConnection } from '../domain/states.js'
 import { isInstagramPaused } from './connect-service.js'
 import {
   prepareInstagramPost,
@@ -28,7 +29,7 @@ export interface CycleItem {
 export interface CycleReport {
   items: CycleItem[]
   paused?: string
-  stopped?: { reason: 'fatal' | 'pause'; message: string }
+  stopped?: { reason: 'fatal' | 'pause' | 'offline'; message: string }
 }
 
 export interface CycleOptions {
@@ -37,6 +38,8 @@ export interface CycleOptions {
   ids?: number[]
   /** Heavy work (re-encode + upload) per cycle, so a worker tick stays short. */
   maxPreparesPerCycle?: number
+  /** How often posts that fall due are looked for while a video is being prepared (default 30 s). */
+  dueCheckMs?: number
   /** Cancel: stops before the next step. */
   signal?: AbortSignal
 }
@@ -80,7 +83,13 @@ export async function runInstagramCycle(
   })
 
   // 1. Publishes whose outcome is unknown.
-  for (const p of posts.filter((x) => x.state === 'PUBLISHING')) report.items.push(item(p, 'reconcile'))
+  for (const p of posts.filter((x) => x.state === 'PUBLISHING')) {
+    const again =
+      p.nextAttemptAt && p.publishSentAt && p.nextAttemptAt > p.publishSentAt ? p.nextAttemptAt : null
+    if (again && Date.parse(again) > now.getTime())
+      report.items.push(item(p, 'wait', { reason: 'checking whether it was posted', until: new Date(again) }))
+    else report.items.push(item(p, 'reconcile'))
+  }
 
   // 2. Publish: prepared and due, within the daily limit and the gap between posts.
   let used = postsSentSince(db, 'instagram', now)
@@ -125,7 +134,14 @@ export async function runInstagramCycle(
     .sort((a, b) => dueOf(a).getTime() - dueOf(b).getTime())
   for (const p of pending) {
     const startAt = new Date(dueOf(p).getTime() - prepareMs)
-    if (startAt > now)
+    if (waitsForConnection(p, now))
+      report.items.push(
+        item(p, 'wait', {
+          reason: 'no connection, trying again',
+          until: new Date(p.nextAttemptAt as string),
+        }),
+      )
+    else if (startAt > now)
       report.items.push(item(p, 'wait', { reason: 'prepared closer to its time', until: startAt }))
     else if (prepares >= maxPrepares)
       report.items.push(item(p, 'wait', { reason: 'next cycle (prepare limit per cycle)' }))
@@ -137,21 +153,61 @@ export async function runInstagramCycle(
 
   if (opts.dryRun) return report
 
-  // Run the actions in order.
-  for (const it of report.items) {
+  const settle = (it: CycleItem, outcome: InstagramOutcome) => {
+    it.outcome = outcome
+    onEvent(it)
+    if (outcome.stop === 'fatal' || outcome.stop === 'pause' || outcome.stop === 'offline')
+      report.stopped ??= { reason: outcome.stop, message: outcome.message ?? '' }
+  }
+
+  /**
+   * Posts that fell due since this cycle planned its work: preparing (a long re-encode, a big upload)
+   * must not make them miss their time. Same limit, gap and catch-up rule as the plan above.
+   */
+  const publishNewlyDue = async () => {
+    const at = deps.now()
+    const graceMs = opts.config.instagram.catchupGraceMinutes * 60_000
+    for (const p of listPosts(db, 'instagram')) {
+      if (report.stopped || opts.signal?.aborted) return
+      if (p.state !== 'UPLOADED' || p.action !== 'SCHEDULE' || !p.scheduledAt) continue
+      if (opts.ids && !opts.ids.includes(p.videoId)) continue
+      const late = at.getTime() - Date.parse(p.scheduledAt)
+      if (late < 0 || late > graceMs) continue
+      if (p.nextAttemptAt && Date.parse(p.nextAttemptAt) > at.getTime()) continue
+      if (postsSentSince(db, 'instagram', at) >= opts.config.instagram.dailyLimit) return
+      if ((lastPostSentAt(db, 'instagram')?.getTime() ?? 0) + gapMs > at.getTime()) return
+      const it = item(p, 'publish')
+      const outcome = await publishInstagramPost(deps, p.id)
+      report.items.push(it)
+      settle(it, outcome)
+    }
+  }
+
+  // Run the actions in order (a copy: posts that fall due meanwhile are added to the report).
+  for (const it of [...report.items]) {
     if (it.action === 'wait') continue
     if (report.stopped || opts.signal?.aborted) break
     const id = it.post.id
-    it.outcome =
-      it.action === 'reconcile'
-        ? await reconcileInstagramPost(deps, id)
-        : it.action === 'publish'
-          ? await publishInstagramPost(deps, id)
-          : await prepareInstagramPost(deps, id)
-    onEvent(it)
-    if (it.outcome.stop === 'fatal' || it.outcome.stop === 'pause') {
-      report.stopped = { reason: it.outcome.stop, message: it.outcome.message ?? '' }
+    if (it.action === 'reconcile') settle(it, await reconcileInstagramPost(deps, id))
+    else if (it.action === 'publish') settle(it, await publishInstagramPost(deps, id))
+    else {
+      let done = false
+      const work = prepareInstagramPost(deps, id).finally(() => (done = true))
+      for (;;) {
+        await within(work, opts.dueCheckMs ?? 30_000)
+        if (done) break
+        await publishNewlyDue()
+      }
+      settle(it, await work)
+      if (!report.stopped) await publishNewlyDue()
     }
   }
   return report
+}
+
+/** Waits for `work`, at most `ms`. */
+async function within(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined
+  const timeout = new Promise((resolve) => (timer = setTimeout(resolve, ms)))
+  await Promise.race([work, timeout]).finally(() => clearTimeout(timer))
 }

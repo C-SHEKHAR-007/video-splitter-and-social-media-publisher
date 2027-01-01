@@ -78,9 +78,7 @@ export function HomePage() {
           <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-accent/20 blur-3xl" />
           <div className="relative min-w-0">
             <StatusPill overview={overview} />
-            <p className="mt-5 text-[15px] text-muted">
-              {greeting()}, {DEVELOPER.name.split(' ')[0]}
-            </p>
+            <p className="mt-5 text-[15px] text-muted">{greeting()}</p>
             <h1 className="mt-1 text-[40px] font-bold leading-[1.08] tracking-[-0.03em]">
               Turn one video into
               <br />

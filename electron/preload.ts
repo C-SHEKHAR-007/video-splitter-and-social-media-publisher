@@ -95,6 +95,15 @@ const api: Platform = {
     )
     return () => ipcRenderer.removeListener(IPC.openFiles, listener)
   },
+  onSaveBeforeClose: (save) => {
+    const listener = (_e: unknown, id: number) =>
+      void save()
+        .catch(() => {})
+        .then(() => ipcRenderer.invoke(IPC.saveDone, id))
+    ipcRenderer.on(IPC.saveNow, listener)
+    void ipcRenderer.invoke(IPC.saveReady)
+    return () => ipcRenderer.removeListener(IPC.saveNow, listener)
+  },
   dropFile: async (file) => {
     const path = webUtils.getPathForFile(file)
     if (!path) throw new Error('Only files from disk can be dropped')

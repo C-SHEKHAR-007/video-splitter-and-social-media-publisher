@@ -1,24 +1,30 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { inArray } from 'drizzle-orm'
 import type { SchedulerState } from '@shared/publishing'
 import { isPublishingPaused } from '../core/db/app-state.js'
 import { listPosts } from '../core/db/platform-post-repository.js'
 import { videos } from '../core/db/schema.js'
+import { pruneHistory, pruneNormalized } from '../core/db/prune.js'
+import { waitsForConnection } from '../core/domain/states.js'
 import { isInstagramPaused, storedInstagramAccount } from '../core/instagram/connect-service.js'
 import { instagramReady, refreshDirectTokenIfDue } from './instagram-direct.js'
 import { runInstagramCycle } from '../core/instagram/cycle.js'
 import { findPendingReconcile, runPublish } from '../core/publisher/publish-service.js'
+import { releaseStaleLeases } from '../core/publisher/lease.js'
+import { loginOnHold } from './access.js'
 import type { Publisher } from './context.js'
 import { pruneJobs } from './job-maintenance.js'
 import { checkNotifications } from './notifications.js'
 import { reelCliWorkerPid } from './reel-cli-import.js'
 import { startBackup, startInsights, startInstagramCycle, startPublish, startReconcile } from './tasks.js'
 import { overdueInstagram } from './views.js'
+import { lockHolder, writeLock } from './worker-lock.js'
 
 const RECONCILE_EVERY_MS = 10 * 60_000
 /** After autopilot started a hand-off, the next one waits at least this long. */
 const AUTOPILOT_EVERY_MS = 60_000
 const INSIGHTS_EVERY_MS = 6 * 3_600_000
+const INSIGHTS_RETRY_MS = 3_600_000
 const DAY = 86_400_000
 
 /**
@@ -37,6 +43,10 @@ export class Scheduler {
   private lastAutopilot = 0
   private lastHousekeeping = 0
   private ownsLock = false
+  private leasesChecked = false
+  /** Problems already told once (each until it is over). */
+  private toldBlocked = false
+  private toldKeyring = false
 
   constructor(private readonly pub: Publisher) {}
 
@@ -88,7 +98,19 @@ export class Scheduler {
     this.ticking = true
     try {
       this.blockedBy = this.checkLocks()
-      if (this.blockedBy || this.paused()) return
+      this.tellBlocked()
+      if (!this.blockedBy && !this.leasesChecked) {
+        // This is the only publisher here, so a lease of another run is a dead one: the post it held
+        // goes on now, not in half an hour.
+        this.leasesChecked = true
+        releaseStaleLeases(this.pub.db, this.pub.owner)
+      }
+      if (this.paused()) return
+      if (this.blockedBy) {
+        // Nothing is sent, but posts missing their time are still told (often there is no window open).
+        checkNotifications(this.pub)
+        return
+      }
       // Each step on its own: one failing (say, Instagram) must not stop the others (say, Facebook
       // autopilot) for as long as it keeps failing.
       const errors: string[] = []
@@ -110,6 +132,7 @@ export class Scheduler {
       await step('autopilot', () => this.autopilot())
       await step('insights', () => this.insights())
       await step('notifications', () => checkNotifications(this.pub))
+      await step('keyring', () => this.tellKeyring())
       this.lastError = errors.length ? errors.join('; ') : null
     } catch (err) {
       this.lastError = (err as Error).message
@@ -146,21 +169,41 @@ export class Scheduler {
       const pid = reelCliWorkerPid(reelCli)
       if (pid !== null) return `reel-cli's worker is running (pid ${pid})`
     }
-    const lock = this.pub.paths.workerLock
-    if (!this.ownsLock && existsSync(lock)) {
-      const pid = Number(readFileSync(lock, 'utf8').trim())
-      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && alive(pid))
-        return `another Reel Studio is publishing from this workspace (pid ${pid})`
-    }
     if (!this.ownsLock) {
-      writeFileSync(lock, String(process.pid))
+      const lock = this.pub.paths.workerLock
+      const other = lockHolder(lock)
+      if (other) return `another Reel Studio is publishing from this workspace (pid ${other.pid})`
+      writeLock(lock)
       this.ownsLock = true
     }
     return null
   }
 
+  /** In the tray nobody sees the message on Home: say once that scheduled posts are on hold. */
+  private tellBlocked(): void {
+    if (this.blockedBy && !this.toldBlocked)
+      this.pub.notify('Scheduled posts are on hold', `Not posting now: ${this.blockedBy}.`, 'warn', {
+        screen: 'home',
+      })
+    this.toldBlocked = Boolean(this.blockedBy)
+  }
+
+  /** The login is in a keyring that can't be opened: nothing can be posted until it is unlocked. */
+  private tellKeyring(): void {
+    const locked = this.pub.keyringLocked()
+    if (locked && !this.toldKeyring)
+      this.pub.notify(
+        'Unlock your keyring to keep posting',
+        'Your Facebook and Instagram logins are in the system keyring, which is locked or not ready. Reel Studio tries again by itself.',
+        'warn',
+        { screen: 'home' },
+      )
+    this.toldKeyring = locked
+  }
+
   private reconcile(): void {
-    if (!this.pub.page() || this.pub.jobs.isActive('reconcile') || this.pub.jobs.isActive('publish')) return
+    if (!this.pub.page() || loginOnHold(this.pub, 'facebook')) return
+    if (this.pub.jobs.isActive('reconcile') || this.pub.jobs.isActive('publish')) return
     const last = Date.parse(this.pub.settings.get('app.lastReconcileAt') ?? '') || 0
     if (Date.now() - last < RECONCILE_EVERY_MS) return
     if (!findPendingReconcile(this.pub.db, this.pub.now()).length) return
@@ -170,7 +213,7 @@ export class Scheduler {
   private async instagram(): Promise<void> {
     const { pub } = this
     if (!storedInstagramAccount(pub.db) || !instagramReady(pub) || isInstagramPaused(pub.db)) return
-    if (pub.jobs.isActive('instagram-cycle')) return
+    if (loginOnHold(pub, 'instagram') || pub.jobs.isActive('instagram-cycle')) return
     const overdue = new Set(overdueInstagram(pub).map((p) => p.videoId))
     const ids = listPosts(pub.db, 'instagram')
       .filter((p) => !overdue.has(p.videoId))
@@ -201,6 +244,7 @@ export class Scheduler {
   private async autopilot(): Promise<void> {
     const { pub } = this
     if (!pub.config().autopilot || isPublishingPaused(pub.db) || !pub.page()) return
+    if (loginOnHold(pub, 'facebook')) return
     // Checked every tick (a cheap dry run); after a hand-off starts, a pause so a failing upload
     // isn't retried in a tight loop.
     if (pub.jobs.isActive('publish') || Date.now() - this.lastAutopilot < AUTOPILOT_EVERY_MS) return
@@ -215,6 +259,7 @@ export class Scheduler {
         (v) =>
           (v.action === 'SCHEDULE' || v.action === 'POST_NOW') &&
           (v.state === 'READY' || !v.nextAttemptAt || Date.parse(v.nextAttemptAt) <= nowMs) &&
+          !waitsForConnection(v, pub.now()) &&
           (v.state !== 'UPLOADING' || !v.lockExpiresAt || Date.parse(v.lockExpiresAt) < nowMs),
       )
       .map((v) => v.id)
@@ -235,9 +280,13 @@ export class Scheduler {
     if (
       pub.settings.get('app.analyticsGranted') !== 'true' ||
       !pub.page() ||
+      loginOnHold(pub, 'facebook') ||
       pub.jobs.isActive('insights-sync')
     )
       return
+    // A sync that was cut short (offline, a rate limit) is tried again after an hour.
+    const tried = Date.parse(pub.settings.get('app.insightsTriedAt') ?? '') || 0
+    if (Date.now() - tried < INSIGHTS_RETRY_MS) return
     const last = Date.parse(pub.settings.get('app.lastInsightsSync') ?? '') || 0
     if (Date.now() - last >= INSIGHTS_EVERY_MS) startInsights(pub, 'scheduler')
   }
@@ -249,16 +298,10 @@ export class Scheduler {
     this.lastHousekeeping = Date.now()
     pub.events.prune()
     pruneJobs(pub)
+    pruneHistory(pub.db, pub.now())
+    // Not while a post may be reading its copy.
+    if (!pub.jobs.isActive('instagram-cycle')) pruneNormalized(pub.db, pub.paths.normalized, pub.now())
     const last = Date.parse(pub.settings.get('app.lastBackupAt') ?? '') || 0
     if (Date.now() - last >= DAY && !pub.jobs.isActive('backup')) startBackup(pub, 'scheduler')
-  }
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM'
   }
 }

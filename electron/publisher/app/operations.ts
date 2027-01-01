@@ -6,10 +6,14 @@ import { findPost, insertPost, listPosts, updatePostIfVersion } from '../core/db
 import { videos, type NewVideo, type PlatformPost, type Video } from '../core/db/schema.js'
 import { updateVideoIfVersion } from '../core/db/video-repository.js'
 import { isPostSubmitted, type PostState } from '../core/domain/platforms.js'
+import { isLostPost } from '../core/domain/states.js'
 import { isSubmitted, stateAfterActionChange } from '../core/domain/transitions.js'
+import { dropPreparedUpload } from '../core/instagram/content-change.js'
+import { POST_RESET } from '../core/instagram/retry.js'
 import { instagramBlockers } from '../core/media/instagram-spec.js'
 import { checkSpecFor } from '../core/media/publish-target.js'
 import { hasSpecErrors } from '../core/media/reel-spec.js'
+import { VIDEO_RESET } from '../core/publisher/publish-service.js'
 import type { ScheduleOptions, SchedulePlan, ScheduleOrder } from '../core/scheduling/schedule-service.js'
 import { MIN_SCHEDULE_LEAD_MS } from '../core/scheduling/windows.js'
 import { UserError } from '../core/utils/errors.js'
@@ -186,9 +190,17 @@ export function patchVideo(pub: Publisher, v: Video, patch: VideoPatch, expected
     const scheduledAt = patch.scheduledAt === undefined ? v.scheduledAt : patch.scheduledAt
     if (action === 'SCHEDULE' && !scheduledAt) throw new UserError('Pick a time to schedule it.')
     fb.action = action
+    const planned = action === 'SCHEDULE' || action === 'POST_NOW'
+    if (planned && isLostPost(v))
+      throw new UserError(
+        `#${v.id} is no longer on Facebook and may have been live. Check your Page; only “Send again” sends it once more.`,
+      )
+    // Without a plan there is no time either: a time left behind would count as "already scheduled".
     fb.scheduledAt =
-      action === 'SCHEDULE' ? normaliseIso(scheduledAt) : action === 'POST_NOW' ? null : scheduledAt
-    fb.state = stateAfterActionChange(v.state, action)
+      action === 'SCHEDULE' ? normaliseIso(scheduledAt) : action === 'SKIP' ? scheduledAt : null
+    // Planning a failed video is a new try: from the start, as Retry does.
+    if (planned && v.state === 'FAILED') Object.assign(fb, VIDEO_RESET, { state: 'READY' })
+    else fb.state = stateAfterActionChange(v.state, action)
   }
 
   runInTransaction(pub.db, (tx) => {
@@ -196,6 +208,10 @@ export function patchVideo(pub: Publisher, v: Video, patch: VideoPatch, expected
       throw new UserError(
         `#${v.id} changed meanwhile (another window or the scheduler). Reload and try again.`,
       )
+    const sameText =
+      (fb.caption === undefined || fb.caption === v.caption) &&
+      (fb.hashtags === undefined || JSON.stringify(fb.hashtags) === JSON.stringify(v.hashtags ?? []))
+    if (!sameText) dropPreparedUpload(tx, v.id, pub.now())
     if (patch.instagram) patchInstagram(tx, v, patch.instagram, instagramMaxSeconds(pub))
   })
 }
@@ -213,8 +229,13 @@ function patchInstagram(
   if (!existing && action === null) return
   if (existing && !IG_EDITABLE.includes(existing.state))
     throw new UserError(`#${v.id} is already being posted on Instagram (${existing.state}).`)
+  const planned = action === 'POST_NOW' || action === 'SCHEDULE'
+  if (planned && existing && isLostPost(existing))
+    throw new UserError(
+      `#${v.id} may already be on Instagram. Check your account; only “Send again” sends it once more.`,
+    )
   if (action === 'SCHEDULE' && !scheduledAt) throw new UserError('Pick a time for Instagram.')
-  if ((action === 'POST_NOW' || action === 'SCHEDULE') && v.mediaInfo) {
+  if (planned && v.mediaInfo) {
     const blockers = instagramBlockers(v.mediaInfo, v.fileSize, instagramMaxS)
     if (blockers.length) throw new UserError(`Not possible on Instagram: ${blockers.join('; ')}`)
   }
@@ -237,12 +258,23 @@ function patchInstagram(
   const state: PostState =
     action === 'SKIP'
       ? 'SKIPPED'
-      : existing?.state === 'FAILED'
-        ? 'FAILED'
-        : action === null
-          ? 'NEW'
-          : 'READY'
-  const values = { action, scheduledAt: action === 'POST_NOW' ? null : scheduledAt, state, lastError: null }
+      : action !== null
+        ? 'READY'
+        : existing?.state === 'FAILED'
+          ? 'FAILED'
+          : 'NEW'
+  const values = {
+    action,
+    scheduledAt: action === 'SCHEDULE' || action === 'SKIP' ? scheduledAt : null,
+    state,
+    // Planning a failed post is a new try, from the start. While it stays failed (or lost), why it did
+    // is kept.
+    ...(existing?.state === 'FAILED' && planned
+      ? POST_RESET
+      : existing && (state === 'FAILED' || isLostPost(existing))
+        ? {}
+        : { lastError: null }),
+  }
   if (!existing) insertPost(db, { videoId: v.id, platform: 'instagram', ...values })
   else if (!updatePostIfVersion(db, existing.id, existing.version, values))
     throw new UserError(`#${v.id}’s Instagram post changed meanwhile. Reload and try again.`)

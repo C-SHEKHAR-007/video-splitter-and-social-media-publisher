@@ -38,6 +38,26 @@ export function wasAnswered(err: unknown): boolean {
   )
 }
 
+/** Meta (or the video storage) couldn't be reached at all: no connection, a dropped one, or a timeout. */
+export function isOffline(err: unknown): boolean {
+  return err instanceof FacebookApiError && err.details.httpStatus === undefined
+}
+
+/** Meta's definite "there is no such object" (#100/33), not a passing problem. */
+export function isGone(err: unknown): boolean {
+  return (
+    err instanceof FacebookApiError &&
+    err.details.code === 100 &&
+    (err.details.subcode === 33 || /does not exist/i.test(err.message))
+  )
+}
+
+/** The token works but may not do this (#10, #200…): asking again won't help. */
+export function isNoAccess(err: unknown): boolean {
+  const code = err instanceof FacebookApiError ? err.details.code : undefined
+  return code === 10 || (code !== undefined && code >= 200 && code < 300)
+}
+
 /** Plain-language explanation for Facebook errors people actually hit. */
 export function explainFacebookError(
   code: number | undefined,

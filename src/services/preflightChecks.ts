@@ -47,6 +47,24 @@ export function safeAreaIntrusions(project: Project): string[] {
     .map((l) => l.name)
 }
 
+/** Visible layers that lie entirely outside the canvas (a turned layer counts by the box around it). */
+export function layersOffCanvas(project: Project): string[] {
+  const { canvas } = project
+  const layout = computeLayout(project, canvas.width, canvas.height)
+  return project.layers
+    .filter((l) => {
+      if (!l.visible) return false
+      const r = layerRect(l, layout, canvas)
+      const a = (l.rotation * Math.PI) / 180
+      const halfW = (Math.abs(r.width * Math.cos(a)) + Math.abs(r.height * Math.sin(a))) / 2
+      const halfH = (Math.abs(r.width * Math.sin(a)) + Math.abs(r.height * Math.cos(a))) / 2
+      const x = r.x + r.width / 2
+      const y = r.y + r.height / 2
+      return x + halfW <= 0 || y + halfH <= 0 || x - halfW >= canvas.width || y - halfH >= canvas.height
+    })
+    .map((l) => l.name)
+}
+
 /** True when no part of the video lands on the canvas (the export would have no picture to place). */
 export function videoOffCanvas(project: Project): boolean {
   const v = project.videoFrame

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { AUDIO_NOT_COPYABLE } from '@shared/export'
 import { fastSplitBlockers, offKeyframe } from '@/services/fastSplitRules'
 import { useEditorStore } from '@/store/editorStore'
 import { ensureKeyframes, useKeyframeStore } from '@/store/keyframeStore'
@@ -20,6 +21,7 @@ export function useFastSplitErrors(): string[] {
   if (entry.state === 'error') return [...errors, entry.error ?? 'Could not read the keyframes']
   const info = entry.info!
   if (!info.copyable) return [...errors, info.reason ?? 'This video can’t be split without re-encoding']
+  if (project.export.includeAudio && info.audioCopyable === false) errors.push(AUDIO_NOT_COPYABLE)
   const off = offKeyframe(project.splits, info.keyframes)
   if (off.length) errors.push(`${off.length} cut${off.length === 1 ? ' is' : 's are'} not on a keyframe.`)
   return errors

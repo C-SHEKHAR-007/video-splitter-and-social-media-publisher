@@ -32,6 +32,10 @@ describe('Home', () => {
     expect(await page.getByTestId('mode-home').getAttribute('aria-selected')).toBe('true')
     await expect.poll(() => page.getByTestId('home-projects').textContent()).toContain('No projects yet')
     expect(await page.getByTestId('home-next').textContent()).toContain('Nothing scheduled yet')
+    // A greeting for whoever uses it: no name.
+    await expect
+      .poll(() => page.getByTestId('home').textContent())
+      .toMatch(/(Good (morning|afternoon|evening)|Working late)\s*Turn one video/)
     await page.waitForTimeout(800)
     await shot('empty')
   })

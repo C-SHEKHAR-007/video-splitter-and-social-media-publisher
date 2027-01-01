@@ -25,7 +25,9 @@ export function levelsFromSamples(samples: Int16Array): Uint8Array {
   return out
 }
 
-/** Loudness of the whole source audio, decoded once and cached (for the waveform and quiet-point cuts). */
+/**
+ * Loudness of the source audio from the video's first frame on (the timeline's zero), decoded once and cached (for the waveform and quiet-point cuts).
+ */
 export async function analyseAudio(
   path: string,
   info: MediaInfo,
@@ -33,7 +35,7 @@ export async function analyseAudio(
 ): Promise<AudioLevels | null> {
   if (!info.hasAudio) return null
   const { mtimeMs, size } = await stat(path)
-  const key = createHash('sha1').update(`${path}|${mtimeMs}|${size}|lv1`).digest('hex')
+  const key = createHash('sha1').update(`${path}|${mtimeMs}|${size}|lv2`).digest('hex')
   const cache = join(await appDir('analysis'), `${key}.levels`)
   try {
     const levels = new Uint8Array(await readFile(cache))
@@ -46,11 +48,15 @@ export async function analyseAudio(
   const args = [
     '-v',
     'error',
+    ...(info.videoStart ? ['-ss', String(info.videoStart)] : []),
     '-i',
     path,
     '-vn',
     '-map',
     '0:a:0',
+    // Sound that starts later than the video is silence until then, not pulled forward.
+    '-af',
+    `aresample=${RATE}:async=1:first_pts=0`,
     '-ac',
     '1',
     '-ar',

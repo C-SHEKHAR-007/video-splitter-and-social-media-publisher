@@ -1,13 +1,22 @@
 import { useState, type ReactNode } from 'react'
 import { CalendarClock, Inbox, RefreshCw, RotateCcw, Send } from 'lucide-react'
-import type { VideoState, VideoSummary } from '@shared/publishing'
-import { act, pub, usePublishQuery, usePublishStore } from '@/store/publishStore'
+import type { VideoSort, VideoState, VideoSummary } from '@shared/publishing'
+import {
+  act,
+  listVideosUpTo,
+  pub,
+  usePublishQuery,
+  usePublishStore,
+  useVideoList,
+} from '@/store/publishStore'
 import { Button } from '../ui/Button'
 import { AutoScheduleDialog, PublishPlanDialog } from './dialogs'
 import { FacebookConnection } from './FacebookConnection'
+import { LostActions } from './LostActions'
 import { PostActions, TimeCell } from './PostControls'
-import { Badge, Card, Empty, Meter, PageHeader, PlatformMark, StateBadge } from './ui'
+import { Badge, Card, Empty, ErrorNote, Meter, PageHeader, PlatformMark, StateBadge } from './ui'
 import { relative, when } from './format'
+import { retryOne } from './retry'
 import { STATE_LABEL } from './labels'
 
 /**
@@ -22,6 +31,7 @@ export function FacebookScreen() {
   const go = usePublishStore((s) => s.go)
   const anyPost = usePublishQuery('listVideos', { filter: { states: [...FB_LISTED] }, limit: 1 })
   const [sendIds, setSendIds] = useState<number[] | null>(null)
+  const [postNowId, setPostNowId] = useState<number | null>(null)
   const openJob = usePublishStore((s) => s.openJob)
 
   return (
@@ -113,7 +123,7 @@ export function FacebookScreen() {
               states={['READY', 'HELD']}
               testId="fb-list-planned"
               editable
-              onPostNow={(id) => setSendIds([id])}
+              onPostNow={setPostNowId}
               action={(v) =>
                 v.state === 'READY' && v.action ? (
                   <Button icon={<Send size={13} />} onClick={() => setSendIds([v.id])}>
@@ -121,14 +131,21 @@ export function FacebookScreen() {
                   </Button>
                 ) : null
               }
-              footer={(items) =>
-                items.length > 1 ? (
+              footer={(total) =>
+                total > 1 ? (
                   <Button
                     variant="primary"
                     icon={<Send size={13} />}
-                    onClick={() => setSendIds(items.map((v) => v.id))}
+                    data-testid="facebook-send-all"
+                    title="Shows what will be sent first"
+                    // Every one of them, not only the rows shown.
+                    onClick={() =>
+                      void act(listVideosUpTo({ states: ['READY', 'HELD'] }, total)).then(
+                        (r) => r && setSendIds(r.items.map((v) => v.id)),
+                      )
+                    }
                   >
-                    Send all {items.length} to Facebook
+                    Send all {total} to Facebook
                   </Button>
                 ) : null
               }
@@ -142,16 +159,17 @@ export function FacebookScreen() {
               title="Failed"
               states={['FAILED']}
               testId="fb-list-failed"
-              action={(v) => (
-                <Button
-                  icon={<RotateCcw size={13} />}
-                  onClick={() => void act(pub('retry', { ids: [v.id] }), 'Reset: it can be published again')}
-                >
-                  Retry
-                </Button>
-              )}
+              action={(v) =>
+                v.lost ? (
+                  <LostActions id={v.id} platform="facebook" />
+                ) : (
+                  <Button icon={<RotateCcw size={13} />} onClick={() => void retryOne('facebook', v)}>
+                    Retry
+                  </Button>
+                )
+              }
             />
-            <PostList title="Live" states={['PUBLISHED']} testId="fb-list-live" limit={10} />
+            <PostList title="Live" states={['PUBLISHED']} testId="fb-list-live" page={10} sort="published" />
           </div>
         </>
       )}
@@ -159,6 +177,9 @@ export function FacebookScreen() {
       {dialog === 'plan' && <PublishPlanDialog onClose={() => setDialog(null)} />}
       {dialog === 'schedule' && <AutoScheduleDialog onClose={() => setDialog(null)} />}
       {sendIds && <PublishPlanDialog ids={sendIds} onClose={() => setSendIds(null)} />}
+      {postNowId !== null && (
+        <PublishPlanDialog ids={[postNowId]} postNow onClose={() => setPostNowId(null)} />
+      )}
     </div>
   )
 }
@@ -180,26 +201,34 @@ function PostList(props: {
   hint?: string
   states: VideoState[]
   testId: string
-  limit?: number
+  /** Rows shown at first, and added by "Show more". */
+  page?: number
+  sort?: VideoSort
   action?: (v: VideoSummary) => ReactNode
-  footer?: (items: VideoSummary[]) => ReactNode
+  /** Given how many there are in all (more than are shown, maybe). */
+  footer?: (total: number) => ReactNode
   /** Planned, not sent yet: change the time, post now or skip right in the row. */
   editable?: boolean
   /** Post now was chosen in a row: open the Send plan for it. */
   onPostNow?: (id: number) => void
 }) {
   const open = usePublishStore((s) => s.openVideo)
-  const { data } = usePublishQuery('listVideos', {
+  const page = props.page ?? 100
+  const [wanted, setWanted] = useState(page)
+  const { data, error, loading } = useVideoList({
     filter: { states: props.states },
-    limit: props.limit ?? 100,
+    wanted,
+    sort: props.sort ?? 'time',
   })
+  if (error && !data) return <ErrorNote>{error}</ErrorNote>
   const items = data?.items ?? []
+  const total = data?.total ?? 0
   if (!items.length) return null
   return (
     <Card
       title={
         <span className="flex items-center gap-2">
-          {props.title} <Badge>{data?.total ?? items.length}</Badge>
+          {props.title} <Badge>{total}</Badge>
         </span>
       }
       testId={props.testId}
@@ -210,10 +239,11 @@ function PostList(props: {
           const at = v.state === 'PUBLISHED' ? v.publishedAt : v.scheduledAt
           return (
             <li key={v.id} className="group flex items-center gap-3 py-2" data-testid="fb-post">
-              <StateBadge state={v.state} />
+              <StateBadge state={v.state} overdue={v.overdue} />
               <button
                 type="button"
                 className="min-w-0 flex-1 truncate text-left hover:underline"
+                title={`${v.caption || v.filename}${v.caption ? `\n${v.filename}` : ''}`}
                 onClick={() => open(v.id)}
               >
                 {v.source ? `Part ${v.source.part}/${v.source.total} · ` : ''}
@@ -244,7 +274,10 @@ function PostList(props: {
                   }
                 />
               ) : (
-                <span className="w-56 shrink-0 text-right text-[12px] text-muted" title={at ?? undefined}>
+                <span
+                  className="w-56 shrink-0 text-right text-[12px] text-muted"
+                  title={at ? when(at) : undefined}
+                >
                   {v.action === 'POST_NOW' && v.state === 'READY'
                     ? 'post now'
                     : at
@@ -268,7 +301,20 @@ function PostList(props: {
           )
         })}
       </ul>
-      {props.footer && <div className="mt-2">{props.footer(items)}</div>}
+      {(total > items.length || props.footer) && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {total > items.length && (
+            <Button
+              data-testid={`${props.testId}-more`}
+              disabled={loading}
+              onClick={() => setWanted((n) => n + page)}
+            >
+              Show more ({total - items.length} left)
+            </Button>
+          )}
+          {props.footer?.(total)}
+        </div>
+      )}
     </Card>
   )
 }

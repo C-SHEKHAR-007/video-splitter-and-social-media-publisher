@@ -115,6 +115,27 @@ export function FacebookConnection() {
                 </div>
               )}
             </div>
+          ) : fb.keyringLocked ? (
+            <div className="space-y-3" data-testid="keyring-locked">
+              <p>
+                <b>{fb.pageName ?? fb.pageId ?? 'Your account'}</b> is connected, but its login is in your
+                system keyring, which is locked or not ready.
+              </p>
+              <p className="text-muted">
+                Unlock the keyring (the “Passwords and Keys” app). Reel Studio tries again by itself; there is
+                no need to connect again.
+              </p>
+              <p className="text-[12px] text-faint">
+                No keyring on this computer any more? Disconnect, then connect again: the login is then kept
+                in a private file only you can read.
+              </p>
+              <Button
+                disabled={busy}
+                onClick={() => void act(() => pub('disconnectFacebook', {}), 'Disconnected')}
+              >
+                Disconnect
+              </Button>
+            </div>
           ) : (
             <div className="space-y-3">
               <p className="text-muted">Connect the Page you publish to. The login opens in your browser.</p>

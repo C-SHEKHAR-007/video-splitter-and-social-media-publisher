@@ -41,7 +41,14 @@ describe('buildFfmpegArgs', () => {
   it('seeks to the exact start frame and bounds the part by frame count', () => {
     const args = buildFfmpegArgs(base)
     expect(arg(args, '-ss')).toBe('10.01')
-    expect(arg(args, '-frames:v')).toBe('300')
+    expect(arg(args, '-filter_complex')).toContain('fps=30000/1001:start_time=0,trim=end_frame=300,')
+    // -frames:v would make ffmpeg 4.4 stop the sound with the last frame.
+    expect(args).not.toContain('-frames:v')
+  })
+
+  it('counts from the video’s first frame when it starts after the file does', () => {
+    const args = buildFfmpegArgs({ ...base, source: { ...base.source, videoStart: 0.023 } })
+    expect(arg(args, '-ss')).toBe('10.033')
   })
 
   it('keeps the video as the overlay main input (fix F9)', () => {
@@ -64,7 +71,7 @@ describe('buildFfmpegArgs', () => {
   it('fades audio in and out by 10 ms', () => {
     const graph = arg(buildFfmpegArgs(base), '-filter_complex')!
     expect(graph).toContain(
-      '[0:a]aresample=async=1:first_pts=0,atrim=end=10.01,afade=t=in:d=0.01,afade=t=out:st=10:d=0.01',
+      '[0:a]atrim=start=0,aresample=48000:async=1:first_pts=0,apad,atrim=end=10.01,afade=t=in:d=0.01,afade=t=out:st=10:d=0.01',
     )
   })
 
@@ -82,13 +89,12 @@ describe('buildFfmpegArgs', () => {
   it('adds a silent track for a source without audio', () => {
     const args = buildFfmpegArgs({ ...base, source: { ...base.source, hasAudio: false } })
     expect(args.join(' ')).toContain('-f lavfi -i anullsrc=r=48000:cl=stereo')
-    expect(arg(args, '-filter_complex')).toContain('[2:a]aresample=async=1:first_pts=0,atrim')
+    expect(arg(args, '-filter_complex')).toContain('[2:a]atrim=start=0,aresample=48000')
   })
 
   it('resamples the frame count when the export fps differs', () => {
     const args = buildFfmpegArgs({ ...base, output: { ...base.output, fps: { num: 60, den: 1 } } })
-    expect(arg(args, '-frames:v')).toBe('601')
-    expect(arg(args, '-filter_complex')).toContain('[0:v]fps=60/1,')
+    expect(arg(args, '-filter_complex')).toContain('[0:v]fps=60/1:start_time=0,trim=end_frame=601,')
     expect(arg(args, '-g')).toBe('120')
   })
 
@@ -123,7 +129,7 @@ describe('buildFfmpegArgs', () => {
     )
     expect(args).not.toContain('libx264')
     // Same frame bounds and colour tagging as x264.
-    expect(arg(args, '-frames:v')).toBe('300')
+    expect(arg(args, '-filter_complex')).toContain('trim=end_frame=300,')
     expect(arg(args, '-colorspace')).toBe('bt709')
     expect(arg(buildFfmpegArgs({ ...base, encoder: 'h264_nvenc', quality: 'high' }), '-cq')).toBe('19')
   })
@@ -137,7 +143,8 @@ describe('buildFfmpegArgs', () => {
       buildFfmpegArgs({ ...base, source: { ...base.source, colorSpace: 'bt2020', hdr: 'hlg' } }),
       '-filter_complex',
     )!
-    expect(graph.startsWith('[0:v]zscale=tin=arib-std-b67:pin=bt2020:min=bt2020nc')).toBe(true)
+    expect(graph).toContain('trim=end_frame=300,zscale=tin=arib-std-b67:pin=bt2020:min=bt2020nc')
+    expect(graph.indexOf('zscale')).toBeLessThan(graph.indexOf('scale=1080:608'))
     expect(graph).toContain('tonemap=tonemap=mobius:param=0.5:desat=0')
     // Once tone-mapped the video is BT.709, not BT.2020.
     expect(graph).toContain('in_color_matrix=bt709:out_color_matrix=bt709')

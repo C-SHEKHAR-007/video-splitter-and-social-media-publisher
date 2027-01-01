@@ -36,6 +36,7 @@ function refreshSoon(openWindow: () => void): void {
 async function update(openWindow: () => void): Promise<void> {
   if (!tray) return
   const r = await publisherHost.call('overview', {})
+  if (!tray) return // destroyed while it was asked (quitting)
   const o = r.ok ? (r.value as Overview) : null
   const next = o?.next[0]
   const failing = (o?.counts.FAILED ?? 0) + (o?.instagramCounts.FAILED ?? 0)

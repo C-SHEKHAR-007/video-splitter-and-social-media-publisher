@@ -19,7 +19,13 @@ export interface KeyframeInfo {
    * numbers count from the video's first frame, and a stream-copy seek must add this.
    */
   videoStartOffset?: number
+  /** False when an MP4 can't hold the source's audio as it is (old cameras' formats): copy without sound. */
+  audioCopyable?: boolean
 }
+
+/** Why a fast split can't keep the sound (`KeyframeInfo.audioCopyable` is false). */
+export const AUDIO_NOT_COPYABLE =
+  'An MP4 can’t hold this video’s sound without converting it. Turn off “Include audio” or use Re-encode.'
 
 export interface ExportJobSpec {
   id: string

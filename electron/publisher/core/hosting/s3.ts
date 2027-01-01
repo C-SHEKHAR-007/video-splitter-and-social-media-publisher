@@ -141,6 +141,21 @@ export interface StorageDeps {
   now?: () => Date
 }
 
+/**
+ * Sends a file. A connection problem gets the same error type as Meta's, so the post waits and is tried
+ * again; a problem reading the file itself stays what it is.
+ */
+export async function sendFile(deps: StorageDeps, url: URL | string, init: RequestInit): Promise<Response> {
+  try {
+    return await (deps.fetch ?? fetch)(url, init)
+  } catch (err) {
+    const code = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code ?? ''
+    const reading = /^(ENOENT|EACCES|EPERM|EIO|EISDIR)$/
+    if (reading.test(code(err)) || reading.test(code((err as Error).cause))) throw err
+    throw new FacebookApiError(`Network error reaching your video storage: ${(err as Error).message}`)
+  }
+}
+
 async function check(res: Response, what: string): Promise<void> {
   if (res.ok) return
   const body = await res.text().catch(() => '')
@@ -174,7 +189,7 @@ export async function putFile(
     now,
   )
   const body = Readable.toWeb(createReadStream(filePath)) as unknown as RequestInit['body']
-  const res = await (deps.fetch ?? fetch)(url, {
+  const res = await sendFile(deps, url, {
     method: 'PUT',
     headers,
     body,

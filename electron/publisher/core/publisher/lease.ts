@@ -1,6 +1,6 @@
-import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm'
 import type { Db } from '../db/client.js'
-import { videos } from '../db/schema.js'
+import { platformPosts, videos } from '../db/schema.js'
 import type { VideoState } from '../domain/states.js'
 import { toIso } from '../utils/time.js'
 
@@ -37,6 +37,26 @@ export function releaseVideo(db: Db, id: number, owner: string): void {
     .set({ lockedBy: null, lockExpiresAt: null })
     .where(and(eq(videos.id, id), eq(videos.lockedBy, owner)))
     .run()
+}
+
+/**
+ * Leases left by a run that is gone (a crash, a quit in the middle of an upload). Only for the one
+ * process that holds the workspace's publishing lock: then nobody else can be sending.
+ */
+export function releaseStaleLeases(db: Db, owner: string): number {
+  const free = { lockedBy: null, lockExpiresAt: null }
+  return (
+    db
+      .update(videos)
+      .set(free)
+      .where(and(isNotNull(videos.lockedBy), ne(videos.lockedBy, owner)))
+      .run().changes +
+    db
+      .update(platformPosts)
+      .set(free)
+      .where(and(isNotNull(platformPosts.lockedBy), ne(platformPosts.lockedBy, owner)))
+      .run().changes
+  )
 }
 
 /** Unique-enough lease owner for this process. */

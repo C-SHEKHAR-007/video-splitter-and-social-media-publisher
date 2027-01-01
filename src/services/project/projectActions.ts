@@ -16,11 +16,19 @@ import {
   workspaceReady,
 } from '../workspace'
 import { clearAutosave } from './autosave'
+import { IMPORT_BUSY, importBusy, sameProject, whileImporting } from './sameProject'
 import { defaultProjectName, parseProjectFile, PROJECT_FILTERS, serializeProject } from './projectFile'
 
 function message(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err)
   return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+}
+
+/** True (and says so) while a video is being added: another project can't take this one's place yet. */
+function mustWaitForImport(): boolean {
+  if (!importBusy()) return false
+  useUiStore.getState().notify(IMPORT_BUSY, 'warn')
+  return true
 }
 
 /** Asks before throwing away unsaved work (workspace projects are just saved). True when it's OK to continue. */
@@ -43,6 +51,7 @@ export async function confirmDiscard(): Promise<boolean> {
 }
 
 export async function newProject(): Promise<void> {
+  if (mustWaitForImport()) return
   if (!(await confirmDiscard())) return
   await clearAutosave(useEditorStore.getState().project.id)
   const project = createEmptyProject()
@@ -59,6 +68,7 @@ export async function newProject(): Promise<void> {
  * Returns an error message, or null.
  */
 export async function startFromVideo(): Promise<string | null> {
+  if (importBusy()) return IMPORT_BUSY
   const path = await platform.openFile({ title: 'Import video', filters: VIDEO_FILTERS })
   if (!path) return null
   if (useDocumentStore.getState().projectDir || useEditorStore.getState().project.source) {
@@ -103,17 +113,22 @@ export async function saveProject(opts: { saveAs?: boolean } = {}): Promise<bool
 
 /** Opens a project file (from the dialog, or a known path such as a recent one). */
 export async function openProject(knownPath?: string): Promise<void> {
+  if (mustWaitForImport()) return
   if (!(await confirmDiscard())) return
   const path = knownPath ?? (await platform.openFile({ title: 'Open project', filters: PROJECT_FILTERS }))
   if (!path) return
   try {
     const project = parseProjectFile(await platform.readText(path))
-    await clearAutosave(useEditorStore.getState().project.id)
+    await workspaceReady()
+    // An import may have started while the file was picked and read.
+    if (mustWaitForImport()) return
+    void clearAutosave(useEditorStore.getState().project.id)
     discardTransaction()
     useEditorStore.getState().loadProject(project)
     useUiStore.getState().select({ kind: 'none' })
     usePublishStore.getState().setMode('studio')
-    await workspaceReady()
+    // Straight after loading, with no wait between: a save in the gap would write this project into the
+    // previous one's file.
     const projectDir = workspaceProjectDir(path)
     if (projectDir) {
       useDocumentStore.getState().markSaved(path, project, projectDir)
@@ -121,7 +136,7 @@ export async function openProject(knownPath?: string): Promise<void> {
       await checkSource()
       await reportUnfinishedExport(projectDir)
     } else {
-      await bringIntoWorkspace(path)
+      await whileImporting(() => bringIntoWorkspace(path))
     }
   } catch (err) {
     const why = err instanceof ProjectFormatError ? err.message : message(err)
@@ -135,6 +150,7 @@ export async function openProject(knownPath?: string): Promise<void> {
  */
 async function bringIntoWorkspace(originalPath: string): Promise<void> {
   useDocumentStore.getState().markNew(useEditorStore.getState().project)
+  const stillOpen = sameProject()
   await ensureProjectDir(originalPath)
   const source = useEditorStore.getState().project.source
   if (source) {
@@ -144,7 +160,9 @@ async function bringIntoWorkspace(originalPath: string): Promise<void> {
     )
     if (reachable) {
       const copy = await copyVideoIn(useDocumentStore.getState().projectDir!, source.path)
-      if (copy) relinkTo(await platform.probe(copy), copy)
+      const info = copy ? await platform.probe(copy) : null
+      if (!stillOpen()) return
+      if (copy && info) relinkTo(info, copy)
     } else {
       await checkSource()
     }
@@ -177,21 +195,36 @@ async function reportUnfinishedExport(projectDir: string): Promise<void> {
 export async function checkSource(): Promise<void> {
   const source = useEditorStore.getState().project.source
   if (!source) return
+  const stillOpen = sameProject()
   try {
     const info = await platform.probe(source.path)
+    if (!stillOpen()) return
     if (
       info.frameCount !== source.frameCount ||
+      info.isVfr !== source.isVfr ||
       info.fps.num * source.fps.den !== source.fps.num * info.fps.den
     ) {
+      const before = useEditorStore.getState().project.splits.length
       relinkTo(info, source.path)
-      useUiStore
-        .getState()
-        .notify('The video changed since the project was saved; splits past its end were removed.', 'warn')
+      // The file changed, or it is now read more exactly (its full length, or without trimmed-off frames).
+      const removed = before - useEditorStore.getState().project.splits.length
+      const seconds = (v: typeof info) => (v.frameCount * v.fps.den) / v.fps.num
+      const moved = Math.abs(seconds(info) - seconds(source)) > 1
+      if (removed || moved)
+        useUiStore
+          .getState()
+          .notify(
+            removed
+              ? 'The video is shorter than when the project was saved; splits past its end were removed.'
+              : 'The video’s length was updated since the project was saved. Check your last part.',
+            'warn',
+          )
     }
     return
   } catch {
     /* missing or unreadable: offer to relink */
   }
+  if (!stillOpen()) return
   const ok = await askConfirm({
     title: 'Video not found',
     message: `This project's video is missing:\n${source.path}\n\nLocate the file to continue editing.`,
@@ -199,13 +232,17 @@ export async function checkSource(): Promise<void> {
   })
   if (!ok) return
   const path = await platform.openFile({ title: 'Locate the video', filters: VIDEO_FILTERS })
-  if (!path) return
+  // The question and the file dialog can stay open a while: only ever relink the project they were about.
+  if (!path || !stillOpen()) return
   try {
-    await platform.probe(path)
-    // The located video is copied into the project like any import.
-    const copy = await copyVideoIn(await ensureProjectDir(), path)
-    if (!copy) return
-    const info = await platform.probe(copy)
+    const found = await whileImporting(async () => {
+      await platform.probe(path)
+      // The located video is copied into the project like any import.
+      const copy = await copyVideoIn(await ensureProjectDir(), path)
+      return copy ? { copy, info: await platform.probe(copy) } : null
+    })
+    if (!found || !stillOpen()) return
+    const { copy, info } = found
     const changed =
       Math.abs(info.duration - source.duration) > 0.05 ||
       info.fps.num * source.fps.den !== source.fps.num * info.fps.den

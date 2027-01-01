@@ -5,10 +5,12 @@ import { join } from 'node:path'
 import { appDir } from './appDirs'
 import { touch, writeAtomic } from './cacheFiles'
 import { binaryPath } from './binaries'
+import { videoStartOf } from './probe'
 
-/** A cached JPEG thumbnail at a time, as a data URL (PLAN §8 part cards). */
-export async function thumbnail(path: string, timeSec: number, width: number): Promise<string> {
+/** A cached JPEG thumbnail at a time after the video's first frame, as a data URL (PLAN §8 part cards). */
+export async function thumbnail(path: string, time: number, width: number): Promise<string> {
   const { mtimeMs, size } = await stat(path)
+  const timeSec = time + (await videoStartOf(path, `${path}|${mtimeMs}|${size}`))
   const key = createHash('sha1')
     .update(`${path}|${mtimeMs}|${size}|${timeSec.toFixed(3)}|${width}`)
     .digest('hex')

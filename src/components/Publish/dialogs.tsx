@@ -9,6 +9,7 @@ import type {
   VideoSummary,
 } from '@shared/publishing'
 import {
+  overLimit,
   parseTags,
   planEdits,
   summarizeEdits,
@@ -37,10 +38,20 @@ import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { Modal } from './Modal'
 import { Badge, ErrorNote, FileName, Spinner } from './ui'
-import { inputClass, toLocalInput, fromLocalInput, when } from './format'
+import { wantedOnInstagram } from './undo'
+import { inputClass, instagramPlanText, toLocalInput, typedTime, when } from './format'
 
 /** Publish plan → confirm: shows exactly what will be sent before anything is. */
-export function PublishPlanDialog({ ids, onClose }: { ids?: number[]; onClose: () => void }) {
+export function PublishPlanDialog({
+  ids,
+  postNow = false,
+  onClose,
+}: {
+  ids?: number[]
+  /** Plan them as "post now"; they are only changed once this is confirmed. */
+  postNow?: boolean
+  onClose: () => void
+}) {
   const [draft, setDraft] = useState(false)
   const [plan, setPlan] = useState<PublishPlan | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -53,13 +64,14 @@ export function PublishPlanDialog({ ids, onClose }: { ids?: number[]; onClose: (
     pub('publishPreview', {
       ids: idsKey ? idsKey.split(',').map(Number) : undefined,
       draft: draft || undefined,
+      postNow: postNow || undefined,
     })
       .then((p) => {
         setPlan(p)
         setError(null)
       })
       .catch((err: unknown) => setError(errorText(err)))
-  }, [idsKey, draft])
+  }, [idsKey, draft, postNow])
 
   const groups: Array<[string, PublishPlanItem[]]> = plan
     ? [
@@ -80,6 +92,7 @@ export function PublishPlanDialog({ ids, onClose }: { ids?: number[]; onClose: (
       const { jobId } = await pub('publish', {
         ids: idsKey ? idsKey.split(',').map(Number) : undefined,
         draft: draft || undefined,
+        postNow: postNow || undefined,
         idempotencyKey: key,
       })
       onClose()
@@ -98,7 +111,7 @@ export function PublishPlanDialog({ ids, onClose }: { ids?: number[]; onClose: (
       testId="publish-plan"
       footer={
         <>
-          {ids?.length ? (
+          {ids?.length && !postNow ? (
             <label className="flex items-center gap-1.5 text-muted">
               <input
                 type="checkbox"
@@ -137,8 +150,9 @@ export function PublishPlanDialog({ ids, onClose }: { ids?: number[]; onClose: (
       {plan && (
         <div className="space-y-4">
           <p className="text-muted">
-            Facebook schedules natively: scheduled videos are uploaded now and go live at their time, even
-            with the app closed. Instagram posts are made by the background loop at their time.
+            {postNow
+              ? 'It goes live on Facebook as soon as it is uploaded, instead of at its time. Cancel leaves it as it is.'
+              : 'Facebook schedules natively: scheduled videos are uploaded now and go live at their time, even with the app closed. Instagram posts are made by the background loop at their time.'}
           </p>
           {plan.pendingReconcile > 0 && (
             <p className="text-warn">{plan.pendingReconcile} upload(s) are checked with Facebook first.</p>
@@ -233,25 +247,24 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
   }, [params])
 
   const noCaption = plan?.rows.filter((r) => !r.hasCaption).length ?? 0
+  const [saving, setSaving] = useState(false)
 
   const apply = async () => {
+    if (saving) return
+    setSaving(true)
     try {
       const applied = await pub('scheduleApply', params)
       let ig = 0
-      if (instagram && applied.rows.length)
-        ig = (
-          await pub('instagramPlan', {
-            offsetMinutes: 0,
-            ids: applied.rows.map((r) => r.videoId),
-            apply: true,
-          })
-        ).planned
+      const forInstagram = instagram ? await wantedOnInstagram(applied.rows.map((r) => r.videoId)) : []
+      if (forInstagram.length)
+        ig = (await pub('instagramPlan', { offsetMinutes: 0, ids: forInstagram, apply: true })).planned
       notify(
         `Scheduled ${applied.rows.length} video(s) on Facebook${instagram ? `, ${ig} on Instagram` : ''}`,
       )
       onClose()
     } catch (err) {
       setError(errorText(err))
+      setSaving(false)
     }
   }
 
@@ -278,7 +291,7 @@ export function AutoScheduleDialog({ ids, onClose }: { ids?: number[]; onClose: 
           <Button
             variant="primary"
             data-testid="schedule-apply"
-            disabled={!plan?.rows.length}
+            disabled={!plan?.rows.length || saving}
             onClick={() => void apply()}
           >
             Schedule {plan?.rows.length ?? ''}
@@ -515,6 +528,12 @@ export function BulkEditDialog({
             ...(p?.tagsChanged ? { hashtags: p.hashtags } : {}),
           }
           if (!Object.keys(own).length) continue
+          // One over a limit doesn't stop the rest.
+          const over = p ? overLimit(p) : null
+          if (over) {
+            skipped.set(id, over)
+            continue
+          }
           const r = await pub('bulkUpdate', { ids: [id], patch: own })
           for (const s of r.skipped) skipped.set(s.id, s.reason)
         }
@@ -534,14 +553,19 @@ export function BulkEditDialog({
             for (const sk of r.skipped) skipped.set(sk.id, sk.reason)
           }
         }
-      if (instagram === 'same') await pub('instagramPlan', { offsetMinutes: 0, ids: targets, apply: true })
+      const planned =
+        instagram === 'same'
+          ? instagramPlanText(await pub('instagramPlan', { offsetMinutes: 0, ids: targets, apply: true }))
+          : null
+      // Skipped, as on Facebook: with no action it would read as not planned yet, and the next
+      // Auto-schedule would plan it again.
       if (instagram === 'none')
-        for (const s of (await pub('bulkUpdate', { ids: targets, patch: { instagram: { action: null } } }))
+        for (const s of (await pub('bulkUpdate', { ids: targets, patch: { instagram: { action: 'SKIP' } } }))
           .skipped)
           skipped.set(s.id, s.reason)
       if (captionMode === 'replace' && tagMode === 'replace') onApplied?.(caption, parseTags(tags))
       if (skipped.size === 0) {
-        notify(`Updated ${targets.length} video(s)`)
+        notify(planned ?? `Updated ${targets.length} video(s)`)
         onClose()
         return
       }
@@ -549,7 +573,7 @@ export function BulkEditDialog({
       setError(
         `${skipped.size} of ${targets.length} video(s) weren’t changed${
           first ? ` (#${first[0]}: ${first[1]})` : ''
-        }. The others were updated.`,
+        }. The others were updated.${planned ? ` ${planned}.` : ''}`,
       )
     } catch (err) {
       setError(errorText(err))
@@ -988,14 +1012,24 @@ export function TimeInput({
   disabled?: boolean
   testId?: string
 }) {
+  // What is typed stays in the field; a time set from outside replaces it.
+  const [typed, setTyped] = useState({ text: toLocalInput(value), value })
+  if (typed.value !== value) setTyped({ text: toLocalInput(value), value })
   return (
     <input
       type="datetime-local"
       data-testid={testId}
       disabled={disabled}
       className={inputClass}
-      value={toLocalInput(value)}
-      onChange={(e) => onChange(fromLocalInput(e.target.value))}
+      value={typed.text}
+      onChange={(e) => {
+        const text = e.target.value
+        const at = typedTime(text)
+        setTyped({ text, value: at === undefined ? value : at })
+        if (at !== undefined) onChange(at)
+      }}
+      // Left half typed: back to the time that is really set.
+      onBlur={() => setTyped({ text: toLocalInput(value), value })}
     />
   )
 }
