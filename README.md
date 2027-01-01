@@ -18,17 +18,19 @@ Get the latest version from **[Releases](https://github.com/C-SHEKHAR-007/video-
 (64-bit Linux: Ubuntu 22.04+, Debian 12+, Linux Mint 21+).
 
 ```bash
-sudo apt install ./reel-studio_<version>_amd64.deb   # also installs ffmpeg and libsecret
+sudo apt install ./reel-studio_<version>_amd64.deb   # also installs ffmpeg and the libraries it needs
 ```
 
-On other distributions, use the AppImage (`chmod +x`, then run it) and install `ffmpeg` yourself. Each
-release lists its SHA-256 checksums.
+On other distributions, use the AppImage (`chmod +x`, then run it) and install `ffmpeg` yourself. From
+1.0.1 it needs only FUSE 3 (`fuse3`, on nearly every desktop already); the 1.0.0 AppImage needs `libfuse2`
+(`libfuse2t64` on Ubuntu 24.04+). Without FUSE, run it with `--appimage-extract-and-run`. Each release
+lists its SHA-256 checksums.
 
 ## Build from source (Ubuntu)
 
 ```bash
 npm install && npm run dist                              # builds dist/reel-studio_<version>_amd64.deb and an AppImage
-sudo apt install ./dist/reel-studio_<version>_amd64.deb  # pulls in ffmpeg and libsecret; sets up the sandbox (AppArmor on 24.04+)
+sudo apt install ./dist/reel-studio_<version>_amd64.deb  # pulls in ffmpeg and the libraries; sets up the sandbox (AppArmor on 24.04+)
 ```
 
 **Making a release.** `dist/` is rewritten by every build, so released installers are kept outside it:
@@ -47,8 +49,8 @@ Then start **Reel Studio** from the app grid. Double-clicking a `.reelproj` file
 closes the old one at a safe point and opens the new one; with an export running it asks first. Updating
 *to* 0.7.0 from an older version still needs tray icon → **Quit** once.
 
-The AppImage runs on older distributions. On Ubuntu 24.04+ an AppImage can't set up Chromium's sandbox
-(an AppArmor restriction), so use the `.deb` there.
+On Ubuntu 24.04+ an AppImage can't set up Chromium's sandbox (an AppArmor restriction) and runs without it,
+so use the `.deb` there.
 
 ## Workflow
 
@@ -176,7 +178,9 @@ Light or dark: the sun/moon button in the header switches between **Dark** (the 
    order, after the last planned one) and **Shift times** (everything from episode N a day later).
 4. **Follow** it in Home (attention list, next posts, limits), Jobs, Activity and Analytics. Closing the
    window while posts are scheduled keeps Reel Studio in the tray (Settings → Background). The tray has
-   **Open calendar** and **Retry failed**.
+   **Open calendar** and **Retry failed**. On desktops that show no tray icons (GNOME without the
+   AppIndicator extension, as on stock Debian and Fedora) it asks whether to keep running or quit; open it
+   again from the app menu.
    - **Notifications** (Settings → Notifications): problems always (failures, pauses, missed posts, an
      Instagram login about to end), and optionally every post as it goes live (grouped) or a daily
      summary. A click opens the video or screen it is about.
@@ -245,6 +249,11 @@ which you'd need to redo after Electron updates. Don't use `--no-sandbox`.
 
 **Electron quits about a second after starting, with no window.** This happens in terminals inside snap
 apps, such as the VS Code snap. They inject GTK variables that crash Electron. The npm scripts remove them.
+
+**"Your system keyring is locked".** Your Facebook and Instagram logins are kept in the system keyring,
+which some computers leave locked after an automatic login. Unlock it (the "Passwords and Keys" app);
+Reel Studio tries again by itself. On a computer without any keyring, the logins are kept in
+`publishing/credentials.json` in the workspace, readable only by you.
 
 **"Reel Studio needs ffmpeg".** Run `sudo apt install ffmpeg` and press Retry, or point the app at
 ffmpeg and ffprobe binaries. The paths are saved in `~/.reel-studio/config.json`.

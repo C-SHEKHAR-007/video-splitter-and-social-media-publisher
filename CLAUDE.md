@@ -2,7 +2,7 @@
 
 Local-only Electron app whose core job is **splitting a video into parts**, and (since 0.5.0) **publishing them to Facebook and Instagram**. The user picks any canvas size (Original / 9:16 / 16:9 / 1:1 / 4:5 / custom), places and sizes the video freely, optionally adds text/emoji/images anywhere, sets split points, and exports every part as MP4 via system ffmpeg.
 
-The full spec is `docs/PLAN.md` (v2 plus revisions 3–25 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
+The full spec is `docs/PLAN.md` (v2 plus revisions 3–26 at the top). Read the relevant sections before working on a phase. `docs/base.md` is the original brief.
 
 ## Commands
 - `npm run dev`: Electron + Vite with HMR. Always go through the npm scripts: `scripts/electron-vite.mjs` strips snap GTK variables that crash Electron in the VS Code snap terminal.
@@ -51,6 +51,8 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–25 at the top). Read the 
 - The video is always overlay's main input (see PLAN §7.2, fix F9).
 - `playbackStore` is never undoable; `editorStore` always is; drags use transactions.
 - The renderer process never gets Node access (contextIsolation + sandbox). IPC payloads are zod-validated in main.
+- Offline is never a post's failure. A lost post (`isLostPost`) is sent again only by a confirmed "Send again"; every new route that plans or sends posts must refuse it.
+- Slow work that changes the project must check `sameProject()` first. An export part is done only after `checkOutput()`.
 - Publishing: nothing posts without a plan and a confirmation; never post twice (leases, idempotency keys, reconcile before resend); overdue Instagram posts wait for a decision (catch-up rule); tests never touch a real Page, the real keyring or reel-cli's data (fixtures and copies only).
 - The publisher writes only under `<workspace>/publishing/`; main writes project files (history) for it.
 - Don't rewrite working code unnecessarily. After each phase: list the changes and how to test them.
@@ -87,3 +89,4 @@ The full spec is `docs/PLAN.md` (v2 plus revisions 3–25 at the top). Read the 
 - [x] Revision 24 (0.7.5): audit fixes (fast split start offset, safe resend and retime, quit dialogs, Publish and Studio fixes)
 - [x] Revision 25 (0.7.6–0.7.7): insights stop when Meta access is gone (Grant access again), no re-reading every post; a successful read counts as granted; in-app login to a business-portfolio Page (0.7.8)
 - [x] 1.0.0: first public release (GitHub Releases with `.deb`, AppImage and checksums; `npm run release:github`)
+- [x] Revision 26 (1.0.1): the full audit (60 fixes: offline and lost posts, exact cuts, long videos, save before closing, installs)

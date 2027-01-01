@@ -32,7 +32,7 @@
 | F1 | **Color shift.** An RGB PNG converted to yuv420p uses BT.601 by default, but players decode HD as BT.709, so text and brand colors shift | Convert explicitly with `out_color_matrix=bt709:out_range=tv`, tag the output as BT.709, and set the source's input matrix from ffprobe (untagged HD is assumed to be BT.709) | 7.2 |
 | F2 | `-loop 1` on PNG inputs decodes the 1080×1920 PNG again for every frame, which is slow, and the final overlay had no end bound | Feed each PNG as a single frame. The `overlay` filter's default `eof_action=repeat` holds it on screen. | 7.2 |
 | F3 | `-level 4.1` is invalid for 1080×1920 at 60 fps, so the file would be non-conformant | Drop `-level` and let libx264 choose it | 7.2 |
-| F4 | Splits stored as float seconds could duplicate or drop a frame at part boundaries | Splits are stored as **integer frame numbers** on the project's fps grid. Export uses `-frames:v N`. | 5, 8 |
+| F4 | Splits stored as float seconds could duplicate or drop a frame at part boundaries | Splits are stored as **integer frame numbers** on the project's fps grid. Export cuts to exactly N frames (in the filter graph since revision 26). | 5, 8 |
 | F5 | `video.currentTime = t` can show the neighbouring frame | Seek to the middle of the frame, `(f + 0.5) / fps`, and read the shown frame back with `requestVideoFrameCallback` | 8 |
 | F6 | Variable-frame-rate (VFR) sources weren't handled | Detect VFR (`r_frame_rate ≠ avg_frame_rate`) and warn. The export forces CFR with the `fps` filter, so the frame grid stays valid. Offer an "Normalize to CFR proxy" button. | 8, 16 |
 | F7 | A hard audio cut at a split can click | Optional 10 ms `afade` in and out at the part edges (default on) | 7.2 |
@@ -754,6 +754,51 @@ installers are published as GitHub Releases so anyone can download them.
 - **Checked before publishing:** no secret is in the repository, its history or the packaged app (the
   only Azure-looking text is the connection-string example).
 
+### Revision 26: the full audit (1.0.1)
+
+An end-to-end audit of 1.0.0 (real data, throwaway installs on Ubuntu 22.04/24.04 and Debian 12, five areas
+read line by line) found 60 bugs. What changed in the design:
+
+**Publishing**
+- **Offline is not a failure.** An error without an HTTP answer keeps the post in its state, waits two
+  minutes (`OFFLINE_CODE`) and stops the run. FAILED is only for answers from Meta. A publish call without
+  an answer is still only reconciled, never resent.
+- **Lost posts** (`LOST_POST_CODE`, `GONE`): past its time and "does not exist" for an hour → looked for
+  on the Page (exact caption, time and length; one free match) → otherwise FAILED with one message. Every
+  route refuses to send it again except a confirmed "Send again"; "It was deleted" skips it for good.
+- "Post now" on Facebook is planned without writing (`app/post-now.ts`); the change and the send happen
+  together on confirm.
+- Dead logins are told once and tried hourly (`app/access.ts`). Unchanged checks write nothing.
+- Changing the caption drops the prepared Instagram upload. Due posts go out during a long prepare.
+- `worker.lock` holds pid, boot id and start time (`app/worker-lock.ts`). Dead leases are cleared once it
+  is held.
+- The keyring "not ready" is not "none": no login is written to the file while a connected one should be in
+  the keyring. A missing workspace is waited for, never made anew (`app/workspace-opener.ts`).
+- One `overdue` flag, computed by the service, on every list. Migration 0006 (`submitted_as`,
+  `missing_since`).
+- Insights learn refused metrics per kind of post, and only from a post that gave its other numbers.
+
+**Export**
+- Re-encode: the cut is made in the filter graph (`fps=…:start_time=0,trim=end_frame=N`, with
+  `-noaccurate_seek`), not by the seek and `-frames:v`. Sound is padded with silence.
+- Frame 0 is the video's first frame (`MediaInfo.videoStart`), in the export, the preview, thumbnails and
+  the waveform.
+- Packets are read as a stream (`packets.ts`), so length doesn't matter. Files without a trustworthy frame
+  count (MKV, WebM, trimmed, VFR) are measured from them.
+- Fast split always checks the second keyframe, and corrects Matroska's early seek.
+- A part is done only when its file holds its frames (`verifyOutput.ts`).
+
+**Studio and app**
+- The project is saved before any close or quit (`saveGate.ts`, at most 3 s), at least every 10 s while
+  editing, and a failed save is shown and retried.
+- Nothing slow (copying, listening to audio) may change a project other than the one it started in
+  (`sameProject.ts`).
+- Changing the canvas keeps the layers' relative places. Undo closes an open edit first.
+- The window never exceeds the screen. Without a tray, closing with posts pending asks. New publishing data
+  uses the computer's timezone.
+- The `.deb` declares every library; the AppImage uses the static runtime. On Linux the update hand-over
+  starts the new version itself (`startAfterExit.ts`).
+
 ### Revision 25: insights that stop when access is gone (0.7.6)
 Found on the real Page (2026-11-23): every open started "Sync insights" over all ~110 posts, and
 nothing was ever saved.
@@ -1248,17 +1293,16 @@ an args array, never a shell string.
 
 ```bash
 ffmpeg -hide_banner -y -nostats -progress pipe:1 \
-  -ss {start} -i "{source}" \
+  -noaccurate_seek -ss {start} -i "{source}" \
   -i frame_01.png \
   -filter_complex "
-    [0:v]fps={fpsOut},
+    [0:v]fps={fpsOut}:start_time=0,trim=end_frame={frameCountOut},
          scale={vw}:{vh}:flags=lanczos:in_color_matrix={srcMatrix}:out_color_matrix=bt709:out_range=tv,
          setsar=1,format=yuv420p,pad={W}:{H}:{vx}:{vy}:black[vid];
     [1:v]format=rgba,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[ov];
     [vid][ov]overlay=0:0:eof_action=repeat:format=yuv420,format=yuv420p[vout];
     [0:a]atrim=duration={dur},afade=t=in:d=0.01,afade=t=out:st={dur-0.01}:d=0.01,asetpts=N/SR/TB[aout]" \
   -map "[vout]" -map "[aout]" \
-  -frames:v {frameCountOut} \
   -c:v libx264 -preset {preset} -crf {crf} -profile:v high -pix_fmt yuv420p -g {round(fpsOut*2)} \
   -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
   -c:a aac -b:a 128k -ar 48000 -ac 2 \
@@ -1267,9 +1311,9 @@ ffmpeg -hide_banner -y -nostats -progress pipe:1 \
 ```
 
 **Notes:**
-- Seeking with `-ss` before `-i` is fast. It's frame-accurate because we re-encode, so splits don't need
-  to be on keyframes.
-- The video is bounded by `-frames:v`. The video is the main input of `overlay`, so it sets the timing (F9).
+- Seeking with `-ss` before `-i` is fast. The exact cut is made in the graph (revision 26), so splits don't
+  need to be on keyframes.
+- The video is bounded by `trim=end_frame=N` in the graph (revision 26; it was `-frames:v`). The video is the main input of `overlay`, so it sets the timing (F9).
   The single-frame PNG is held on screen by `eof_action=repeat` (F2).
 - Pad color doesn't matter because the PNG covers everything outside the hole. `{vx},{vy},{vw},{vh}` come
   from `computeLayout`, and if the user zooms the video past the canvas edge, crop before the pad.
@@ -1673,7 +1717,7 @@ The project root is this folder (`Video Reel Generator/`). The app isn't nested 
 |---|---|---|
 | Preview ≠ export (geometry) | High | One `computeLayout`, one renderer, the test-frame tool, and browser-mode tests |
 | Color shift | High | Explicit BT.709 conversion and tagging, color-bars test, spike in Phase 2 |
-| Off-by-one frame at boundaries | High | Frame-number splits, `-frames:v`, burned-frame fixture test, spike in Phase 2 |
+| Off-by-one frame at boundaries | High | Frame-number splits, exact trim, burned-frame fixture test, spike in Phase 2 |
 | Bottom text hidden by the Reels UI | High | Safe area on by default, warnings, "Shift up" video preset |
 | Fonts not ready at rasterization | Medium | `ensureFonts` gate, bundled fonts only, rasterization on the main thread |
 | Source can't play in Chromium (HEVC, ProRes) | Medium | Preview proxy; the export reads the original |
